@@ -208,7 +208,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink)}
   const H={'Content-Type':'application/json','x-compta':'1'};
   let cache=null,listeners=[],inflight=null;
   const snapDoc=(id,d)=>({id,exists:d!==undefined,data:()=>d,metadata:{fromCache:false,hasPendingWrites:false}});
-  function emit(){if(!cache)return;listeners.forEach(l=>{try{
+  let emT=null;function emit(){clearTimeout(emT);emT=setTimeout(emitNow,60)}
+  function emitNow(){if(!cache)return;listeners.forEach(l=>{try{
     if(l.col){const o=cache[l.col]||{};const docs=Object.keys(o).sort().map(id=>snapDoc(id,o[id]));l.next({docs,size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:false,hasPendingWrites:false}})}
     else l.next(snapDoc(l.id,(cache[l.c]||{})[l.id]))}catch(e){console.error(e)}})}
   async function refresh(){if(inflight)return inflight;inflight=(async()=>{
@@ -221,7 +222,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink)}
     if(r.status===401){location.href='/login';throw{code:'unavailable'}}
     if(!r.ok){let e={};try{e=await r.json()}catch(x){}throw{code:e.error||'unavailable',message:e.message||''}}
     if(cache){cache[c]=cache[c]||{};if(method==='DELETE')delete cache[c][id];else if(method==='PUT')cache[c][id]=body;else cache[c][id]=Object.assign({},cache[c][id],body);emit()}
-    refresh().catch(()=>{});
+    clearTimeout(write.t);write.t=setTimeout(()=>refresh().catch(()=>{}),1500);
   }
   const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)).replace(/-/g,'');
   const docRef=(c,id)=>({id,path:c+'/'+id,
@@ -324,12 +325,49 @@ function candidates(b){
   if(num(b.montant)>0)return S.inv.filter(f=>!used.has(f.id)&&ok(invT(f).ttc)).map(f=>({type:'inv',id:f.id,lab:'Facture '+f.numero+' · '+f.client}));
   return S.buy.filter(a=>!used.has(a.id)&&(ok(buyT(a).paye)||ok(buyT(a).ht)||ok(buyT(a).droits))).map(a=>({type:'buy',id:a.id,lab:(TYPES[a.type]||'')+' · '+a.fournisseur}));
 }
-function lienLab(l){if(!l)return'';if(l.type==='inv'){const f=S.inv.find(x=>x.id===l.id);return f?'Facture '+f.numero:'Facture supprimée'}if(l.type==='buy'){const a=S.buy.find(x=>x.id===l.id);return a?'Achat · '+a.fournisseur:'Achat supprimé'}return l.lab||'Autre'}
+const CATS={fourn:['Petit matériel et fournitures','6063'],marchandises:['Achat de marchandises','607'],carbu:['Carburant','6061'],peage:['Péages et parking','6251'],deplac:['Voyages et déplacements','6251'],repas:['Repas et restaurants','6256'],vehic:['Entretien du véhicule','61551'],assur:['Assurances','616'],loyer:['Loyer','6132'],energie:['Électricité et énergie','6061'],telecom:['Téléphone et internet','626'],abo:['Logiciels et abonnements','651'],frais:['Frais bancaires','627'],salaire:['Salaires (TESE)','421'],social:['URSSAF et cotisations','431'],impots:['Impôts et TVA','445'],perso:["Apport ou retrait d'associé",'455'],interne:['Virement entre tes comptes','580'],autre:['Autre (à voir avec le comptable)','471']};
+const RULES=[
+  [/\bqonto\b/i,m=>Math.abs(m)>=10?'abo':'frais'],
+  [/frais|commission|cotisation carte|agios/i,'frais'],
+  [/urssaf|retraite|pr[ée]voyance|malakoff|humanis/i,'social'],
+  [/dgfip|imp[oô]t|\bsie\b|tr[ée]sor public/i,'impots'],
+  [/leroy|merlin|castorama|tecnomat|brico|amazon|\bppg\b|d[ée]co|\bbut\b|encre|manomano|ikea|joybuy|darty|boulanger|cdiscount|aliexpress|point\.p|cedeo|wurth|würth|rexel/i,'fourn'],
+  [/norauto|feu vert|midas|speedy|garage|auto(?:s)?\b|maximinauto|pneu/i,'vehic'],
+  [/^total\b|totalenergies stat|esso|shell|\bbp\b|avia|s\/s|station|carbur|dyneff/i,'carbu'],
+  [/sanef|ulys|vinci autoroute|aprr|asf\b|cofiroute|parking|indigo|saemes|p[ée]age/i,'peage'],
+  [/etihad|air ?france|emirates|lufthansa|trip\.?com|booking|airbnb|h[oô]tel|didi|uber|ubr\*|taxi|g7|sncf|ouigo|a[ée]roport|beijing rail|rail tr|bike|whsmith/i,'deplac'],
+  [/restaurant|resto|kfc|mcdonal|burger|pizza|sushi|starbucks|traiteur|brasserie|caf[ée]\b/i,'repas'],
+  [/maaf|axa|allianz|\bmma\b|macif|matmut|generali|hiscox|assur/i,'assur'],
+  [/\bsci\b|loyer|foncia|nexity/i,'loyer'],
+  [/\bedf\b|engie|eni\b|ekwateur|veolia|suez|eau de/i,'energie'],
+  [/orange|\bsfr\b|bouygues|free ?mobile|free telecom|sosh|red by/i,'telecom'],
+  [/adobe|illustrator|google|microsoft|apple\.com|ovh|canva|notion|dropbox|openai|anthropic|claude/i,'abo'],
+  [/weixin|alipay|wechat|\bant\*/i,'deplac'],
+  [/la poste|laposte|colissimo|chronopost|dhl|ups\b|fedex/i,'abo'],
+];
+const keyOf=s=>String(s||'').toLowerCase().replace(/\d+/g,' ').replace(/[^a-zà-ÿ]+/g,' ').trim().split(' ').filter(w=>w.length>1).slice(0,3).join(' ');
+function learned(){const m={};S.bank.filter(b=>b.lien&&b.lien.type==='other').sort((a,b)=>a.date.localeCompare(b.date)).forEach(b=>{const k=keyOf(b.libelle);if(k)m[k]=b.lien.id});return m}
+function suggest(b,c,L){
+  if(c.length===1)return{v:c[0].type+'|'+c[0].id,why:'même montant'};
+  const k=keyOf(b.libelle);if(k&&L[k]&&CATS[L[k]])return{v:'other|'+L[k],why:'comme la dernière fois'};
+  for(const[re,cat]of RULES)if(re.test(b.libelle||'')){const v=typeof cat==='function'?cat(num(b.montant)):cat;return{v:'other|'+v,why:'deviné'}}
+  return null;
+}
+function lienLab(l){if(!l)return'';if(l.type==='inv'){const f=S.inv.find(x=>x.id===l.id);return f?'Facture '+f.numero:'Facture supprimée'}if(l.type==='buy'){const a=S.buy.find(x=>x.id===l.id);return a?'Achat · '+a.fournisseur:'Achat supprimé'}return (CATS[l.id]&&CATS[l.id][0])||l.lab||'Autre'}
 function renderBank(){
   const L=S.bank.filter(b=>inQ(b.date)).sort((a,b)=>b.date.localeCompare(a.date));
-  if(!L.length){$('#bankList').innerHTML=`<div class="empty"><strong>Aucune ligne bancaire ce trimestre</strong>Importe le CSV de ta banque. Les lignes déjà importées ne seront pas ajoutées deux fois.</div>`;return}
-  $('#bankList').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Libellé</th><th class="r">Montant</th><th>Relié à</th></tr></thead><tbody>${L.map(b=>{const c=b.lien?[]:candidates(b);const m=num(b.montant);return`<tr><td data-l="Date">${esc(frDate(b.date))}</td><td data-l="Libellé">${esc(b.libelle)}</td><td class="r" data-l="Montant" style="${m<0?'':'font-weight:600'}">${esc(eur(m))}</td><td data-l="Relié à">${b.lien?`<span class="tag ok">${esc(lienLab(b.lien))}</span> <button class="btn g s" data-unl="${esc(b.id)}">Délier</button>`:`<select data-lk="${esc(b.id)}" style="margin:0;min-width:14em"><option value="">${c.length?'Proposé : choisir…':'À relier…'}</option>${c.map(x=>`<option value="${esc(x.type+'|'+x.id)}">${esc(x.lab)}</option>`).join('')}<option value="other|frais">Frais bancaires</option><option value="other|perso">Apport ou retrait d'associé</option><option value="other|salaire">Salaire / URSSAF (TESE)</option><option value="other|impots">Impôts et TVA</option><option value="other|autre">Autre (à voir avec le comptable)</option></select>`}</td></tr>`}).join('')}</tbody></table></div>`;
+  if(!L.length){$('#bankList').innerHTML=`<div class="empty"><strong>Aucune ligne bancaire ce trimestre</strong>Importe le relevé de ta banque. Les lignes déjà importées ne seront pas ajoutées deux fois.</div>`;return}
+  const LR=learned();const sug={};let nS=0;
+  const rows=L.map(b=>{const c=b.lien?[]:candidates(b);const s=b.lien?null:suggest(b,c,LR);if(s){sug[b.id]=s.v;nS++}const m=num(b.montant);
+    const opts=`<option value="">À relier…</option>${c.map(x=>`<option value="${esc(x.type+'|'+x.id)}"${s&&s.v===x.type+'|'+x.id?' selected':''}>${esc(x.lab)}</option>`).join('')}${Object.entries(CATS).map(([k,[lab]])=>`<option value="other|${k}"${s&&s.v==='other|'+k?' selected':''}>${esc(lab)}</option>`).join('')}`;
+    return`<tr><td data-l="Date">${esc(frDate(b.date))}</td><td data-l="Libellé">${esc(b.libelle)}</td><td class="r" data-l="Montant" style="${m<0?'':'font-weight:600'}">${esc(eur(m))}</td><td data-l="Classement">${b.lien?`<span class="tag ok">${esc(lienLab(b.lien))}</span> <button class="btn g s" data-unl="${esc(b.id)}">Changer</button>`:`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><select data-pick="${esc(b.id)}" style="margin:0;width:auto;min-width:12em;max-width:100%${s?';border-color:var(--ink)':''}">${opts}</select>${s?`<button class="btn s" data-okl="${esc(b.id)}">OK</button><span class="tag">${esc(s.why)}</span>`:''}</div>`}</td></tr>`}).join('');
+  const todo=L.filter(b=>!b.lien).length;
+  $('#bankList').innerHTML=`<div class="bar-actions"><div class="hint" style="margin:0">${todo?`${todo} ligne${todo>1?'s':''} à classer · ${nS} proposition${nS>1?'s':''} prête${nS>1?'s':''}`:'Toutes les lignes du trimestre sont classées.'}</div>${nS?`<button class="btn" id="okAll">Valider les ${nS} propositions</button>`:''}</div><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Libellé</th><th class="r">Montant</th><th>Classement</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note">Pour récupérer la TVA d'une dépense (matériel, carburant…), ajoute aussi la facture dans « Achats et imports » et relie la ligne à cet achat.</p>`;
+  renderBank.sug=sug;
 }
+async function linkBank(id,val){if(!val)return false;const[type,ref]=val.split('|');const b=S.bank.find(x=>x.id===id);if(!b)return false;
+  const ok=await safe(()=>db.doc('banque/'+id).update({lien:{type,id:ref}}));
+  if(ok&&type==='inv')await safe(()=>db.doc('factures/'+ref).update({payee:true,datePaiement:b.date}));return ok}
 function renderTva(){
   $('#tvaY').textContent=S.Y;
   let h=`<thead><tr><th>Mois</th><th class="r">Ventes HT</th><th class="r">TVA collectée</th><th class="r">Base import</th><th class="r">TVA import due</th><th class="r">TVA déductible</th><th class="r">TVA import déduite</th><th class="r">À payer</th></tr></thead><tbody>`;
@@ -547,7 +585,7 @@ function journal(){
   S.buy.filter(a=>inQ(a.date)).forEach((a,i)=>{const t=buyT(a),p='A'+a.date.replace(/-/g,'')+'-'+(i+1),l=a.fournisseur+(a.libelle?' '+a.libelle:''),ju=a.justif?a.justif.name:'MANQUANT';
     if(a.type==='import'){P('HA',a.date,p,'607',l+' marchandises',t.ht,0,ju);P('HA',a.date,p,'401',l,0,t.ht,ju);if(t.droits){P('HA',a.date,p,'607',l+' droits de douane',t.droits,0,ju);P('HA',a.date,p,'401',l+' douane',0,t.droits,ju)}if(t.auto){P('OD',a.date,p,'44566',l+' TVA import autoliquidée',t.auto,0,ju);P('OD',a.date,p,'4452',l+' TVA import autoliquidée',0,t.auto,ju)}}
     else{P('HA',a.date,p,a.type==='frais'?'6241':'607',l,t.ht,0,ju);if(t.tva)P('HA',a.date,p,'44566',l,t.tva,0,ju);P('HA',a.date,p,'401',l,0,r2(t.ht+t.tva),ju)}});
-  const acc={frais:'627',perso:'455',salaire:'421',impots:'445',autre:'471'};
+  const acc=Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v[1]]));
   S.bank.filter(b=>inQ(b.date)).forEach(b=>{const m=num(b.montant),c=!b.lien?'471':b.lien.type==='inv'?'411':b.lien.type==='buy'?'401':(acc[b.lien.id]||'471');
     if(m>0){P('BQ',b.date,'',`512`,b.libelle,m,0);P('BQ',b.date,'',c,b.libelle,0,m)}else{P('BQ',b.date,'',c,b.libelle,-m,0);P('BQ',b.date,'','512',b.libelle,0,-m)}});
   return R;
@@ -590,8 +628,13 @@ document.addEventListener('click',async e=>{const d=e.target.dataset;if(!d)retur
   if(d.pay){await safe(()=>db.doc('factures/'+d.pay).update({payee:true,datePaiement:today()}));}
   if(d.unl){const b=S.bank.find(x=>x.id===d.unl);await safe(()=>db.doc('banque/'+b.id).update({lien:null}));if(b.lien&&b.lien.type==='inv'&&b.lien.id)await safe(()=>db.doc('factures/'+b.lien.id).update({payee:false,datePaiement:''}))}
 });
-document.addEventListener('change',async e=>{const id=e.target.dataset&&e.target.dataset.lk;if(!id||!e.target.value)return;const[type,ref]=e.target.value.split('|');const b=S.bank.find(x=>x.id===id);
-  if(await safe(()=>db.doc('banque/'+id).update({lien:{type,id:ref}}))&&type==='inv')await safe(()=>db.doc('factures/'+ref).update({payee:true,datePaiement:b.date}))});
+document.addEventListener('click',async e=>{const d=e.target.dataset;if(!d)return;
+  if(d.okl){const sel=document.querySelector(`[data-pick="${CSS.escape(d.okl)}"]`);e.target.disabled=true;await linkBank(d.okl,sel&&sel.value)}
+  if(e.target.id==='okAll'){const sug=renderBank.sug||{};const ids=Object.keys(sug).filter(id=>{const sel=document.querySelector(`[data-pick="${CSS.escape(id)}"]`);return sel&&sel.value});e.target.disabled=true;e.target.textContent='Validation…';let n=0;
+    for(let i=0;i<ids.length;i+=10){const r=await Promise.all(ids.slice(i,i+10).map(id=>linkBank(id,document.querySelector(`[data-pick="${CSS.escape(id)}"]`)?.value||sug[id])));n+=r.filter(Boolean).length;if(r.some(x=>!x))break}
+    toast(n+' ligne'+(n>1?'s':'')+' classée'+(n>1?'s':''))}
+});
+document.addEventListener('change',async e=>{const id=e.target.dataset&&e.target.dataset.pick;if(!id||!e.target.value)return;await linkBank(id,e.target.value)});
 const fields={nom:'c_nom',forme:'c_forme',adr:'c_adr',ville:'c_ville',siret:'c_siret',tvai:'c_tvai',rcs:'c_rcs',iban:'c_iban',mail:'c_mail',pref:'c_pref',next:'c_next',delai:'c_delai'};
 const fillCo=()=>{for(const k in fields){const el=$('#'+fields[k]);if(document.activeElement!==el)el.value=S.cfg[k]??(k==='next'?1:k==='delai'?30:k==='pref'?'F':'')}};
 $('#coForm').addEventListener('submit',async e=>{e.preventDefault();const c={...S.cfg};for(const k in fields)c[k]=$('#'+fields[k]).value.trim();c.next=Math.max(1,parseInt(c.next)||1);c.delai=parseInt(c.delai)||0;if(await safe(()=>db.doc('config/societe').set(c)))toast('Informations enregistrées')});
