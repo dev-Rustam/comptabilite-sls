@@ -1,0 +1,555 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0}[hidden]{display:none!important}img{max-width:100%}</style></head><body>
+<title>Ma compta société</title>
+<meta name="claude:search" content="Outil de comptabilité pour une petite société d'import-revente : factures clients en PDF, achats et imports avec TVA autoliquidée, relevé bancaire importé et rapproché, TVA du mois et du trimestre avec les lignes de la déclaration CA3, et export du journal pour l'expert-comptable. Ressemble à un petit logiciel de gestion ou de pré-comptabilité, en noir et blanc avec un grand champ vert menthe.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a money tool used every week, shown to the accountant
+   IDEA a ledger and a VAT return form side by side: every figure traceable to a piece
+   PICTURE the mint field with the quarter's VAT to pay, beside month-by-month collected vs deductible bars
+   COLOUR white / black, mint field #b8f5d0, red for what is missing
+   TYPE Space Grotesk 700 for figures and titles + Inter
+   LAYOUT laptop: tabs row, then mint field left half and chart right half; phone: stacked, tabs scroll */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0b0b);--ink:light-dark(#0b0b0b,#f3f3f3);--mut:light-dark(#5d5d5d,#a4a4a4);--line:light-dark(#e2e2e2,#2a2a2a);--soft:light-dark(#f5f5f5,#161616);--mint:light-dark(#b8f5d0,#b8f5d0);--mintink:#0b0b0b;--red:light-dark(#c4261d,#ff7a70);--fieldbg:light-dark(#ffffff,#111)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+h1,h2,h3,.num{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.1}
+h1{font-size:clamp(26px,3.4vw,36px);margin:0}
+h2{font-size:24px;margin:0 0 14px}
+h3{font-size:17px;margin:0 0 8px}
+.band{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header{border-bottom:1px solid var(--line);padding-top:20px}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+.co{color:var(--mut);font-size:14px;margin-top:4px}
+.per{display:flex;gap:8px;align-items:center;font-size:14px}
+.tabs{display:flex;gap:4px;overflow-x:auto;margin-top:16px;scrollbar-width:none}
+.tabs button{border:0;background:none;color:var(--mut);font:500 15px Inter,sans-serif;padding:10px 12px 12px;border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--ink)}
+main{padding-block:24px 64px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border:1px solid var(--line)}
+.field{background:var(--mint);color:var(--mintink);padding:28px}
+.field .num{font-size:clamp(44px,6vw,76px);font-weight:700;white-space:nowrap}
+.field p{margin:6px 0 0;font-size:15px}
+.chart{padding:24px 28px}
+.mrow{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.mrow:last-child{border:0}
+.bars{display:grid;gap:4px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 7.5em;gap:8px;align-items:center;font-size:13px}
+.bar i{display:block;height:12px;background:var(--ink);min-width:2px}
+.bar.d i{background:color-mix(in srgb,var(--ink) 28%,transparent)}
+.bar span{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mut);margin-bottom:8px}
+.legend b{display:inline-block;width:10px;height:10px;background:var(--ink);margin-right:6px}
+.legend b.d{background:color-mix(in srgb,var(--ink) 28%,transparent)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:0;border:1px solid var(--line);border-top:0}
+.tile{padding:18px 20px;border-right:1px solid var(--line)}
+.tile:last-child{border-right:0}
+.tile .num{font-size:28px;font-weight:700;white-space:nowrap}
+.tile small{display:block;color:var(--mut);font-size:14px}
+.todo{margin-top:28px}
+.todo li{margin:6px 0}
+.bad{color:var(--red)}
+.bar-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.btn{font:600 15px Inter,sans-serif;border:1.5px solid var(--ink);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;cursor:pointer;min-height:44px}
+.btn.g{background:transparent;color:var(--ink)}
+.btn.s{min-height:34px;padding:5px 10px;font-size:14px}
+.btn:hover{opacity:.85}.btn:focus-visible,.tabs button:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+.btn:disabled{opacity:.4;cursor:default}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--mut);border-bottom:1.5px solid var(--ink);padding:8px 8px;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:9px 8px;vertical-align:top}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.q td{background:var(--mint);color:var(--mintink);font-weight:600}
+.empty{border:1.5px dashed var(--line);padding:36px 20px;text-align:center;color:var(--mut)}
+.empty strong{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--soft);white-space:nowrap}
+.tag.ok{background:var(--mint);color:var(--mintink)}
+.tag.no{background:color-mix(in srgb,var(--red) 15%,transparent);color:var(--red)}
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+label{display:block;font-size:14px;font-weight:500;margin-bottom:12px}
+input,select,textarea{display:block;width:100%;margin-top:4px;font:16px Inter,sans-serif;padding:9px 10px;border:1.5px solid var(--line);border-radius:6px;background:var(--fieldbg);color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink)}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 14px}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.seg button{border:1.5px solid var(--line);background:none;color:var(--ink);padding:8px 12px;border-radius:6px;font:500 14px Inter,sans-serif;cursor:pointer}
+.seg button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;justify-content:center;align-items:flex-start;overflow:auto;padding:max(4vh,16px) 12px;z-index:9}
+.panel{background:var(--bg);width:min(760px,100%);border-radius:10px;padding:24px;border:1px solid var(--line)}
+.lines .ln{display:grid;grid-template-columns:minmax(0,1fr) 5em 7.5em 2.5em;gap:8px;align-items:end}
+.lines .ln label{margin-bottom:8px}
+.tot{display:grid;justify-content:end;gap:4px;margin:10px 0 18px;font-variant-numeric:tabular-nums}
+.tot div{display:flex;justify-content:space-between;gap:30px}
+.tot .big{font-size:20px;font-weight:700;font-family:"Space Grotesk",sans-serif}
+.hint{font-size:14px;color:var(--mut);margin:-4px 0 12px}
+.box{border:1px solid var(--line);padding:20px;margin-top:20px}
+.ca3 td:first-child{font-weight:700;font-family:"Space Grotesk",sans-serif;width:4em}
+.status{font-size:14px;color:var(--mut);margin-top:8px}
+.note{font-size:14px;color:var(--mut);margin-top:14px;max-width:70ch}
+.sir{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}.sir .btn{margin-bottom:12px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;z-index:10}
+@media(max-width:760px){.hero{grid-template-columns:1fr}.tile{border-right:0;border-bottom:1px solid var(--line)}.g3{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.g2,.g3{grid-template-columns:1fr}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mut);text-align:left}.stack td.acts{justify-content:flex-end}.stack td.acts::before{content:none}.lines .ln{grid-template-columns:minmax(0,1fr) 4.5em 6.5em 2.5em}}
+</style>
+
+<header class="band"><div class="wrap">
+  <div class="top">
+    <div><h1>Ma compta</h1><div class="co" id="coName">Société à renseigner dans l'onglet Société</div></div>
+    <div class="per"><a href="/logout" style="color:var(--mut);margin-right:8px">Se déconnecter</a><label for="perY" style="margin:0">Période</label>
+      <select id="perQ" style="width:auto;margin:0"><option value="1">1er trimestre</option><option value="2">2e trimestre</option><option value="3">3e trimestre</option><option value="4">4e trimestre</option></select>
+      <select id="perY" style="width:auto;margin:0"></select></div>
+  </div>
+  <nav class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-t="accueil">Accueil</button>
+    <button role="tab" data-t="ventes">Factures clients</button>
+    <button role="tab" data-t="achats">Achats et imports</button>
+    <button role="tab" data-t="banque">Banque</button>
+    <button role="tab" data-t="tva">TVA</button>
+    <button role="tab" data-t="export">Pour le comptable</button>
+    <button role="tab" data-t="societe">Société</button>
+  </nav>
+</div></header>
+
+<main class="band"><div class="wrap">
+  <div id="loading" class="status">Chargement de tes données…</div>
+
+  <section data-v="accueil">
+    <div class="hero">
+      <div class="field">
+        <div style="font-weight:600" id="hLab">TVA à payer ce trimestre</div>
+        <div class="num" id="hTva">0,00 €</div>
+        <p id="hSub"></p>
+        <p id="hDue"></p>
+      </div>
+      <div class="chart">
+        <h3>TVA mois par mois</h3>
+        <div class="legend"><span><b></b>Collectée sur tes ventes</span><span><b class="d"></b>Déductible sur tes achats</span></div>
+        <div id="hBars"></div>
+      </div>
+    </div>
+    <div class="tiles" id="hTiles"></div>
+    <div class="todo"><h3>À faire</h3><ul id="hTodo"></ul></div>
+  </section>
+
+  <section data-v="ventes" hidden>
+    <div class="bar-actions"><h2 style="margin:0">Factures clients</h2><button class="btn" id="newInv">Nouvelle facture</button></div>
+    <div id="invList"></div>
+  </section>
+
+  <section data-v="achats" hidden>
+    <div class="bar-actions"><h2 style="margin:0">Achats et imports</h2><button class="btn" id="newBuy">Nouvel achat</button></div>
+    <div id="buyList"></div>
+  </section>
+
+  <section data-v="banque" hidden>
+    <div class="bar-actions"><h2 style="margin:0">Relevé bancaire</h2>
+      <label class="btn g" style="margin:0;display:inline-flex;align-items:center">Importer un relevé (.csv)<input type="file" id="csv" accept=".csv,text/csv" hidden></label></div>
+    <p class="hint">Télécharge ton relevé en CSV depuis ton espace bancaire et dépose-le ici. L'outil propose de relier chaque ligne à une facture ou à un achat du même montant.</p>
+    <div id="bankList"></div>
+  </section>
+
+  <section data-v="tva" hidden>
+    <h2>TVA de l'année <span id="tvaY"></span></h2>
+    <div class="scroll"><table id="tvaTable"></table></div>
+    <div class="box"><h3 id="ca3T">Ta déclaration CA3 du trimestre</h3>
+      <p class="hint">Les chiffres à reporter sur ton espace professionnel impots.gouv.fr. La base et la TVA à l'import sont normalement déjà préremplies d'après la douane : compare-les avec ces chiffres.</p>
+      <div class="scroll"><table class="ca3" id="ca3"></table></div>
+      <p class="note">Lignes de la déclaration 3310-CA3. Fais valider la déclaration par ton expert-comptable avant de l'envoyer.</p>
+    </div>
+  </section>
+
+  <section data-v="export" hidden>
+    <h2>Pour le comptable</h2>
+    <p class="hint" id="expPer"></p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px">
+      <button class="btn" data-x="journal">Journal comptable (.csv)</button>
+      <button class="btn g" data-x="ventes">Liste des ventes (.csv)</button>
+      <button class="btn g" data-x="achats">Liste des achats (.csv)</button>
+      <button class="btn g" data-x="banque">Relevé rapproché (.csv)</button>
+    </div>
+    <div id="expCheck" class="box"></div>
+    <p class="note">Le journal suit le plan comptable général : 707 ventes de marchandises, 607 achats, 44571 TVA collectée, 44566 TVA déductible, 4452 TVA due autoliquidée, 411 clients, 401 fournisseurs, 512 banque, 471 attente pour ce qui n'est pas encore rapproché. Ton comptable pourra l'importer ou le contrôler ligne à ligne.</p>
+  </section>
+
+  <section data-v="societe" hidden>
+    <h2>Ta société</h2>
+    <p class="hint">Ces informations apparaissent sur tes factures.</p>
+    <form id="coForm" style="max-width:760px">
+      <div class="sir"><label>Retrouver ta société par son SIRET ou SIREN<input id="c_find" inputmode="numeric" autocomplete="off"></label><button type="button" class="btn g" id="c_fill">Remplir</button></div><p class="hint" id="c_msg"></p>
+      <div class="g2">
+        <label>Nom de la société<input id="c_nom" required></label>
+        <label>Forme et capital (ex. SAS au capital de 5 000 €)<input id="c_forme"></label>
+        <label>Adresse<input id="c_adr"></label>
+        <label>Code postal et ville<input id="c_ville"></label>
+        <label>SIRET<input id="c_siret"></label>
+        <label>N° TVA intracommunautaire<input id="c_tvai"></label>
+        <label>RCS (ville)<input id="c_rcs"></label>
+        <label>IBAN<input id="c_iban"></label>
+        <label>Email<input id="c_mail" type="email"></label>
+        <label>Préfixe des factures<input id="c_pref" placeholder="F"></label>
+        <label>Prochain numéro de facture<input id="c_next" type="number" min="1" step="1"></label>
+        <label>Délai de paiement (jours)<input id="c_delai" type="number" min="0" step="1"></label>
+      </div>
+      <button class="btn" type="submit">Enregistrer</button>
+    </form>
+  </section>
+</div></main>
+
+<div class="ov" id="ov" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+/* Stockage sur ton serveur : remplace le stockage de Claude par l'API du VPS */
+(function(){
+  const H={'Content-Type':'application/json','x-compta':'1'};
+  let cache=null,listeners=[],inflight=null;
+  const snapDoc=(id,d)=>({id,exists:d!==undefined,data:()=>d,metadata:{fromCache:false,hasPendingWrites:false}});
+  function emit(){if(!cache)return;listeners.forEach(l=>{try{
+    if(l.col){const o=cache[l.col]||{};const docs=Object.keys(o).sort().map(id=>snapDoc(id,o[id]));l.next({docs,size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:false,hasPendingWrites:false}})}
+    else l.next(snapDoc(l.id,(cache[l.c]||{})[l.id]))}catch(e){console.error(e)}})}
+  async function refresh(){if(inflight)return inflight;inflight=(async()=>{
+    const r=await fetch('/api/all',{credentials:'same-origin'});
+    if(r.status===401){location.href='/login';return}
+    if(!r.ok)throw{code:'unavailable',message:'Serveur injoignable'};
+    const d=await r.json();if(!cache||d.version!==cache.version){cache=d;emit()}})().finally(()=>inflight=null);return inflight}
+  async function write(method,c,id,body){
+    const r=await fetch('/api/doc/'+c+'/'+encodeURIComponent(id),{method,headers:H,credentials:'same-origin',body:body?JSON.stringify(body):undefined});
+    if(r.status===401){location.href='/login';throw{code:'unavailable'}}
+    if(!r.ok){let e={};try{e=await r.json()}catch(x){}throw{code:e.error||'unavailable',message:e.message||''}}
+    if(cache){cache[c]=cache[c]||{};if(method==='DELETE')delete cache[c][id];else if(method==='PUT')cache[c][id]=body;else cache[c][id]=Object.assign({},cache[c][id],body);emit()}
+    refresh().catch(()=>{});
+  }
+  const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)).replace(/-/g,'');
+  const docRef=(c,id)=>({id,path:c+'/'+id,
+    get:async()=>{await refresh();return snapDoc(id,(cache[c]||{})[id])},
+    set:d=>write('PUT',c,id,d),update:d=>write('PATCH',c,id,d),delete:()=>write('DELETE',c,id),
+    onSnapshot(next,err){const l={c,id,next,err};listeners.push(l);if(cache)emit();else refresh().catch(e=>err&&err(e));return()=>{listeners=listeners.filter(x=>x!==l)}}});
+  const db={
+    doc(p){const[c,id]=p.split('/');return docRef(c,id)},
+    collection(c){return{path:c,doc:id=>docRef(c,id||uid()),
+      add:async d=>{const r=docRef(c,uid());await r.set(d);return r},
+      onSnapshot(next,err){const l={col:c,next,err};listeners.push(l);if(cache)emit();else refresh().catch(e=>err&&err(e));return()=>{listeners=listeners.filter(x=>x!==l)}}}}
+  };
+  setInterval(()=>{if(!document.hidden)refresh().catch(()=>{})},20000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh().catch(()=>{})});
+  const assets={upload:async f=>{const r=await fetch('/api/upload',{method:'POST',headers:{'x-compta':'1','x-filename':encodeURIComponent(f.name||'fichier')},credentials:'same-origin',body:f});const j=await r.json().catch(()=>({}));if(!r.ok)throw{code:j.error||'unavailable',message:j.message||'Envoi impossible'};return j}};
+  const downloads={save:async({filename,data})=>{const b=data instanceof Blob?data:new Blob([data]);const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);return{status:'saved'}}};
+  const caps={db,assets,downloads};
+  window.claude={use:async n=>caps[n]||null};
+})();
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const r2=n=>Math.round((+n||0)*100)/100;
+const eur=n=>r2(n).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+const num=v=>{if(typeof v==='number')return v;v=String(v??'').replace(/[\s  €]/g,'');if(/,\d{1,2}$/.test(v))v=v.replace(/\./g,'').replace(',','.');else v=v.replace(/,/g,'');return parseFloat(v)||0};
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const addDays=(s,k)=>{const[y,m,d]=s.split('-').map(Number);const t=new Date(y,m-1,d+k);return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate())};
+const frDate=s=>s?s.split('-').reverse().join('/'):'';
+const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+const TYPES={import:'Import Chine',france:'Achat France / UE',frais:'Frais (transitaire, transport…)'};
+const S={cfg:{},inv:[],buy:[],bank:[],tab:'accueil',Y:new Date().getFullYear(),Q:Math.floor(new Date().getMonth()/3)+1};
+let db=null,assets=null,downloads=null,canWrite=true;
+
+const toast=t=>{const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,3200)};
+const inQ=d=>{if(!d)return false;const[y,m]=d.split('-').map(Number);return y===S.Y&&Math.ceil(m/3)===S.Q};
+const inM=(d,y,m)=>{if(!d)return false;const[a,b]=d.split('-').map(Number);return a===y&&b===m};
+const invT=f=>{const ht=r2((f.lignes||[]).reduce((s,l)=>s+num(l.qte)*num(l.pu),0));const tva=r2(ht*num(f.taux??20)/100);return{ht,tva,ttc:r2(ht+tva)}};
+const buyT=a=>{const ht=num(a.ht),tva=num(a.tva),droits=num(a.droits),auto=a.type==='import'?r2(num(a.tvaImport)):0;return{ht,tva,droits,auto,base:a.type==='import'?num(a.base):0,paye:r2(ht+tva+droits),cout:r2(ht+droits)}};
+
+/* ---------- TVA ---------- */
+function tvaMonth(y,m){
+  const o={ventesHT:0,coll:0,ded:0,base:0,auto:0};
+  S.inv.forEach(f=>{if(inM(f.date,y,m)){const t=invT(f);o.ventesHT+=t.ht;o.coll+=t.tva}});
+  S.buy.forEach(a=>{if(inM(a.date,y,m)){const t=buyT(a);o.ded+=t.tva;o.base+=t.base;o.auto+=t.auto}});
+  for(const k in o)o[k]=r2(o[k]);o.net=r2(o.coll+o.auto-o.ded-o.auto);return o;
+}
+function tvaQ(y,q){const o={ventesHT:0,coll:0,ded:0,base:0,auto:0,net:0};for(let m=q*3-2;m<=q*3;m++){const t=tvaMonth(y,m);for(const k in o)o[k]=r2(o[k]+t[k])}return o}
+
+/* ---------- render ---------- */
+function render(){
+  $('#coName').textContent=S.cfg.nom?(S.cfg.nom+(S.cfg.siret?' · SIRET '+S.cfg.siret:'')):"Société à renseigner dans l'onglet Société";
+  renderHome();renderInv();renderBuy();renderBank();renderTva();renderExport();
+}
+function renderHome(){
+  const t=tvaQ(S.Y,S.Q);
+  $('#hLab').textContent=(t.net<0?'Crédit de TVA':'TVA à payer')+' · '+S.Q+(S.Q===1?'er':'e')+' trimestre '+S.Y;
+  $('#hTva').textContent=eur(Math.abs(t.net));
+  $('#hSub').textContent='Collectée '+eur(t.coll)+' − déductible '+eur(t.ded)+'. Import autoliquidé : '+eur(t.auto)+' dû et déduit, donc 0 € à payer.';
+  const nm=S.Q*3+1,ny=nm>12?S.Y+1:S.Y;
+  $('#hDue').textContent='À déclarer et payer en '+MOIS[(nm-1)%12]+' '+ny+', à la date de ton calendrier fiscal.';
+  const ms=[S.Q*3-2,S.Q*3-1,S.Q*3].map(m=>({m,...tvaMonth(S.Y,m)}));
+  const mx=Math.max(1,...ms.map(x=>Math.max(x.coll,x.ded)));
+  $('#hBars').innerHTML=ms.map(x=>`<div class="mrow"><div><b>${MOIS[x.m-1]}</b><div style="font-size:13px;color:var(--mut)">net ${esc(eur(x.net))}</div></div><div class="bars"><div class="bar"><i style="width:${x.coll/mx*100}%"></i><span>${esc(eur(x.coll))}</span></div><div class="bar d"><i style="width:${x.ded/mx*100}%"></i><span>${esc(eur(x.ded))}</span></div></div></div>`).join('');
+  const impay=S.inv.filter(f=>!f.payee),aEnc=impay.reduce((s,f)=>s+invT(f).ttc,0);
+  const late=impay.filter(f=>f.echeance&&f.echeance<today());
+  const nonRap=S.bank.filter(b=>!b.lien&&inQ(b.date));
+  const sansJ=S.buy.filter(a=>!a.justif&&inQ(a.date));
+  const cout=S.buy.filter(a=>inQ(a.date)).reduce((s,a)=>s+buyT(a).cout,0);
+  $('#hTiles').innerHTML=[
+    ['Ventes HT du trimestre',eur(t.ventesHT)],['Achats et droits HT',eur(cout)],
+    ['Reste à encaisser',eur(aEnc),late.length?late.length+' en retard':impay.length+' facture'+(impay.length>1?'s':'')],
+    ['Lignes banque à rapprocher',nonRap.length,'ce trimestre']
+  ].map(([l,v,s])=>`<div class="tile"><small>${esc(l)}</small><div class="num">${esc(v)}</div>${s?`<small>${esc(s)}</small>`:''}</div>`).join('');
+  const todo=[];
+  if(!S.cfg.nom)todo.push('Remplis les informations de ta société pour tes factures.');
+  if(late.length)todo.push(`<span class="bad">${late.length} facture${late.length>1?'s':''} en retard de paiement</span> : relance tes clients.`);
+  if(sansJ.length)todo.push(`${sansJ.length} achat${sansJ.length>1?'s':''} sans justificatif ce trimestre.`);
+  if(nonRap.length)todo.push(`${nonRap.length} ligne${nonRap.length>1?'s':''} de banque à relier à une facture ou un achat.`);
+  if(!S.bank.some(b=>inQ(b.date)))todo.push('Importe ton relevé bancaire du trimestre.');
+  if(!todo.length)todo.push('Tout est à jour pour ce trimestre. Tu peux envoyer l\'export à ton comptable.');
+  $('#hTodo').innerHTML=todo.map(t=>'<li>'+t+'</li>').join('');
+}
+function renderInv(){
+  const L=S.inv.filter(f=>inQ(f.date)).sort((a,b)=>(b.date+b.numero).localeCompare(a.date+a.numero));
+  if(!L.length){$('#invList').innerHTML=`<div class="empty"><strong>Aucune facture ce trimestre</strong>Crée ta première facture : elle sera numérotée automatiquement et téléchargeable en PDF.</div>`;return}
+  $('#invList').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>N°</th><th>Date</th><th>Client</th><th class="r">HT</th><th class="r">TVA</th><th class="r">TTC</th><th>Statut</th><th></th></tr></thead><tbody>${L.map(f=>{const t=invT(f);const late=!f.payee&&f.echeance&&f.echeance<today();return`<tr><td data-l="N°"><b>${esc(f.numero)}</b></td><td data-l="Date">${esc(frDate(f.date))}</td><td data-l="Client">${esc(f.client)}</td><td class="r" data-l="HT">${esc(eur(t.ht))}</td><td class="r" data-l="TVA">${esc(eur(t.tva))}</td><td class="r" data-l="TTC"><b>${esc(eur(t.ttc))}</b></td><td data-l="Statut">${f.payee?`<span class="tag ok">Payée ${esc(frDate(f.datePaiement))}</span>`:late?'<span class="tag no">En retard</span>':'<span class="tag">À encaisser</span>'}</td><td class="acts"><button class="btn g s" data-pdf="${esc(f.id)}">PDF</button><button class="btn g s" data-ei="${esc(f.id)}">Modifier</button>${f.payee?'':`<button class="btn g s" data-pay="${esc(f.id)}">Payée</button>`}</td></tr>`}).join('')}</tbody></table></div>`;
+}
+function renderBuy(){
+  const L=S.buy.filter(a=>inQ(a.date)).sort((a,b)=>b.date.localeCompare(a.date));
+  if(!L.length){$('#buyList').innerHTML=`<div class="empty"><strong>Aucun achat ce trimestre</strong>Ajoute tes imports de Chine (avec le relevé de la douane), tes achats en France et tes frais de transitaire.</div>`;return}
+  $('#buyList').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Type</th><th>Fournisseur</th><th class="r">HT</th><th class="r">Droits</th><th class="r">TVA payée</th><th class="r">TVA autoliq.</th><th>Justificatif</th><th></th></tr></thead><tbody>${L.map(a=>{const t=buyT(a);return`<tr><td data-l="Date">${esc(frDate(a.date))}</td><td data-l="Type">${esc(TYPES[a.type]||a.type)}</td><td data-l="Fournisseur"><b>${esc(a.fournisseur)}</b>${a.libelle?`<div style="color:var(--mut);font-size:13px">${esc(a.libelle)}</div>`:''}</td><td class="r" data-l="HT">${esc(eur(t.ht))}</td><td class="r" data-l="Droits">${t.droits?esc(eur(t.droits)):'—'}</td><td class="r" data-l="TVA payée">${esc(eur(t.tva))}</td><td class="r" data-l="TVA autoliq.">${t.auto?esc(eur(t.auto)):'—'}</td><td data-l="Justificatif">${a.justif?`<a href="/_blob/${encodeURIComponent(a.justif.id)}" target="_blank" rel="noopener">${esc(a.justif.name||'Voir')}</a>`:'<span class="tag no">Manquant</span>'}</td><td class="acts"><button class="btn g s" data-eb="${esc(a.id)}">Modifier</button></td></tr>`}).join('')}</tbody></table></div>`;
+}
+function candidates(b){
+  const amt=Math.abs(num(b.montant));const ok=(x,d)=>Math.abs(x-amt)<0.011;
+  const used=new Set(S.bank.filter(x=>x.lien).map(x=>x.lien.id));
+  if(num(b.montant)>0)return S.inv.filter(f=>!used.has(f.id)&&ok(invT(f).ttc)).map(f=>({type:'inv',id:f.id,lab:'Facture '+f.numero+' · '+f.client}));
+  return S.buy.filter(a=>!used.has(a.id)&&(ok(buyT(a).paye)||ok(buyT(a).ht)||ok(buyT(a).droits))).map(a=>({type:'buy',id:a.id,lab:(TYPES[a.type]||'')+' · '+a.fournisseur}));
+}
+function lienLab(l){if(!l)return'';if(l.type==='inv'){const f=S.inv.find(x=>x.id===l.id);return f?'Facture '+f.numero:'Facture supprimée'}if(l.type==='buy'){const a=S.buy.find(x=>x.id===l.id);return a?'Achat · '+a.fournisseur:'Achat supprimé'}return l.lab||'Autre'}
+function renderBank(){
+  const L=S.bank.filter(b=>inQ(b.date)).sort((a,b)=>b.date.localeCompare(a.date));
+  if(!L.length){$('#bankList').innerHTML=`<div class="empty"><strong>Aucune ligne bancaire ce trimestre</strong>Importe le CSV de ta banque. Les lignes déjà importées ne seront pas ajoutées deux fois.</div>`;return}
+  $('#bankList').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Libellé</th><th class="r">Montant</th><th>Relié à</th></tr></thead><tbody>${L.map(b=>{const c=b.lien?[]:candidates(b);const m=num(b.montant);return`<tr><td data-l="Date">${esc(frDate(b.date))}</td><td data-l="Libellé">${esc(b.libelle)}</td><td class="r" data-l="Montant" style="${m<0?'':'font-weight:600'}">${esc(eur(m))}</td><td data-l="Relié à">${b.lien?`<span class="tag ok">${esc(lienLab(b.lien))}</span> <button class="btn g s" data-unl="${esc(b.id)}">Délier</button>`:`<select data-lk="${esc(b.id)}" style="margin:0;min-width:14em"><option value="">${c.length?'Proposé : choisir…':'À relier…'}</option>${c.map(x=>`<option value="${esc(x.type+'|'+x.id)}">${esc(x.lab)}</option>`).join('')}<option value="other|frais">Frais bancaires</option><option value="other|perso">Apport ou retrait d'associé</option><option value="other|salaire">Salaire / URSSAF (TESE)</option><option value="other|impots">Impôts et TVA</option><option value="other|autre">Autre (à voir avec le comptable)</option></select>`}</td></tr>`}).join('')}</tbody></table></div>`;
+}
+function renderTva(){
+  $('#tvaY').textContent=S.Y;
+  let h=`<thead><tr><th>Mois</th><th class="r">Ventes HT</th><th class="r">TVA collectée</th><th class="r">Base import</th><th class="r">TVA import due</th><th class="r">TVA déductible</th><th class="r">TVA import déduite</th><th class="r">À payer</th></tr></thead><tbody>`;
+  const row=(l,t,cls)=>`<tr${cls?` class="${cls}"`:''}><td>${l}</td>${[t.ventesHT,t.coll,t.base,t.auto,t.ded,t.auto,t.net].map(v=>`<td class="r">${esc(eur(v))}</td>`).join('')}</tr>`;
+  for(let q=1;q<=4;q++){for(let m=q*3-2;m<=q*3;m++)h+=row(MOIS[m-1],tvaMonth(S.Y,m));h+=row('Trimestre '+q,tvaQ(S.Y,q),'q')}
+  $('#tvaTable').innerHTML=h+'</tbody>';
+  const t=tvaQ(S.Y,S.Q);
+  $('#ca3T').textContent='Ta déclaration CA3 · '+S.Q+(S.Q===1?'er':'e')+' trimestre '+S.Y;
+  const rows=[['A1','Ventes, prestations de services (base HT)',t.ventesHT],['A4','Importations (base, préremplie par la douane)',t.base],['08','Taux normal 20 % : base',r2(t.ventesHT+t.base)],['08','Taux normal 20 % : taxe due',r2(t.coll+t.auto)],['20','Autres biens et services : TVA déductible',r2(t.ded+t.auto)],['24','Dont TVA déductible sur importations',t.auto],[t.net>=0?'28':'25',t.net>=0?'TVA nette due':'Crédit de TVA',Math.abs(t.net)]];
+  $('#ca3').innerHTML='<tbody>'+rows.map(([c,l,v])=>`<tr><td>${c}</td><td>${l}</td><td class="r"><b>${esc(eur(v))}</b></td></tr>`).join('')+'</tbody>';
+}
+function renderExport(){
+  $('#expPer').textContent='Export du '+S.Q+(S.Q===1?'er':'e')+' trimestre '+S.Y+'. Change la période en haut pour un autre trimestre.';
+  const fi=S.inv.filter(f=>inQ(f.date)).length,ba=S.buy.filter(a=>inQ(a.date)),bk=S.bank.filter(b=>inQ(b.date));
+  const sj=ba.filter(a=>!a.justif).length,nr=bk.filter(b=>!b.lien).length;
+  $('#expCheck').innerHTML=`<h3>Avant d'envoyer</h3><ul style="margin:0;padding-left:20px"><li>${fi} facture${fi>1?'s':''} de vente</li><li>${ba.length} achat${ba.length>1?'s':''}${sj?` · <span class="bad">${sj} sans justificatif</span>`:' · justificatifs complets'}</li><li>${bk.length} ligne${bk.length>1?'s':''} de banque${nr?` · <span class="bad">${nr} non reliée${nr>1?'s':''}</span> (en compte d'attente 471)`:' · toutes rapprochées'}</li><li>Paie et DSN : dans le TESE de l'URSSAF, joins tes bulletins du trimestre.</li></ul>`;
+}
+
+/* ---------- panels ---------- */
+const open=html=>{$('#panel').innerHTML=html;$('#ov').hidden=false;const f=$('#panel input,#panel select');f&&f.focus()};
+const close=()=>{$('#ov').hidden=true;$('#panel').innerHTML=''};
+$('#ov').addEventListener('click',e=>{if(e.target.id==='ov')close()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#ov').hidden)close()});
+
+function invForm(f){
+  const n=!f;f=f||{date:today(),echeance:addDays(today(),num(S.cfg.delai??30)),taux:20,lignes:[{desc:'Sprinkler ',qte:1,pu:''}]};
+  const clients=[...new Set(S.inv.map(x=>x.client).filter(Boolean))];
+  open(`<h2>${n?'Nouvelle facture':'Facture '+esc(f.numero)}</h2><form id="fInv">
+  <div class="sir"><label>SIRET ou SIREN du client<input id="i_si" inputmode="numeric" autocomplete="off" value="${esc(f.clientSiret)}"></label><button type="button" class="btn g" id="i_fill">Remplir</button></div><p class="hint" id="i_msg"></p>
+  <div class="g2"><label>Client<input id="i_cl" list="dlCl" required value="${esc(f.client)}"></label><label>N° TVA du client (si société)<input id="i_tv" value="${esc(f.clientTva)}"></label></div>
+  <label>Adresse du client<textarea id="i_ad" rows="2">${esc(f.clientAdr)}</textarea></label>
+  <div class="g3"><label>Date<input id="i_d" type="date" required value="${esc(f.date)}"></label><label>Échéance<input id="i_e" type="date" value="${esc(f.echeance)}"></label><label>TVA<select id="i_t"><option value="20">20 %</option><option value="0"${num(f.taux)===0?' selected':''}>0 % (export hors UE)</option></select></label></div>
+  <div class="lines" id="i_lines"></div>
+  <button type="button" class="btn g s" id="i_add">Ajouter une ligne</button>
+  <div class="tot" id="i_tot"></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px"><button class="btn" type="submit">${n?'Créer la facture':'Enregistrer'}</button><button class="btn g" type="button" id="cx">Annuler</button></div>${n?'':'<button class="btn g" type="button" id="del">Supprimer</button>'}</div>
+  <datalist id="dlCl">${clients.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></form>`);
+  let lignes=(f.lignes||[]).map(l=>({...l}));
+  const drawL=()=>{$('#i_lines').innerHTML=lignes.map((l,i)=>`<div class="ln"><label>Désignation<input data-k="desc" data-i="${i}" value="${esc(l.desc)}"></label><label>Qté<input data-k="qte" data-i="${i}" inputmode="decimal" value="${esc(l.qte)}"></label><label>Prix unit. HT<input data-k="pu" data-i="${i}" inputmode="decimal" value="${esc(l.pu)}"></label><button type="button" class="btn g s" data-rm="${i}" aria-label="Retirer la ligne" style="margin-bottom:8px">✕</button></div>`).join('');tot()};
+  const tot=()=>{const t=invT({lignes,taux:$('#i_t').value});$('#i_tot').innerHTML=`<div><span>Total HT</span><span>${esc(eur(t.ht))}</span></div><div><span>TVA</span><span>${esc(eur(t.tva))}</span></div><div class="big"><span>Total TTC</span><span>${esc(eur(t.ttc))}</span></div>`};
+  drawL();
+  $('#i_lines').addEventListener('input',e=>{const i=e.target.dataset.i;if(i!=null){lignes[i][e.target.dataset.k]=e.target.value;tot()}});
+  $('#i_lines').addEventListener('click',e=>{const i=e.target.dataset.rm;if(i!=null&&lignes.length>1){lignes.splice(i,1);drawL()}});
+  $('#i_t').addEventListener('change',tot);
+  $('#i_add').onclick=()=>{lignes.push({desc:'',qte:1,pu:''});drawL()};
+  $('#i_fill').onclick=()=>lookup($('#i_si').value,$('#i_msg'),$('#i_fill'),e=>{$('#i_si').value=e.siret||e.siren;$('#i_cl').value=e.nom;$('#i_ad').value=e.adresse+'\n'+e.ville;$('#i_tv').value=e.tva});
+  $('#i_si').addEventListener('input',e=>{if(e.target.value.replace(/\D/g,'').length===14)$('#i_fill').click()});
+  $('#i_si').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#i_fill').click()}});
+  $('#cx').onclick=close;
+  const del=$('#del');if(del)del.onclick=async()=>{if(del.dataset.c){await safe(()=>db.doc('factures/'+f.id).delete());close();toast('Facture supprimée')}else{del.dataset.c=1;del.textContent='Confirmer la suppression'}};
+  $('#fInv').addEventListener('submit',async e=>{e.preventDefault();
+    const body={client:$('#i_cl').value.trim(),clientSiret:$('#i_si').value.replace(/\s/g,''),clientTva:$('#i_tv').value.trim(),clientAdr:$('#i_ad').value.trim(),date:$('#i_d').value,echeance:$('#i_e').value,taux:num($('#i_t').value),lignes:lignes.filter(l=>l.desc||num(l.pu)).map(l=>({desc:l.desc,qte:num(l.qte),pu:num(l.pu)})),payee:!!f.payee,datePaiement:f.datePaiement||''};
+    if(!body.lignes.length){toast('Ajoute au moins une ligne');return}
+    if(n){const k=Math.max(1,num(S.cfg.next||1));body.numero=(S.cfg.pref||'F')+'-'+body.date.slice(0,4)+'-'+String(k).padStart(4,'0');
+      const ok=await safe(()=>db.collection('factures').add(body));if(!ok)return;await safe(()=>db.doc('config/societe').set({...S.cfg,next:k+1}));toast('Facture '+body.numero+' créée')}
+    else{body.numero=f.numero;await safe(()=>db.doc('factures/'+f.id).set(body));toast('Facture enregistrée')}
+    close()});
+}
+function buyForm(a){
+  const n=!a;a=a||{type:'import',date:today()};let type=a.type;
+  open(`<h2>${n?'Nouvel achat':'Modifier l\'achat'}</h2><div class="seg" id="b_seg">${Object.entries(TYPES).map(([k,v])=>`<button type="button" data-ty="${k}" aria-pressed="${k===type}">${v}</button>`).join('')}</div><form id="fBuy">
+  <div class="g2"><label>Date<input id="b_d" type="date" required value="${esc(a.date)}"></label><label>Fournisseur<input id="b_f" required value="${esc(a.fournisseur)}"></label></div>
+  <label>Description<input id="b_l" value="${esc(a.libelle)}" placeholder="ex. 500 têtes de sprinkler, conteneur n°…"></label>
+  <div id="b_fields"></div>
+  <label id="b_jl">Justificatif (facture, relevé douane, photo)<input id="b_j" type="file" accept="image/*,application/pdf"></label>
+  <p class="hint" id="b_jc">${a.justif?'Déjà joint : '+esc(a.justif.name)+'. Choisis un fichier pour le remplacer.':''}</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px"><button class="btn" type="submit" id="b_ok">${n?'Ajouter':'Enregistrer'}</button><button class="btn g" type="button" id="cx">Annuler</button></div>${n?'':'<button class="btn g" type="button" id="del">Supprimer</button>'}</div></form>`);
+  if(!assets){$('#b_jl').hidden=true;$('#b_jc').textContent='Les justificatifs ne peuvent pas être joints depuis cette vue.'}
+  const drawF=()=>{const v=k=>esc(a[k]??'');$('#b_fields').innerHTML=type==='import'?
+    `<div class="g2"><label>Montant facture fournisseur (€ HT)<input id="b_ht" inputmode="decimal" value="${v('ht')}"></label><label>Droits de douane payés (€)<input id="b_dr" inputmode="decimal" value="${v('droits')}"></label><label>Base TVA à l'import (relevé douane)<input id="b_ba" inputmode="decimal" value="${v('base')}"></label><label>TVA autoliquidée (20 %)<input id="b_ti" inputmode="decimal" value="${v('tvaImport')}"></label></div><p class="hint">Pas de TVA à payer : elle est déclarée due et déductible en même temps. Si ton transitaire te facture de la TVA sur ses frais, saisis-la dans « Frais ».</p>`:
+    `<div class="g3"><label>Montant HT (€)<input id="b_ht" inputmode="decimal" value="${v('ht')}"></label><label>TVA payée (€)<input id="b_tv" inputmode="decimal" value="${v('tva')}"></label><label>Total TTC<input id="b_ttc" readonly tabindex="-1"></label></div>`;
+    const ba=$('#b_ba');if(ba)ba.addEventListener('input',()=>{$('#b_ti').value=r2(num(ba.value)*0.2).toFixed(2)});
+    const ht=$('#b_ht'),tv=$('#b_tv');if(tv){const u=()=>$('#b_ttc').value=eur(num(ht.value)+num(tv.value));ht.addEventListener('input',()=>{if(!tv.dataset.t)tv.value=r2(num(ht.value)*0.2).toFixed(2);u()});tv.addEventListener('input',()=>{tv.dataset.t=1;u()});u()}};
+  drawF();
+  $('#b_seg').addEventListener('click',e=>{const t=e.target.dataset.ty;if(!t)return;type=t;$('#b_seg').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ty===t));drawF()});
+  $('#cx').onclick=close;
+  const del=$('#del');if(del)del.onclick=async()=>{if(del.dataset.c){await safe(()=>db.doc('achats/'+a.id).delete());close();toast('Achat supprimé')}else{del.dataset.c=1;del.textContent='Confirmer la suppression'}};
+  $('#fBuy').addEventListener('submit',async e=>{e.preventDefault();const ok=$('#b_ok');ok.disabled=true;
+    const g=id=>{const el=$(id);return el?num(el.value):0};
+    const body={type,date:$('#b_d').value,fournisseur:$('#b_f').value.trim(),libelle:$('#b_l').value.trim(),ht:g('#b_ht'),tva:type==='import'?0:g('#b_tv'),droits:type==='import'?g('#b_dr'):0,base:type==='import'?g('#b_ba'):0,tvaImport:type==='import'?g('#b_ti'):0,justif:a.justif||null};
+    const file=$('#b_j')&&$('#b_j').files[0];
+    if(file&&assets){ok.textContent='Envoi du justificatif…';try{const r=await assets.upload(file);body.justif={id:r.id,name:file.name}}catch(err){toast(err&&err.message?err.message:'Le justificatif n\'a pas pu être envoyé');ok.disabled=false;ok.textContent='Réessayer';return}}
+    const done=n?await safe(()=>db.collection('achats').add(body)):await safe(()=>db.doc('achats/'+a.id).set(body));
+    if(done){close();toast(n?'Achat ajouté':'Achat enregistré')}else{ok.disabled=false}});
+}
+
+/* ---------- data ---------- */
+async function safe(fn){if(!db){toast('Les données ne sont pas disponibles ici');return false}try{return (await fn())||true}catch(e){toast(e&&e.code==='invalid_argument'?'Tu n\'as pas le droit de modifier ces données':e&&e.code==='quota_exceeded'?'Stockage plein : supprime d\'anciennes lignes':'Enregistrement impossible ('+((e&&(e.message||e.code))||'erreur inconnue')+'). Réessaie ou recharge la page.');console.error(e);return false}}
+function parseCsv(text){
+  text=text.replace(/^﻿/,'');const first=text.split(/\r?\n/).find(l=>l.trim())||'';
+  const sep=[';',',','\t'].sort((a,b)=>first.split(b).length-first.split(a).length)[0];
+  const rows=[];let row=[],cur='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}else if(c==='"')q=true;else if(c===sep){row.push(cur);cur=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cur);rows.push(row);row=[];cur=''}else cur+=c}
+  if(cur||row.length){row.push(cur);rows.push(row)}
+  const hi=rows.findIndex(r=>r.some(c=>/date/i.test(c))&&r.some(c=>/libell|montant|d[ée]bit|cr[ée]dit|description/i.test(c)));
+  if(hi<0)return null;const H=rows[hi].map(c=>c.trim().toLowerCase());
+  const fi=re=>H.findIndex(h=>re.test(h));
+  const iD=fi(/date.*op|^date/),iL=fi(/libell|description|intitul/),iM=fi(/montant/),iDb=fi(/d[ée]bit/),iCr=fi(/cr[ée]dit/);
+  const out=[];
+  rows.slice(hi+1).forEach(r=>{const ds=(r[iD]||'').trim();let m=ds.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/),d;if(m){const y=m[3].length===2?'20'+m[3]:m[3];d=y+'-'+pad(m[2])+'-'+pad(m[1])}else if(/^\d{4}-\d{2}-\d{2}/.test(ds))d=ds.slice(0,10);else return;
+    let amt=iM>=0?num(r[iM]):(num(r[iCr])-Math.abs(num(r[iDb])));if(!amt)return;
+    out.push({date:d,libelle:(r[iL]||'').trim().replace(/\s+/g,' '),montant:r2(amt)})});
+  return out;
+}
+const hash=s=>{let h=5381;for(const c of s)h=(h*33^c.charCodeAt(0))>>>0;return h.toString(36)};
+$('#csv').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  const buf=await f.arrayBuffer();let txt=new TextDecoder('utf-8').decode(buf);if(txt.includes(String.fromCharCode(65533)))txt=new TextDecoder('windows-1252').decode(buf);
+  const L=parseCsv(txt);if(!L||!L.length){toast('Format non reconnu : il faut des colonnes Date, Libellé et Montant (ou Débit / Crédit)');return}
+  const have=new Set(S.bank.map(b=>b.id));let add=0;const seen={};
+  for(const l of L){const base=l.date+'|'+l.montant+'|'+l.libelle;seen[base]=(seen[base]||0)+1;const id='b'+hash(base+'#'+seen[base]);if(have.has(id))continue;if(!await safe(()=>db.doc('banque/'+id).set({...l,lien:null})))break;add++}
+  toast(add+' ligne'+(add>1?'s':'')+' ajoutée'+(add>1?'s':'')+(L.length-add?' · '+(L.length-add)+' déjà présente'+(L.length-add>1?'s':''):''));
+});
+
+/* ---------- SIRET ---------- */
+const FORMES={'5710':'SAS','5720':'SASU','5499':'SARL','5498':'EURL','5599':'SA','5505':'SA','5485':'SARL','6540':'SCI','1000':'Entrepreneur individuel','5202':'SNC'};
+function parseEnt(j,q){
+  const e=(j.results||[]).find(x=>x.siren===q.slice(0,9));if(!e)return null;
+  const et=(q.length===14&&(e.matching_etablissements||[]).find(x=>x.siret===q))||e.siege||{};
+  let adr=String(et.adresse||'');if(et.code_postal)adr=adr.split(' '+et.code_postal)[0];
+  const tv=(e.tva&&typeof e.tva==='object'&&(e.tva.tva_intracommunautaire||e.tva.numero))||('FR'+String((12+3*(Number(e.siren)%97))%97).padStart(2,'0')+e.siren);
+  return{nom:e.nom_raison_sociale||e.nom_complet||'',siren:e.siren,siret:et.siret||'',adresse:adr.trim(),ville:[et.code_postal,et.libelle_commune].filter(Boolean).join(' '),tva:String(tv),forme:FORMES[e.nature_juridique]||'',rcs:et.libelle_commune||'',ferme:et.etat_administratif==='F'||e.etat_administratif==='C'};
+}
+async function lookup(v,msg,btn,fill){
+  const q=String(v||'').replace(/\D/g,'');
+  if(q.length!==9&&q.length!==14){msg.textContent='Tape un SIREN (9 chiffres) ou un SIRET (14 chiffres).';msg.className='hint bad';return}
+  btn.disabled=true;msg.className='hint';msg.textContent='Recherche dans l\'annuaire des entreprises…';
+  const done=e=>{fill(e);msg.className='hint';msg.textContent='Rempli d\'après l\'annuaire officiel des entreprises'+(e.ferme?' · attention : établissement fermé':'')+'. Vérifie avant d\'enregistrer.'};
+  const fail=t=>{msg.className='hint bad';msg.textContent=t};
+  let why='';
+  try{ /* 1. par ton serveur */
+    const r=await fetch('/api/entreprise?q='+q,{credentials:'same-origin'});const j=await r.json().catch(()=>null);
+    if(r.ok&&j&&j.nom!==undefined){done(j);btn.disabled=false;return}
+    if(j&&j.error==='not_found'){fail(j.message);btn.disabled=false;return}
+    why='serveur '+r.status+(j&&j.message?' : '+j.message:'');
+  }catch(e){why='serveur injoignable'}
+  try{ /* 2. directement depuis le navigateur */
+    const r=await fetch('https://recherche-entreprises.api.gouv.fr/search?per_page=1&q='+q,{headers:{Accept:'application/json'}});
+    if(!r.ok)throw new Error('annuaire '+r.status);
+    const e=parseEnt(await r.json(),q);
+    if(e)done(e);else fail('Aucune entreprise trouvée avec ce numéro (ou ses informations ne sont pas publiques).');
+  }catch(e){fail('Recherche impossible ('+why+' ; '+(e.message||'annuaire injoignable')+').')}
+  finally{btn.disabled=false}
+}
+$('#c_fill').onclick=()=>lookup($('#c_find').value,$('#c_msg'),$('#c_fill'),e=>{$('#c_nom').value=e.nom;$('#c_adr').value=e.adresse;$('#c_ville').value=e.ville;$('#c_siret').value=e.siret||e.siren;$('#c_tvai').value=e.tva;if(e.forme&&!$('#c_forme').value)$('#c_forme').value=e.forme;if(e.rcs&&!$('#c_rcs').value)$('#c_rcs').value=e.rcs});
+$('#c_find').addEventListener('input',e=>{if(e.target.value.replace(/\D/g,'').length===14)$('#c_fill').click()});
+$('#c_find').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#c_fill').click()}});
+
+/* ---------- exports ---------- */
+const csvOf=rows=>'﻿'+rows.map(r=>r.map(c=>{c=typeof c==='number'?c.toFixed(2).replace('.',','):String(c??'');return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')).join('\r\n');
+async function save(name,data){if(!downloads){toast('Le téléchargement n\'est pas disponible dans cette vue');return}try{await downloads.save({filename:name,data});}catch(e){if(e&&e.code!=='declined')toast('Téléchargement impossible')}}
+function journal(){
+  const R=[['Journal','Date','Pièce','Compte','Libellé','Débit','Crédit','Justificatif']];const P=(j,d,p,c,l,de,cr,ju)=>R.push([j,frDate(d),p,c,l,r2(de),r2(cr),ju||'']);
+  S.inv.filter(f=>inQ(f.date)).forEach(f=>{const t=invT(f),l='Facture '+f.numero+' '+f.client;P('VT',f.date,f.numero,'411',l,t.ttc,0);P('VT',f.date,f.numero,'707',l,0,t.ht);if(t.tva)P('VT',f.date,f.numero,'44571',l,0,t.tva)});
+  S.buy.filter(a=>inQ(a.date)).forEach((a,i)=>{const t=buyT(a),p='A'+a.date.replace(/-/g,'')+'-'+(i+1),l=a.fournisseur+(a.libelle?' '+a.libelle:''),ju=a.justif?a.justif.name:'MANQUANT';
+    if(a.type==='import'){P('HA',a.date,p,'607',l+' marchandises',t.ht,0,ju);P('HA',a.date,p,'401',l,0,t.ht,ju);if(t.droits){P('HA',a.date,p,'607',l+' droits de douane',t.droits,0,ju);P('HA',a.date,p,'401',l+' douane',0,t.droits,ju)}if(t.auto){P('OD',a.date,p,'44566',l+' TVA import autoliquidée',t.auto,0,ju);P('OD',a.date,p,'4452',l+' TVA import autoliquidée',0,t.auto,ju)}}
+    else{P('HA',a.date,p,a.type==='frais'?'6241':'607',l,t.ht,0,ju);if(t.tva)P('HA',a.date,p,'44566',l,t.tva,0,ju);P('HA',a.date,p,'401',l,0,r2(t.ht+t.tva),ju)}});
+  const acc={frais:'627',perso:'455',salaire:'421',impots:'445',autre:'471'};
+  S.bank.filter(b=>inQ(b.date)).forEach(b=>{const m=num(b.montant),c=!b.lien?'471':b.lien.type==='inv'?'411':b.lien.type==='buy'?'401':(acc[b.lien.id]||'471');
+    if(m>0){P('BQ',b.date,'',`512`,b.libelle,m,0);P('BQ',b.date,'',c,b.libelle,0,m)}else{P('BQ',b.date,'',c,b.libelle,-m,0);P('BQ',b.date,'','512',b.libelle,0,-m)}});
+  return R;
+}
+const qn=()=>S.Y+'-T'+S.Q;
+document.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{const x=b.dataset.x;
+  if(x==='journal')save('journal-'+qn()+'.csv',csvOf(journal()));
+  if(x==='ventes')save('ventes-'+qn()+'.csv',csvOf([['N°','Date','Client','N° TVA client','HT','TVA','TTC','Payée le']].concat(S.inv.filter(f=>inQ(f.date)).map(f=>{const t=invT(f);return[f.numero,frDate(f.date),f.client,f.clientTva||'',t.ht,t.tva,t.ttc,frDate(f.datePaiement)]}))));
+  if(x==='achats')save('achats-'+qn()+'.csv',csvOf([['Date','Type','Fournisseur','Description','HT','Droits douane','TVA payée','Base import','TVA autoliquidée','Justificatif']].concat(S.buy.filter(a=>inQ(a.date)).map(a=>{const t=buyT(a);return[frDate(a.date),TYPES[a.type],a.fournisseur,a.libelle||'',t.ht,t.droits,t.tva,t.base,t.auto,a.justif?a.justif.name:'MANQUANT']}))));
+  if(x==='banque')save('banque-'+qn()+'.csv',csvOf([['Date','Libellé','Montant','Relié à']].concat(S.bank.filter(b=>inQ(b.date)).map(b=>[frDate(b.date),b.libelle,num(b.montant),b.lien?lienLab(b.lien):'NON RAPPROCHÉ']))));
+}));
+function pdf(f){
+  if(!window.jspdf){toast('Le générateur PDF n\'a pas chargé, recharge la page');return}
+  const P=new window.jspdf.jsPDF({unit:'mm',format:'a4'}),c=S.cfg,t=invT(f),E=n=>r2(n).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[  ]/g,' ')+' EUR';
+  P.setFont('helvetica','bold');P.setFontSize(16);P.text(c.nom||'Ma société',15,20);P.setFont('helvetica','normal');P.setFontSize(9);
+  [c.forme,c.adr,c.ville,c.siret?'SIRET '+c.siret:'',c.tvai?'TVA '+c.tvai:'',c.mail].filter(Boolean).forEach((l,i)=>P.text(l,15,26+i*4.5));
+  P.setFont('helvetica','bold');P.setFontSize(20);P.text('FACTURE',195,20,{align:'right'});P.setFontSize(10);P.text('N° '+f.numero,195,27,{align:'right'});
+  P.setFont('helvetica','normal');P.text('Date : '+frDate(f.date),195,32,{align:'right'});if(f.echeance)P.text('Échéance : '+frDate(f.echeance),195,37,{align:'right'});
+  P.setFont('helvetica','bold');P.text('Facturé à',120,56);P.setFont('helvetica','normal');[f.client,...String(f.clientAdr||'').split('\n'),f.clientSiret?'SIREN '+String(f.clientSiret).slice(0,9):'',f.clientTva?'TVA '+f.clientTva:''].filter(Boolean).forEach((l,i)=>P.text(l,120,62+i*5));
+  let y=92;P.setFillColor(184,245,208);P.rect(15,y-5,180,8,'F');P.setFont('helvetica','bold');P.text('Désignation',17,y);P.text('Qté',125,y,{align:'right'});P.text('PU HT',158,y,{align:'right'});P.text('Total HT',193,y,{align:'right'});P.setFont('helvetica','normal');y+=9;
+  f.lignes.forEach(l=>{const d=P.splitTextToSize(l.desc||'',95);P.text(d,17,y);P.text(String(l.qte),125,y,{align:'right'});P.text(E(l.pu),158,y,{align:'right'});P.text(E(num(l.qte)*num(l.pu)),193,y,{align:'right'});y+=d.length*5+3;if(y>250){P.addPage();y=20}});
+  y+=4;P.line(120,y,195,y);y+=7;[['Total HT',t.ht],['TVA '+num(f.taux)+' %',t.tva]].forEach(([a,b])=>{P.text(a,125,y);P.text(E(b),193,y,{align:'right'});y+=6});P.setFont('helvetica','bold');P.setFontSize(12);P.text('Total TTC',125,y+1);P.text(E(t.ttc),193,y+1,{align:'right'});
+  P.setFont('helvetica','normal');P.setFontSize(8);y=262;
+  const m=[num(f.taux)===0?'Exonération de TVA, article 262 I du CGI (exportation).':'',c.iban?'Paiement par virement : IBAN '+c.iban:'','En cas de retard de paiement : pénalités au taux de 3 fois le taux d\'intérêt légal et indemnité forfaitaire pour frais de recouvrement de 40 EUR (art. L441-10 du Code de commerce). Pas d\'escompte pour paiement anticipé.',[c.nom,c.forme,c.rcs?'RCS '+c.rcs:'',c.siret?'SIRET '+c.siret:''].filter(Boolean).join(' · ')].filter(Boolean);
+  m.forEach(l=>{const s=P.splitTextToSize(l,180);P.text(s,15,y);y+=s.length*3.6+1});
+  save('Facture '+f.numero+'.pdf',P.output('arraybuffer'));
+}
+
+/* ---------- events ---------- */
+function setTab(t){S.tab=t;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));document.querySelectorAll('[data-v]').forEach(s=>s.hidden=s.dataset.v!==t);try{localStorage.setItem('tab',t)}catch(e){}}
+$('#tabs').addEventListener('click',e=>{const t=e.target.dataset.t;if(t)setTab(t)});
+const ys=$('#perY');for(let y=S.Y+1;y>=S.Y-3;y--)ys.insertAdjacentHTML('beforeend',`<option${y===S.Y?' selected':''}>${y}</option>`);
+$('#perQ').value=S.Q;
+$('#perQ').onchange=()=>{S.Q=+$('#perQ').value;render()};ys.onchange=()=>{S.Y=+ys.value;render()};
+$('#newInv').onclick=()=>invForm();$('#newBuy').onclick=()=>buyForm();
+document.addEventListener('click',async e=>{const d=e.target.dataset;if(!d)return;
+  if(d.pdf)pdf(S.inv.find(f=>f.id===d.pdf));
+  if(d.ei)invForm(S.inv.find(f=>f.id===d.ei));
+  if(d.eb)buyForm(S.buy.find(a=>a.id===d.eb));
+  if(d.pay){await safe(()=>db.doc('factures/'+d.pay).update({payee:true,datePaiement:today()}));}
+  if(d.unl){const b=S.bank.find(x=>x.id===d.unl);await safe(()=>db.doc('banque/'+b.id).update({lien:null}));if(b.lien&&b.lien.type==='inv'&&b.lien.id)await safe(()=>db.doc('factures/'+b.lien.id).update({payee:false,datePaiement:''}))}
+});
+document.addEventListener('change',async e=>{const id=e.target.dataset&&e.target.dataset.lk;if(!id||!e.target.value)return;const[type,ref]=e.target.value.split('|');const b=S.bank.find(x=>x.id===id);
+  if(await safe(()=>db.doc('banque/'+id).update({lien:{type,id:ref}}))&&type==='inv')await safe(()=>db.doc('factures/'+ref).update({payee:true,datePaiement:b.date}))});
+const fields={nom:'c_nom',forme:'c_forme',adr:'c_adr',ville:'c_ville',siret:'c_siret',tvai:'c_tvai',rcs:'c_rcs',iban:'c_iban',mail:'c_mail',pref:'c_pref',next:'c_next',delai:'c_delai'};
+const fillCo=()=>{for(const k in fields){const el=$('#'+fields[k]);if(document.activeElement!==el)el.value=S.cfg[k]??(k==='next'?1:k==='delai'?30:k==='pref'?'F':'')}};
+$('#coForm').addEventListener('submit',async e=>{e.preventDefault();const c={...S.cfg};for(const k in fields)c[k]=$('#'+fields[k]).value.trim();c.next=Math.max(1,parseInt(c.next)||1);c.delai=parseInt(c.delai)||0;if(await safe(()=>db.doc('config/societe').set(c)))toast('Informations enregistrées')});
+
+let t0=null;try{t0=localStorage.getItem('tab')}catch(e){}
+setTab(t0&&document.querySelector(`[data-v="${t0}"]`)?t0:'accueil');fillCo();render();
+
+(async()=>{
+  const C=window.claude;if(!C||!C.use){$('#loading').textContent='Ouvre cette page dans Claude pour enregistrer tes données.';return}
+  [db,assets,downloads]=await Promise.all([C.use('db'),C.use('assets').catch(()=>null),C.use('downloads').catch(()=>null)]);
+  if(!db){$('#loading').textContent='Tes données ne sont pas accessibles dans cette vue (connecte-toi pour les voir).';return}
+  const timer=setTimeout(()=>{$('#loading').textContent='Les données mettent du temps à arriver…'},10000);
+  let pending=4;const ready=s=>{if(!s.metadata||!s.metadata.fromCache){if(--pending<=0){clearTimeout(timer);$('#loading').hidden=true}}};
+  const err=()=>{clearTimeout(timer);$('#loading').hidden=false;$('#loading').textContent='Connexion aux données perdue. Les chiffres affichés peuvent être anciens.'};
+  const sub=(col,key)=>{let first=true;db.collection(col).onSnapshot(s=>{S[key]=s.docs.map(d=>({id:d.id,...d.data()}));render();if(first&&!s.metadata.fromCache){first=false;ready(s)}},err)};
+  sub('factures','inv');sub('achats','buy');sub('banque','bank');
+  let cf=true;db.doc('config/societe').onSnapshot(s=>{S.cfg=s.exists?{...s.data()}:{};fillCo();render();if(cf&&!s.metadata.fromCache){cf=false;ready(s)}},err);
+})();
+}
+</script>
+
+</body></html>

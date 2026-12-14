@@ -1,0 +1,76 @@
+# Installer Ma compta avec Coolify
+
+Coolify construit l'appli à partir du `Dockerfile`, s'occupe du HTTPS et la relance toute seule si elle s'arrête. Il te faut :
+- Coolify installé sur ton VPS OVH ;
+- un compte GitHub (gratuit) ;
+- un sous-domaine qui pointe vers ton VPS, par exemple `compta.tondomaine.fr`.
+
+Compte environ 15 minutes.
+
+## 1. Fais pointer ton sous-domaine vers le VPS
+
+Dans ton espace client OVH : **Noms de domaine › ton domaine › Zone DNS**. Ajoute un enregistrement **A** :
+- sous-domaine : `compta`
+- cible : l'adresse IP de ton VPS
+
+## 2. Mets le code sur GitHub, en dépôt privé
+
+1. Sur github.com, clique sur **New repository**, nomme-le `ma-compta` et coche **Private**. C'est important : c'est ta compta.
+2. Sur la page du dépôt vide, clique sur **uploading an existing file**.
+3. Dézippe `ma-compta-vps.zip` et glisse **le contenu** du dossier (`Dockerfile`, `server.js`, le dossier `public`, etc.), pas le dossier lui-même.
+4. Clique sur **Commit changes**.
+
+## 3. Crée l'appli dans Coolify
+
+1. Dans Coolify : **Projects › ton projet › + New › Private Repository (with GitHub App)**. Si Coolify n'est pas encore relié à GitHub, il te guide pour installer l'appli GitHub. Autorise seulement le dépôt `ma-compta`.
+2. Choisis le dépôt `ma-compta`, branche `main`.
+3. **Build Pack** : choisis **Dockerfile**.
+4. **Ports Exposes** : `3000`.
+5. **Domains** : `https://compta.tondomaine.fr`. Avec `https://`, Coolify crée le certificat tout seul.
+
+## 4. Mets ton mot de passe
+
+Onglet **Environment Variables** › ajoute :
+
+| Nom | Valeur |
+|---|---|
+| `COMPTA_PASSWORD` | un mot de passe long, au moins 10 caractères, idéalement une phrase |
+
+## 5. Garde tes données quand l'appli est mise à jour (obligatoire)
+
+Onglet **Persistent Storage** › **+ Add** › **Volume** :
+- Name : `ma-compta-data`
+- Destination Path : `/data`
+
+**Sans ce volume, tu perds toutes tes factures et tes justificatifs à chaque redéploiement.**
+
+## 6. Déploie
+
+Clique sur **Deploy**. Après une minute environ, ouvre `https://compta.tondomaine.fr` et entre ton mot de passe. Commence par l'onglet **Société**.
+
+---
+
+## Sauvegardes
+
+- Dans le volume `/data`, tu as `db.json` (factures, achats, banque, réglages), `justificatifs/` (tes PDF et photos) et `sauvegardes/` (une copie automatique par jour).
+- Ces copies restent sur le même VPS. **Garde aussi une copie ailleurs.** Le plus simple est d'activer l'option **Backup automatisé** du VPS dans l'espace client OVH. Sinon, depuis ton ordinateur :
+
+  ```
+  ssh root@IP_DU_VPS "docker run --rm -v ma-compta-data:/d alpine tar czf - -C /d ." > sauvegarde-compta.tar.gz
+  ```
+
+  Le nom exact du volume est affiché dans l'onglet **Persistent Storage** (Coolify ajoute parfois un préfixe) : utilise-le dans la commande.
+
+## Changer le mot de passe
+
+Modifie `COMPTA_PASSWORD` dans **Environment Variables**, puis clique sur **Redeploy**.
+
+## Mettre à jour l'outil plus tard
+
+Remplace le fichier sur GitHub (par exemple `public/index.html`), puis clique sur **Redeploy** dans Coolify. Tes données dans le volume ne sont pas touchées.
+
+## Si ça ne marche pas
+
+- Onglet **Logs** de l'appli dans Coolify.
+- Le message « définis un mot de passe d'au moins 10 caractères » veut dire que `COMPTA_PASSWORD` est absent ou trop court.
+- Une page « no available server » veut dire que l'appli n'a pas démarré : vérifie le port `3000` et regarde les logs.
