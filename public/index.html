@@ -424,24 +424,38 @@ function parseCsv(text){
   const rows=[];let row=[],cur='',q=false;
   for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}else if(c==='"')q=true;else if(c===sep){row.push(cur);cur=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cur);rows.push(row);row=[];cur=''}else cur+=c}
   if(cur||row.length){row.push(cur);rows.push(row)}
-  const hi=rows.findIndex(r=>r.some(c=>/date/i.test(c))&&r.some(c=>/libell|montant|d[ée]bit|cr[ée]dit|description/i.test(c)));
+  const hi=rows.findIndex(r=>r.some(c=>/date/i.test(c))&&r.some(c=>/libell|montant|d[ée]bit|cr[ée]dit|description|amount/i.test(c)));
   if(hi<0)return null;const H=rows[hi].map(c=>c.trim().toLowerCase());
   const fi=re=>H.findIndex(h=>re.test(h));
-  const iD=fi(/date.*op|^date/),iL=fi(/libell|description|intitul|d[ée]tail/),iM=fi(/montant|^amount/),iDb=fi(/d[ée]bit/),iCr=fi(/cr[ée]dit/);
+  const iD=fi(/date.*op|^date/),iL=fi(/libell|description|intitul|d[ée]tail|contrepartie|b[ée]n[ée]ficiaire|tiers|^nom|label/),iM=fi(/montant|^amount/),iDb=fi(/d[ée]bit/),iCr=fi(/cr[ée]dit/);
   const out=[];
-  rows.slice(hi+1).forEach(r=>{const ds=(r[iD]||'').trim();let m=ds.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/),d;if(m){const y=m[3].length===2?'20'+m[3]:m[3];d=y+'-'+pad(m[2])+'-'+pad(m[1])}else if(/^\d{4}-\d{2}-\d{2}/.test(ds))d=ds.slice(0,10);else return;
+  rows.slice(hi+1).forEach(r=>{const ds=(r[iD]||'').trim();let m=ds.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/),d;if(m){const y=m[3].length===2?'20'+m[3]:m[3];d=y+'-'+pad(m[2])+'-'+pad(m[1])}else if(/^\d{4}-\d{2}-\d{2}/.test(ds))d=ds.slice(0,10);else return;
     let amt=iM>=0?num(r[iM]):(num(r[iCr])-Math.abs(num(r[iDb])));if(!amt)return;
     out.push({date:d,libelle:(r[iL]||'').trim().replace(/\s+/g,' '),montant:r2(amt)})});
   return out;
 }
 const hash=s=>{let h=5381;for(const c of s)h=(h*33^c.charCodeAt(0))>>>0;return h.toString(36)};
+let importing=false;
 async function importLines(L){
-  const have=new Set(S.bank.map(b=>b.id));let add=0;const seen={};
-  for(const l of L){const base=l.date+'|'+l.montant+'|'+l.libelle;seen[base]=(seen[base]||0)+1;const id='b'+hash(base+'#'+seen[base]);if(have.has(id))continue;if(!await safe(()=>db.doc('banque/'+id).set({...l,lien:null})))break;add++}
-  toast(add+' ligne'+(add>1?'s':'')+' ajoutée'+(add>1?'s':'')+(L.length-add?' · '+(L.length-add)+' déjà présente'+(L.length-add>1?'s':''):''));
+  if(importing){toast('Un import est déjà en cours, patiente.');return}
+  importing=true;const inp=$('#csv');inp.disabled=true;
+  try{
+    const have=new Set(S.bank.map(b=>b.id));const seen={};const todo=[];
+    for(const l of L){const base=l.date+'|'+l.montant+'|'+l.libelle;seen[base]=(seen[base]||0)+1;const id='b'+hash(base+'#'+seen[base]);if(!have.has(id)){have.add(id);todo.push({id,l})}}
+    let add=0,fail=false;
+    for(let i=0;i<todo.length&&!fail;i+=10){
+      const res=await Promise.all(todo.slice(i,i+10).map(t=>safe(()=>db.doc('banque/'+t.id).set({...t.l,lien:null}))));
+      add+=res.filter(Boolean).length;if(res.some(r=>!r))fail=true;
+      if(todo.length>20)toast('Import en cours… '+add+' / '+todo.length);
+    }
+    const dup=L.length-todo.length;
+    toast(add+' ligne'+(add>1?'s':'')+' ajoutée'+(add>1?'s':'')+(dup?' · '+dup+' déjà présente'+(dup>1?'s':''):'')+(fail?' · import interrompu, relance-le':''));
+  }finally{importing=false;inp.disabled=false}
 }
 let pdfLib=null;
-function loadPdfJs(){if(pdfLib)return pdfLib;pdfLib=new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=()=>{window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';ok(window.pdfjsLib)};s.onerror=()=>{pdfLib=null;ko(new Error('lecteur PDF non chargé'))};document.head.appendChild(s)});return pdfLib}
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const addScript=src=>new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(new Error('lecteur PDF non chargé, vérifie ta connexion'));document.head.appendChild(s)});
+function loadPdfJs(){if(pdfLib)return pdfLib;pdfLib=(async()=>{await addScript(PDFJS+'pdf.min.js');await addScript(PDFJS+'pdf.worker.min.js');window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';return window.pdfjsLib})();pdfLib.catch(()=>{pdfLib=null});return pdfLib}
 async function parsePdf(buf){
   const lib=await loadPdfJs();const doc=await lib.getDocument({data:buf}).promise;
   const AMT=/^[-+]?\d{1,3}(?:[ .  ]\d{3})*,\d{2}$|^[-+]?\d+,\d{2}$/;
@@ -491,6 +505,38 @@ $('#csv').addEventListener('change',async e=>{const f=e.target.files[0];e.target
   const L=parseCsv(txt);if(!L||!L.length){toast('Format non reconnu : il faut des colonnes Date, Libellé et Montant (ou Débit / Crédit)');return}
   await importLines(L);
 });
+
+/* ---------- SIRET ---------- */
+const FORMES={'5710':'SAS','5720':'SASU','5499':'SARL','5498':'EURL','5599':'SA','5505':'SA','5485':'SARL','6540':'SCI','1000':'Entrepreneur individuel','5202':'SNC'};
+function parseEnt(j,q){
+  const e=(j.results||[]).find(x=>x.siren===q.slice(0,9));if(!e)return null;
+  const et=(q.length===14&&(e.matching_etablissements||[]).find(x=>x.siret===q))||e.siege||{};
+  let adr=String(et.adresse||'');if(et.code_postal)adr=adr.split(' '+et.code_postal)[0];
+  const tv=(e.tva&&typeof e.tva==='object'&&(e.tva.tva_intracommunautaire||e.tva.numero))||('FR'+String((12+3*(Number(e.siren)%97))%97).padStart(2,'0')+e.siren);
+  return{nom:e.nom_raison_sociale||e.nom_complet||'',siren:e.siren,siret:et.siret||'',adresse:adr.trim(),ville:[et.code_postal,et.libelle_commune].filter(Boolean).join(' '),tva:String(tv),forme:FORMES[e.nature_juridique]||'',rcs:et.libelle_commune||'',ferme:et.etat_administratif==='F'||e.etat_administratif==='C'};
+}
+async function lookup(v,msg,btn,fill){
+  const q=String(v||'').replace(/\D/g,'');
+  if(q.length!==9&&q.length!==14){msg.textContent='Tape un SIREN (9 chiffres) ou un SIRET (14 chiffres).';msg.className='hint bad';return}
+  btn.disabled=true;msg.className='hint';msg.textContent='Recherche dans l\'annuaire des entreprises…';
+  const done=e=>{fill(e);msg.className='hint';msg.textContent='Rempli d\'après l\'annuaire officiel des entreprises'+(e.ferme?' · attention : établissement fermé':'')+'. Vérifie avant d\'enregistrer.'};
+  const fail=t=>{msg.className='hint bad';msg.textContent=t};
+  let why='';
+  try{const r=await fetch('/api/entreprise?q='+q,{credentials:'same-origin'});const j=await r.json().catch(()=>null);
+    if(r.ok&&j&&j.nom!==undefined){done(j);btn.disabled=false;return}
+    if(j&&j.error==='not_found'){fail(j.message);btn.disabled=false;return}
+    why='serveur '+r.status+(j&&j.message?' : '+j.message:'');
+  }catch(e){why='serveur injoignable'}
+  try{const r=await fetch('https://recherche-entreprises.api.gouv.fr/search?per_page=1&q='+q,{headers:{Accept:'application/json'}});
+    if(!r.ok)throw new Error('annuaire '+r.status);
+    const e=parseEnt(await r.json(),q);
+    if(e)done(e);else fail('Aucune entreprise trouvée avec ce numéro (ou ses informations ne sont pas publiques).');
+  }catch(e){fail('Recherche impossible ('+why+' ; '+(e.message||'annuaire injoignable')+').')}
+  finally{btn.disabled=false}
+}
+$('#c_fill').onclick=()=>lookup($('#c_find').value,$('#c_msg'),$('#c_fill'),e=>{$('#c_nom').value=e.nom;$('#c_adr').value=e.adresse;$('#c_ville').value=e.ville;$('#c_siret').value=e.siret||e.siren;$('#c_tvai').value=e.tva;if(e.forme&&!$('#c_forme').value)$('#c_forme').value=e.forme;if(e.rcs&&!$('#c_rcs').value)$('#c_rcs').value=e.rcs});
+$('#c_find').addEventListener('input',e=>{if(e.target.value.replace(/\D/g,'').length===14)$('#c_fill').click()});
+$('#c_find').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#c_fill').click()}});
 
 /* ---------- exports ---------- */
 const csvOf=rows=>'﻿'+rows.map(r=>r.map(c=>{c=typeof c==='number'?c.toFixed(2).replace('.',','):String(c??'');return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')).join('\r\n');
