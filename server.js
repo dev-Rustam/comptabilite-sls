@@ -14,7 +14,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const UPLOADS = path.join(DATA, 'justificatifs');
 const BACKUPS = path.join(DATA, 'sauvegardes');
 const DB_FILE = path.join(DATA, 'db.json');
-const COLLECTIONS = ['factures', 'achats', 'banque', 'config'];
+const COLLECTIONS = ['factures', 'achats', 'banque', 'config', 'clients', 'devis', 'paie', 'produits', 'pieces'];
 const MAX_UPLOAD = 20 * 1024 * 1024;
 
 if (PASSWORD.length < 10) {
@@ -55,6 +55,33 @@ function merge(a, b) {
   }
   return o;
 }
+
+// ---------- rapprochement automatique (le serveur fait concorder factures et banque) ----------
+const keyOf = s => String(s || '').toLowerCase().replace(/\d+/g, ' ').replace(/[^a-zà-ÿ]+/g, ' ').trim().split(' ').filter(w => w.length > 1).slice(0, 3).join(' ');
+const days = (a, b) => Math.round((new Date(a) - new Date(b)) / 864e5);
+function reconcile() {
+  const P = db.pieces || {}, B = db.banque || {};
+  const used = new Set(Object.values(P).filter(p => p.bankId).map(p => p.bankId));
+  let n = 0;
+  for (const [pid, p] of Object.entries(P)) {
+    if (p.bankId || p.status !== 'lue' || p.ttc == null || p.sens === 'vente') continue;
+    const words = keyOf(p.fournisseur).split(' ').filter(w => w.length > 2);
+    let best = null;
+    for (const [bid, b] of Object.entries(B)) {
+      if (!(Number(b.montant) < 0) || used.has(bid) || b.justif || Math.abs(-Number(b.montant) - Number(p.ttc)) >= 0.011) continue;
+      const d = p.date ? days(b.date, p.date) : 0;
+      if (p.date && (d < -7 || d > 60)) continue;
+      const score = Math.abs(d) - (words.some(w => keyOf(b.libelle).includes(w)) ? 30 : 0);
+      if (!best || score < best.score) best = { bid, score };
+    }
+    if (best) { p.bankId = best.bid; B[best.bid].justif = { id: p.fileId, name: p.name, pieceId: pid }; used.add(best.bid); n++; }
+  }
+  if (n) { persist(); console.log(`Rapprochement : ${n} facture(s) rattachée(s) à la banque`); }
+  return n;
+}
+let recT = null;
+const scheduleReconcile = () => { clearTimeout(recT); recT = setTimeout(() => { try { reconcile(); } catch (e) { console.error(e); } }, 400); };
+setInterval(() => { try { reconcile(); } catch (e) { console.error(e); } }, 3600e3);
 
 // ---------- sessions ----------
 const SECRET_FILE = path.join(DATA, '.secret');
@@ -162,6 +189,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/' || p === '/index.html') return send(res, 200, fs.readFileSync(path.join(PUBLIC, 'index.html')), 'text/html; charset=utf-8');
 
     if (p === '/api/all' && req.method === 'GET') return send(res, 200, db);
+    if (p === '/api/rapprocher' && req.method === 'POST') return send(res, 200, { rattachees: reconcile() });
 
     let m = p.match(/^\/api\/doc\/([a-z]+)\/([^/]+)$/);
     if (m) {
@@ -174,6 +202,7 @@ const server = http.createServer(async (req, res) => {
       else if (req.method === 'PATCH') { if (!db[col][id]) return send(res, 400, { error: 'invalid_argument' }); db[col][id] = merge(db[col][id], data); }
       else return send(res, 405, { error: 'method' });
       persist();
+      if (col === 'pieces' || col === 'banque') scheduleReconcile();
       return send(res, 200, { ok: true, version: db.version });
     }
 
