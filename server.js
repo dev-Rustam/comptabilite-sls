@@ -5,6 +5,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
+const { execFile } = require('child_process');
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -82,6 +84,22 @@ function reconcile() {
 let recT = null;
 const scheduleReconcile = () => { clearTimeout(recT); recT = setTimeout(() => { try { reconcile(); } catch (e) { console.error(e); } }, 400); };
 setInterval(() => { try { reconcile(); } catch (e) { console.error(e); } }, 3600e3);
+
+// ---------- lecture des photos et PDF scannés (OCR Tesseract, sur le serveur, sans IA) ----------
+const run = (cmd, args, ms) => new Promise((ok, ko) => execFile(cmd, args, { timeout: ms, maxBuffer: 8 * 1024 * 1024 }, (e, out, err) => e ? ko(Object.assign(e, { stderr: err })) : ok(out)));
+async function ocrFile(f) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-'));
+  try {
+    let imgs = [f];
+    if (/\.pdf$/i.test(f)) {
+      await run('pdftoppm', ['-r', '250', '-png', '-f', '1', '-l', '3', f, path.join(tmp, 'p')], 60000);
+      imgs = fs.readdirSync(tmp).filter(n => n.endsWith('.png')).sort().map(n => path.join(tmp, n));
+    }
+    let text = '';
+    for (const im of imgs) text += await run('tesseract', [im, 'stdout', '-l', 'fra+eng', '--psm', '4'], 90000) + '\n';
+    return text;
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
 
 // ---------- sessions ----------
 const SECRET_FILE = path.join(DATA, '.secret');
@@ -189,6 +207,14 @@ const server = http.createServer(async (req, res) => {
     if (p === '/' || p === '/index.html') return send(res, 200, fs.readFileSync(path.join(PUBLIC, 'index.html')), 'text/html; charset=utf-8');
 
     if (p === '/api/all' && req.method === 'GET') return send(res, 200, db);
+    let mo = p.match(/^\/api\/ocr\/([a-f0-9]{32}\.[a-z0-9]{1,5})$/);
+    if (mo && req.method === 'GET') {
+      const f = path.join(UPLOADS, mo[1]);
+      if (!fs.existsSync(f)) return send(res, 404, { error: 'not_found', message: 'Fichier introuvable' });
+      if (/\.heic$/i.test(f)) return send(res, 415, { error: 'heic', message: 'Photo au format HEIC : règle ton téléphone en « Le plus compatible » (JPEG)' });
+      try { return send(res, 200, { text: await ocrFile(f) }); }
+      catch (e) { return send(res, e.code === 'ENOENT' ? 501 : 500, { error: e.code === 'ENOENT' ? 'no_ocr' : 'ocr', message: e.code === 'ENOENT' ? 'La lecture des photos n\'est pas installée sur le serveur (redéploie avec le nouveau Dockerfile)' : 'Lecture impossible' }); }
+    }
     if (p === '/api/rapprocher' && req.method === 'POST') return send(res, 200, { rattachees: reconcile() });
 
     let m = p.match(/^\/api\/doc\/([a-z]+)\/([^/]+)$/);
