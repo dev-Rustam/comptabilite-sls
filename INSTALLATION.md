@@ -90,3 +90,14 @@ Avec la connexion Qonto, tu n'as plus de relevé à importer : les opérations, 
 3. Clique sur **Redeploy**. Dans l'onglet **Banque**, le cadre « Connexion Qonto » affiche « Connectée » et la date de la dernière synchronisation. Le bouton « Synchroniser maintenant » force une mise à jour.
 
 La clé secrète donne accès à ton compte bancaire en lecture : ne la partage avec personne et ne la mets jamais dans GitHub, seulement dans Coolify. Si tu as déjà importé des relevés CSV, les opérations ne sont pas créées en double.
+
+## Lecture par l'IA en secours (facultatif, payant à l'usage)
+
+Quand une photo ou un PDF n'arrive pas à être lu par la lecture classique, ton serveur peut demander à l'IA Claude de le lire et de retrouver le paiement correspondant dans ta banque. C'est facturé par Anthropic à l'usage, à part de ton abonnement Claude.
+
+1. Va sur **console.anthropic.com** et crée un compte (tu peux utiliser la même adresse e-mail).
+2. Dans **Billing** (Facturation), ajoute une carte bancaire et achète un petit crédit, par exemple 5 $. Tu peux aussi fixer une limite de dépense mensuelle.
+3. Dans **API Keys**, crée une clé et copie-la.
+4. Dans Coolify, **Environment Variables**, ajoute `ANTHROPIC_API_KEY` avec cette clé, puis **Redeploy**.
+
+Dans l'onglet Justificatifs, la phrase « l'IA (Claude) prend le relais » confirme que c'est actif, et un bouton « Lire avec l'IA » apparaît dans la fenêtre « Corriger ». Les documents lus par l'IA sont envoyés à Anthropic pour être lus. Sans clé, tout le reste fonctionne normalement.

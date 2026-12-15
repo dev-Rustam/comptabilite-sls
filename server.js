@@ -213,6 +213,50 @@ async function qontoSync(full) {
 }
 if (QONTO_AUTH) { setTimeout(() => qontoSync().catch(() => {}), 15000); setInterval(() => qontoSync().catch(() => {}), 30 * 60e3); }
 
+// ---------- lecture par IA en secours (Claude, facturé à l'usage via ANTHROPIC_API_KEY) ----------
+const AI_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
+const AI_MODEL = (process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5').trim();
+const CAT_KEYS = 'fourn (petit matériel), marchandises, carbu (carburant), peage, deplac (déplacements), repas, vehic (entretien véhicule), assur, loyer, energie, telecom (téléphone, internet, poste), abo (logiciels et abonnements), frais (frais bancaires), autre';
+async function aiRead(fileId) {
+  if (!AI_KEY) { const e = new Error('IA non configurée'); e.code = 'no_key'; throw e; }
+  const f = path.join(UPLOADS, fileId);
+  if (!fs.existsSync(f)) throw new Error('fichier introuvable');
+  const ext = path.extname(f).toLowerCase();
+  let block;
+  if (ext === '.pdf') block = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: fs.readFileSync(f).toString('base64') } };
+  else {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ia-'));
+    try {
+      const out = path.join(tmp, 'p.jpg');
+      try { await run('convert', [f + '[0]', '-auto-orient', '-resize', '1568x1568>', '-quality', '85', out], 60000); }
+      catch (e) { if (ext === '.heic') throw new Error('photo HEIC illisible sur ce serveur'); fs.copyFileSync(f, out); }
+      const mt = fs.existsSync(out) && fs.readFileSync(out).slice(0, 3).toString('hex') === 'ffd8ff' ? 'image/jpeg' : (MIME[ext] || 'image/jpeg');
+      block = { type: 'image', source: { type: 'base64', media_type: mt, data: fs.readFileSync(out).toString('base64') } };
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+  const soc = (db.config.societe || {});
+  const pays = Object.entries(db.banque).filter(([, b]) => Number(b.montant) < 0 && !b.justif).sort((a, b) => String(b[1].date).localeCompare(String(a[1].date))).slice(0, 120)
+    .map(([id, b]) => id + ' | ' + b.date + ' | ' + String(b.libelle).slice(0, 50) + ' | ' + Math.abs(Number(b.montant)).toFixed(2));
+  const prompt = `Tu lis une facture, un ticket de caisse ou un reçu pour la comptabilité de la société française ${soc.nom || ''}${soc.siret ? ' (SIRET ' + soc.siret + ')' : ''}, qui importe et revend des sprinklers.
+Voici ses paiements bancaires encore sans justificatif (id | date | libellé | montant en €) :
+${pays.join('\n') || '(aucun)'}
+
+Réponds UNIQUEMENT par un objet JSON, sans texte autour :
+{"fournisseur":"nom commercial de l'émetteur","numero":"numéro de facture ou de ticket, sinon ''","date":"AAAA-MM-JJ ou ''","ht":nombre ou null,"tva":nombre ou null,"ttc":nombre ou null,"sens":"achat" si c'est une dépense de la société, "vente" si la facture est émise par la société,"categorie":"une clé parmi : ${CAT_KEYS}","paiement_id":"l'id du paiement ci-dessus qui correspond à ce document (même montant TTC, date proche, même commerçant même si le libellé bancaire est différent, par exemple ADEO*TECNOMAT pour Tecnomat), sinon null","confiance":"haute", "moyenne" ou "basse"}
+Montants en euros avec un point décimal. Le TTC est le total réellement payé (ignore un « reste à payer 0,00 »).`;
+  const r = await fetch((process.env.ANTHROPIC_BASE || 'https://api.anthropic.com') + '/v1/messages', { method: 'POST', signal: AbortSignal.timeout(90000),
+    headers: { 'x-api-key': AI_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: AI_MODEL, max_tokens: 600, messages: [{ role: 'user', content: [block, { type: 'text', text: prompt }] }] }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(r.status === 401 ? 'Clé ANTHROPIC_API_KEY refusée' : r.status === 400 && /credit/i.test(JSON.stringify(j)) ? 'Crédit épuisé sur ton compte Anthropic' : 'IA : ' + ((j.error && j.error.message) || r.status)); e.status = r.status; throw e; }
+  const t = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  const m = t.match(/\{[\s\S]*\}/); if (!m) throw new Error('réponse de l\'IA illisible');
+  const o = JSON.parse(m[0]);
+  if (o.paiement_id && !db.banque[o.paiement_id]) o.paiement_id = null;
+  o.usage = j.usage || null;
+  return o;
+}
+
 let recT = null;
 const scheduleReconcile = () => { clearTimeout(recT); recT = setTimeout(() => { try { reconcile(); } catch (e) { console.error(e); } }, 400); };
 setInterval(() => { try { reconcile(); } catch (e) { console.error(e); } }, 3600e3);
@@ -376,6 +420,13 @@ const server = http.createServer(async (req, res) => {
       catch (e) { return send(res, e.code === 'ENOENT' ? 501 : 500, { error: e.code === 'ENOENT' ? 'no_ocr' : 'ocr', message: e.code === 'ENOENT' ? 'La lecture des photos n\'est pas installée sur le serveur (redéploie avec le nouveau Dockerfile)' : 'Lecture impossible' }); }
     }
     if (p === '/api/rapprocher' && req.method === 'POST') return send(res, 200, { rattachees: reconcile() });
+    if (p === '/api/ia' && req.method === 'GET') return send(res, 200, { configure: !!AI_KEY, modele: AI_MODEL });
+    if (p === '/api/ia/lire' && req.method === 'POST') {
+      const b = JSON.parse((await readBody(req, 10000)).toString() || '{}');
+      if (!/^[a-f0-9]{32}\.[a-z0-9]{1,5}$/.test(String(b.fileId || ''))) return send(res, 400, { error: 'invalid', message: 'Fichier invalide' });
+      try { return send(res, 200, await aiRead(b.fileId)); }
+      catch (e) { return send(res, e.code === 'no_key' ? 501 : 502, { error: e.code || 'ia', message: e.message }); }
+    }
     if (p === '/api/qonto' && req.method === 'GET') return send(res, 200, { configure: !!QONTO_AUTH, enCours: qState.running, ...(db.config.qonto || {}) });
     if (p === '/api/qonto/sync' && req.method === 'POST') return send(res, 200, await qontoSync(url.searchParams.get('full') === '1'));
 
