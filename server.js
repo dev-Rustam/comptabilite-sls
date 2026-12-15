@@ -61,22 +61,40 @@ function merge(a, b) {
 // ---------- rapprochement automatique (le serveur fait concorder factures et banque) ----------
 const keyOf = s => String(s || '').toLowerCase().replace(/\d+/g, ' ').replace(/[^a-zà-ÿ]+/g, ' ').trim().split(' ').filter(w => w.length > 1).slice(0, 3).join(' ');
 const days = (a, b) => Math.round((new Date(a) - new Date(b)) / 864e5);
+const GENERIC = new Set(['adeo','sas','sarl','sa','france','paiement','carte','prlv','sepa','vir','virement','recu','emis','the','les','des','pour','services','service','eur','www','com','cb']);
+function scoreBank(p, b) {
+  const amt = Math.round(-Number(b.montant) * 100) / 100, tx = (p.texte || '') + ' ' + String(p.fournisseur || '').toLowerCase();
+  let s = 0;
+  if (p.ttc && Math.abs(amt - p.ttc) < 0.011) s += 100;
+  else if ((p.montants || []).some(v => Math.abs(v - amt) < 0.011)) s += 60;
+  else if (Number(p.tva) > 0 && [0.2, 0.1, 0.055].some(r => Math.abs(amt * r / (1 + r) - Number(p.tva)) < 0.03)) s += 45;
+  else return null;
+  if (keyOf(b.libelle).split(' ').filter(w => w.length > 3 && !GENERIC.has(w)).some(w => tx.includes(w))) s += 40;
+  if (p.date) { const d = days(b.date, p.date); if (d < -7 || d > 60) return null; s += 20 - Math.min(20, Math.abs(d) / 2); }
+  return s;
+}
 function reconcile() {
   const P = db.pieces || {}, B = db.banque || {};
   const used = new Set(Object.values(P).filter(p => p.bankId).map(p => p.bankId));
   let n = 0;
   for (const [pid, p] of Object.entries(P)) {
-    if (p.bankId || p.status !== 'lue' || p.ttc == null || p.sens === 'vente') continue;
-    const words = keyOf(p.fournisseur).split(' ').filter(w => w.length > 2);
-    let best = null;
+    if (p.bankId || p.sens === 'vente' || !(p.status === 'lue' || p.status === 'a_saisir')) continue;
+    const C = [];
     for (const [bid, b] of Object.entries(B)) {
-      if (!(Number(b.montant) < 0) || used.has(bid) || b.justif || Math.abs(-Number(b.montant) - Number(p.ttc)) >= 0.011) continue;
-      const d = p.date ? days(b.date, p.date) : 0;
-      if (p.date && (d < -7 || d > 60)) continue;
-      const score = Math.abs(d) - (words.some(w => keyOf(b.libelle).includes(w)) ? 30 : 0);
-      if (!best || score < best.score) best = { bid, score };
+      if (!(Number(b.montant) < 0) || used.has(bid) || b.justif) continue;
+      const sc = scoreBank(p, b); if (sc != null) C.push({ bid, sc });
     }
-    if (best) { p.bankId = best.bid; B[best.bid].justif = { id: p.fileId, name: p.name, pieceId: pid }; used.add(best.bid); n++; }
+    C.sort((a, b) => b.sc - a.sc);
+    const best = C[0];
+    if (!best || best.sc < 100) continue;
+    const exact = p.ttc && Math.abs(-Number(B[best.bid].montant) - p.ttc) < 0.011;
+    if (C[1] && C[1].sc >= best.sc - 5 && !exact) continue;
+    const b = B[best.bid], amt = Math.round(-Number(b.montant) * 100) / 100;
+    p.bankId = best.bid;
+    if (!exact) { p.ttc = amt; p.ht = Math.round((amt - Number(p.tva || 0)) * 100) / 100; p.status = 'lue'; p.err = ''; }
+    if (!p.date) p.date = b.date;
+    b.justif = { id: p.fileId, name: p.name, pieceId: pid };
+    used.add(best.bid); n++;
   }
   if (n) { persist(); console.log(`Rapprochement : ${n} facture(s) rattachée(s) à la banque`); }
   return n;
