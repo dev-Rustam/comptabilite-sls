@@ -181,8 +181,11 @@ body:not(.vps) .sir,body:not(.vps) .sirmsg,body:not(.vps) .vpsonly{display:none!
   </section>
 
   <section data-v="paie" hidden>
-    <div class="bar-actions"><h2 style="margin:0">Paie <span id="payY"></span></h2><button class="btn" id="newPay">Ajouter un bulletin</button></div>
-    <p class="hint">Les bulletins et la DSN se font dans le TESE de l'URSSAF, gratuitement. Recopie ici les chiffres de chaque bulletin : l'outil passe les écritures de paie, calcule le coût de ton salarié et retrouve le virement du salaire dans ta banque.</p>
+    <div class="bar-actions"><h2 style="margin:0">Salariés et bulletins</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn g" id="tauxBtn">Paramètres de paie</button><button class="btn" id="newSal">Nouveau salarié</button></div></div>
+    <p class="hint" id="tauxInfo"></p>
+    <div id="salList" style="margin-bottom:28px"></div>
+    <div class="bar-actions"><h2 style="margin:0">Paie <span id="payY"></span></h2><button class="btn g" id="newPay">Recopier un bulletin du TESE</button></div>
+    <p class="hint">Fais le bulletin depuis la fiche du salarié : les cotisations sont calculées avec les taux en vigueur, le bulletin PDF est téléchargé et la paie passe en comptabilité. La DSN reste à déclarer (TESE ou net-entreprises). Tu peux aussi recopier un bulletin fait dans le TESE.</p>
     <div id="payList"></div>
   </section>
 
@@ -247,6 +250,8 @@ body:not(.vps) .sir,body:not(.vps) .sirmsg,body:not(.vps) .vpsonly{display:none!
         <label>Délai de paiement (jours)<input id="c_delai" type="number" min="0" step="1"></label>
         <label>Préfixe des devis<input id="c_prefD" placeholder="D"></label>
         <label>Prochain numéro de devis<input id="c_nextD" type="number" min="1" step="1"></label>
+        <label>Code APE / NAF<input id="c_naf"></label>
+        <label>Convention collective (pour les bulletins)<input id="c_conv" placeholder="aucune"></label>
         <label>Solde du compte bancaire (€)<input id="c_solde" inputmode="decimal" placeholder="ex. 12450,30"></label>
         <label>À la date du<input id="c_soldeD" type="date"></label>
         <label>Taux réduit d'impôt sur les sociétés (15 %)<select id="c_isR"><option value="oui">Oui, ma société y a droit</option><option value="non">Non, 25 % sur tout</option></select></label>
@@ -320,7 +325,7 @@ const addDays=(s,k)=>{const[y,m,d]=s.split('-').map(Number);const t=new Date(y,m
 const frDate=s=>s?s.split('-').reverse().join('/'):'';
 const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const TYPES={import:'Import Chine',france:'Achat France / UE',frais:'Frais (transitaire, transport…)'};
-const S={cfg:{},inv:[],buy:[],bank:[],cli:[],dev:[],pay:[],prod:[],pieces:[],tab:'accueil',Y:new Date().getFullYear(),Q:Math.floor(new Date().getMonth()/3)+1};
+const S={cfg:{},taux:{},inv:[],buy:[],bank:[],cli:[],dev:[],pay:[],prod:[],pieces:[],sal:[],tab:'accueil',Y:new Date().getFullYear(),Q:Math.floor(new Date().getMonth()/3)+1};
 let db=null,assets=null,downloads=null,canWrite=true;
 
 const toast=t=>{const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,3200)};
@@ -344,7 +349,7 @@ function tvaQ(y,q){const o={ventesHT:0,coll:0,ded:0,base:0,auto:0,net:0};for(let
 /* ---------- render ---------- */
 function render(){
   $('#coName').textContent=S.cfg.nom?(S.cfg.nom+(S.cfg.siret?' · SIRET '+S.cfg.siret:'')):"Société à renseigner dans l'onglet Société";
-  renderHome();renderInv();renderBuy();renderBank();renderTva();renderExport();renderDevis();renderClients();renderRelances();renderStock();renderPaie();renderResultat();renderCompta();renderPieces();
+  renderHome();renderInv();renderBuy();renderBank();renderTva();renderExport();renderDevis();renderClients();renderRelances();renderStock();renderPaie();renderResultat();renderCompta();renderPieces();renderSalaries();
   const nl=S.inv.filter(f=>!f.payee&&f.echeance&&f.echeance<today()).length;$('#relN').textContent=nl?'('+nl+')':'';
 }
 function renderHome(){
@@ -430,7 +435,7 @@ function renderBank(){
   const LR=learned();const sug={};let nS=0;
   const rows=L.map(b=>{const c=b.lien?[]:candidates(b);const s=b.lien?null:suggest(b,c,LR);if(s){sug[b.id]=s.v;nS++}const m=num(b.montant);
     const opts=`<option value="">À relier…</option>${c.map(x=>`<option value="${esc(x.type+'|'+x.id)}"${s&&s.v===x.type+'|'+x.id?' selected':''}>${esc(x.lab)}</option>`).join('')}${Object.entries(CATS).map(([k,[lab]])=>`<option value="other|${k}"${s&&s.v==='other|'+k?' selected':''}>${esc(lab)}</option>`).join('')}`;
-    return`<tr><td data-l="Date">${esc(frDate(b.date))}</td><td data-l="Libellé">${esc(b.libelle)}${b.justif?' <span class="tag ok">Facture jointe</span>':''}</td><td class="r" data-l="Montant" style="${m<0?'':'font-weight:600'}">${esc(eur(m))}</td><td data-l="Classement">${b.lien?`<span class="tag ok">${esc(lienLab(b.lien))}</span> <button class="btn g s" data-unl="${esc(b.id)}">Changer</button>`:`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><select data-pick="${esc(b.id)}" style="margin:0;width:auto;min-width:12em;max-width:100%${s?';border-color:var(--ink)':''}">${opts}</select>${s?`<button class="btn s" data-okl="${esc(b.id)}">OK</button><span class="tag">${esc(s.why)}</span>`:''}</div>`}</td></tr>`}).join('');
+    return`<tr><td data-l="Date">${esc(frDate(b.date))}</td><td data-l="Libellé">${esc(b.libelle)}${(()=>{const j=b.justif||(b.lien&&b.lien.type==='buy'&&(S.buy.find(a=>a.id===b.lien.id)||{}).justif)||(b.lien&&b.lien.type==='inv'&&(S.inv.find(f=>f.id===b.lien.id)||{}).fichier);return j?` <a class="tag ok" href="/_blob/${encodeURIComponent(j.id)}" target="_blank" rel="noopener" title="${esc(j.name||'')}">Voir la facture</a>`:''})()}</td><td class="r" data-l="Montant" style="${m<0?'':'font-weight:600'}">${esc(eur(m))}</td><td data-l="Classement">${b.lien?`<span class="tag ok">${esc(lienLab(b.lien))}</span> <button class="btn g s" data-unl="${esc(b.id)}">Changer</button>`:`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><select data-pick="${esc(b.id)}" style="margin:0;width:auto;min-width:12em;max-width:100%${s?';border-color:var(--ink)':''}">${opts}</select>${s?`<button class="btn s" data-okl="${esc(b.id)}">OK</button><span class="tag">${esc(s.why)}</span>`:''}</div>`}</td></tr>`}).join('');
   const todo=L.filter(b=>!b.lien).length;
   $('#bankList').innerHTML=`<div class="bar-actions"><div class="hint" style="margin:0">${todo?`${todo} ligne${todo>1?'s':''} à classer · ${nS} proposition${nS>1?'s':''} prête${nS>1?'s':''}`:'Toutes les lignes du trimestre sont classées.'}</div>${nS?`<button class="btn" id="okAll">Valider les ${nS} propositions</button>`:''}</div><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Libellé</th><th class="r">Montant</th><th>Classement</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note">Pour récupérer la TVA d'une dépense (matériel, carburant…), ajoute aussi la facture dans « Achats et imports » et relie la ligne à cet achat.</p>`;
   renderBank.sug=sug;
@@ -809,7 +814,7 @@ function renderPaie(){
   if(!L.length){$('#payList').innerHTML=`<div class="empty"><strong>Aucun bulletin en ${S.Y}</strong>Après avoir validé le mois dans le TESE, recopie ici le brut, le net, le prélèvement à la source et les charges.</div>`;return}
   const T={brut:0,net:0,pas:0,cotSal:0,cotPat:0,cout:0};
   const rows=L.map(x=>{const t=payT(x);for(const k in T)T[k]+=t[k];const paid=S.bank.find(b=>num(b.montant)<0&&Math.abs(-num(b.montant)-t.net)<0.011&&b.date.slice(0,7)>=x.mois&&b.date<=addDays(endOfMonth(x.mois),20));
-    return`<tr><td data-l="Mois"><b>${esc(MOIS[+x.mois.slice(5,7)-1])}</b></td><td data-l="Salarié">${esc(x.salarie)}</td><td class="r" data-l="Brut">${esc(eur(t.brut))}</td><td class="r" data-l="Net payé">${esc(eur(t.net))}</td><td class="r" data-l="Impôt (PAS)">${esc(eur(t.pas))}</td><td class="r" data-l="Charges sal.">${esc(eur(t.cotSal))}</td><td class="r" data-l="Charges pat.">${esc(eur(t.cotPat))}</td><td class="r" data-l="Coût total"><b>${esc(eur(t.cout))}</b></td><td data-l="Virement">${paid?`<span class="tag ok">Trouvé le ${esc(frDate(paid.date))}</span>`:'<span class="tag">Pas trouvé</span>'}${t.ecart?` <span class="tag no">écart ${esc(eur(t.ecart))}</span>`:''}</td><td class="acts"><button class="btn g s" data-epay="${esc(x.id)}">Modifier</button></td></tr>`}).join('');
+    return`<tr><td data-l="Mois"><b>${esc(MOIS[+x.mois.slice(5,7)-1])}</b></td><td data-l="Salarié">${esc(x.salarie)}</td><td class="r" data-l="Brut">${esc(eur(t.brut))}</td><td class="r" data-l="Net payé">${esc(eur(t.net))}</td><td class="r" data-l="Impôt (PAS)">${esc(eur(t.pas))}</td><td class="r" data-l="Charges sal.">${esc(eur(t.cotSal))}</td><td class="r" data-l="Charges pat.">${esc(eur(t.cotPat))}</td><td class="r" data-l="Coût total"><b>${esc(eur(t.cout))}</b></td><td data-l="Virement">${paid?`<span class="tag ok">Trouvé le ${esc(frDate(paid.date))}</span>`:'<span class="tag">Pas trouvé</span>'}${t.ecart?` <span class="tag no">écart ${esc(eur(t.ecart))}</span>`:''}</td><td class="acts">${x.genere?`<button class="btn g s" data-bpdf="${esc(x.id)}">PDF</button>`:''}<button class="btn g s" data-epay="${esc(x.id)}">Modifier</button></td></tr>`}).join('');
   $('#payList').innerHTML=`<div class="scroll"><table class="stack"><thead><tr><th>Mois</th><th>Salarié</th><th class="r">Brut</th><th class="r">Net payé</th><th class="r">Impôt (PAS)</th><th class="r">Charges sal.</th><th class="r">Charges pat.</th><th class="r">Coût total</th><th>Virement</th><th></th></tr></thead><tbody>${rows}<tr class="q"><td>Total ${S.Y}</td><td></td>${['brut','net','pas','cotSal','cotPat','cout'].map(k=>`<td class="r">${esc(eur(T[k]))}</td>`).join('')}<td></td><td></td></tr></tbody></table></div>`;
 }
 function payForm(x){
@@ -978,8 +983,23 @@ function scoreBank(p,b){
   else return null;
   const words=keyOf(b.libelle).split(' ').filter(w=>w.length>3&&!GENERIC.has(w));
   const txs=tx.replace(/\s+/g,'');if(words.some(w=>tx.includes(w)||txs.includes(w))){s+=40;why.push('fournisseur reconnu')}
+  else if(p.texte){const L=learnedWords(),k=keyOf(b.libelle);if(wordsOf(p.texte).some(w=>L[w]===k)){s+=35;why.push('déjà vu chez ce fournisseur')}}
   if(p.date){const d=daysBetween(b.date,p.date);if(d<-7||d>60)return null;s+=20-Math.min(20,Math.abs(d)/2)}
   return{b,s,why};
+}
+const STOP=new Set('total ttc tva montant payer facture ticket carte bancaire merci visite euros vente client caisse date heure magasin numero adresse france paris rue avenue boulevard siret siren capital code points fidelite solde ancien nouveau remise promo quantite prix article articles taux exonere sous reglement paiement commande livraison votre notre vous nous cette page document conserver avec pour dans sans plus www http https mail email tel telephone fax service compte acquis retrouvez informations espace mon toutes'.split(' '));
+const wordsOf=t=>[...new Set(String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').match(/[a-z]{4,}/g)||[])].filter(w=>!STOP.has(w));
+function learnedWords(){const by={};S.pieces.filter(p=>p.bankId&&p.texte).forEach(p=>{const b=S.bank.find(x=>x.id===p.bankId);if(!b)return;const k=keyOf(b.libelle);if(!k)return;wordsOf(p.texte).forEach(w=>{(by[w]=by[w]||new Set()).add(k)})});
+  const M={};for(const[w,ks]of Object.entries(by))if(ks.size===1)M[w]=[...ks][0];return M}
+function suggestPayments(p,dateFilter){
+  const L=learnedWords(),pw=wordsOf((p.texte||'')+' '+(p.fournisseur||'')),pws=pw.join('');const used=new Set(S.pieces.filter(x=>x.bankId&&x.id!==p.id).map(x=>x.bankId));
+  const amts=[p.ttc,p.ttcGuess,...(p.montants||[])].filter(v=>v>0);
+  return S.bank.filter(b=>num(b.montant)<0&&!used.has(b.id)&&!b.justif).map(b=>{const amt=r2(-num(b.montant));let s=0;const why=[];
+    if(p.ttc&&Math.abs(amt-p.ttc)<0.011){s+=100;why.push('même montant')}else if(amts.some(v=>Math.abs(v-amt)<0.011)){s+=60;why.push('montant lu sur l\'image')}else if(num(p.tva)>0&&[0.2,0.1,0.055].some(r=>Math.abs(amt*r/(1+r)-num(p.tva))<0.03)){s+=40;why.push('cohérent avec la TVA lue')}
+    const bw=keyOf(b.libelle).split(' ').filter(w=>w.length>3&&!GENERIC.has(w));if(bw.some(w=>pw.includes(w)||pws.includes(w))){s+=45;why.push('nom lu sur l\'image')}
+    const k=keyOf(b.libelle),lw=pw.filter(w=>L[w]===k);if(lw.length){s+=35;why.push('« '+lw[0]+' » déjà vu chez ce fournisseur')}
+    const dref=dateFilter||p.date;if(dref){const d=Math.abs(daysBetween(b.date,dref));if(d===0){s+=30;why.push('payé le même jour')}else if(d<=3){s+=20;why.push('payé à '+d+' jour'+(d>1?'s':''))}else if(d<=10)s+=8;else if(dateFilter)return null}
+    return s>0?{b,s,why}:null}).filter(Boolean).sort((a,b)=>b.s-a.s||a.b.date.localeCompare(b.b.date)).slice(0,10);
 }
 function matchBank(p,all){
   if(p.sens==='vente')return null;
@@ -1061,11 +1081,139 @@ function renderPieces(){
     return`<tr><td data-l="Document"><a href="/_blob/${encodeURIComponent(p.fileId)}" target="_blank" rel="noopener">${esc(p.name)}</a>${p.par?`<div style="font-size:12px;color:var(--mut)">lu par ${esc(p.par)}${p.fiable===false?' · à vérifier':''}</div>`:''}</td><td data-l="Fournisseur">${p.status==='a_lire'?'<span class="tag">Lecture…</span>':p.status==='erreur'||p.status==='a_saisir'?`<span class="tag no">${esc(p.err||'À compléter')}</span>`:esc(p.fournisseur)+(p.numero?`<div style="font-size:12px;color:var(--mut)">n° ${esc(p.numero)}</div>`:'')}</td><td data-l="Date">${esc(frDate(p.date))}</td><td class="r" data-l="TTC">${p.ttc==null?'—':esc(eur(p.ttc))}</td><td class="r" data-l="TVA">${p.tva?esc(eur(p.tva)):'—'}</td><td data-l="Paiement">${b?`<span class="tag ok">${esc(frDate(b.date))} · ${esc(b.libelle.slice(0,24))}</span>`:cand.length?`<select data-pb="${esc(p.id)}" style="margin:0;width:auto;max-width:100%"><option value="">Rattacher à…</option>${cand.map(x=>`<option value="${esc(x.id)}">${esc(frDate(x.date)+' · '+x.libelle.slice(0,28))}</option>`).join('')}</select>`:p.sens==='vente'?'<span class="tag">Facture de vente</span>':'<span class="tag no">Non trouvé</span>'}${p.achatId?' <span class="tag ok">Achat créé</span>':''}</td><td class="acts"><button class="btn ${p.status==='a_saisir'?'':'g '}s" data-pedit="${esc(p.id)}">${p.status==='a_saisir'?'Taper le montant':'Corriger'}</button>${p.status==='lue'&&!p.achatId&&p.sens!=='vente'?`<button class="btn g s" data-pach="${esc(p.id)}">Créer l'achat</button>`:''}${p.status!=='a_lire'?`<button class="btn g s" data-pre="${esc(p.id)}">Relire</button>`:''}<button class="btn g s" data-pdel="${esc(p.id)}">Retirer</button></td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty"><strong>Aucune facture déposée</strong>Dépose tes factures d\'achat : elles seront lues et rattachées à ta banque automatiquement.</div>';
 }
 function pieceForm(p){
-  open(`<h2>Corriger : ${esc(p.name)}</h2><p class="hint"><a href="/_blob/${encodeURIComponent(p.fileId)}" target="_blank" rel="noopener">Ouvrir le document</a></p><form id="fPc"><div class="g2"><label>Fournisseur<input id="q_f" value="${esc(p.fournisseur)}"></label><label>N° de facture<input id="q_n" value="${esc(p.numero)}"></label><label>Date<input id="q_d" type="date" value="${esc(p.date)}"></label><label>Catégorie<select id="q_c"><option value="">—</option>${Object.entries(CATS).map(([k,[l]])=>`<option value="${k}"${p.categorie===k?' selected':''}>${esc(l)}</option>`).join('')}</select></label><label>HT<input id="q_h" inputmode="decimal" value="${esc(p.ht??'')}"></label><label>TVA<input id="q_t" inputmode="decimal" value="${esc(p.tva??'')}"></label><label>TTC<input id="q_ttc" inputmode="decimal" value="${esc(p.ttc??'')}" placeholder="${p.ttcGuess?'peut-être '+esc(p.ttcGuess):''}"></label><label>Type<select id="q_s"><option value="achat">Dépense</option><option value="vente"${p.sens==='vente'?' selected':''}>Facture de vente</option><option value="autre"${p.sens==='autre'?' selected':''}>Autre document</option></select></label></div>
+  open(`<h2>Corriger : ${esc(p.name)}</h2><p class="hint"><a href="/_blob/${encodeURIComponent(p.fileId)}" target="_blank" rel="noopener">Ouvrir le document</a>${p.texte?'':' · aucun texte lu sur ce document'}</p>
+  <div class="box" style="margin:0 0 16px;padding:14px"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between"><h3 style="margin:0">Paiements de ta banque qui correspondent</h3><label style="margin:0">Voir les paiements du<input id="q_fd" type="date" value="${esc(p.date)}" style="width:auto"></label></div><div id="q_sug" style="margin-top:10px"></div></div>
+  <form id="fPc"><div class="g2"><label>Fournisseur<input id="q_f" value="${esc(p.fournisseur)}"></label><label>N° de facture<input id="q_n" value="${esc(p.numero)}"></label><label>Date<input id="q_d" type="date" value="${esc(p.date)}"></label><label>Catégorie<select id="q_c"><option value="">—</option>${Object.entries(CATS).map(([k,[l]])=>`<option value="${k}"${p.categorie===k?' selected':''}>${esc(l)}</option>`).join('')}</select></label><label>HT<input id="q_h" inputmode="decimal" value="${esc(p.ht??'')}"></label><label>TVA<input id="q_t" inputmode="decimal" value="${esc(p.tva??'')}"></label><label>TTC<input id="q_ttc" inputmode="decimal" value="${esc(p.ttc??'')}" placeholder="${p.ttcGuess?'peut-être '+esc(p.ttcGuess):''}"></label><label>Type<select id="q_s"><option value="achat">Dépense</option><option value="vente"${p.sens==='vente'?' selected':''}>Facture de vente</option><option value="autre"${p.sens==='autre'?' selected':''}>Autre document</option></select></label></div>
   <div style="display:flex;gap:10px"><button class="btn" type="submit">Enregistrer</button><button class="btn g" type="button" id="cx">Annuler</button></div></form>`);
   $('#cx').onclick=close;
+  let chosen=null;
+  const draw=()=>{const fd=$('#q_fd').value;const L=suggestPayments({...p,ttc:$('#q_ttc').value.trim()?num($('#q_ttc').value):p.ttc,tva:$('#q_t').value.trim()?num($('#q_t').value):p.tva,date:$('#q_d').value||p.date},fd&&fd!==p.date?fd:null);
+    $('#q_sug').innerHTML=L.length?`<div class="scroll"><table class="stack"><tbody>${L.map((c,k)=>`<tr${chosen===c.b.id?' style="background:var(--mint);color:#0b0b0b"':''}><td data-l="Date">${esc(frDate(c.b.date))}</td><td data-l="Paiement"><b>${esc(c.b.libelle)}</b><div style="font-size:12px;color:var(--mut)">${esc(c.why.join(' · ')||'même période')}</div></td><td class="r" data-l="Montant">${esc(eur(num(c.b.montant)))}</td><td class="acts"><button type="button" class="btn ${k===0?'':'g '}s" data-pick2="${esc(c.b.id)}">C'est celui-là</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="hint" style="margin:0">Aucun paiement sans facture ne correspond. Choisis une autre date ci-dessus, ou tape le montant.</p>'};
+  draw();['#q_fd','#q_d','#q_ttc','#q_t'].forEach(id=>$(id).addEventListener('change',draw));
+  $('#q_sug').addEventListener('click',async e=>{const id=e.target.dataset&&e.target.dataset.pick2;if(!id)return;const b=S.bank.find(x=>x.id===id);if(!b)return;chosen=id;
+    const amt=r2(-num(b.montant));$('#q_f').value=b.libelle.replace(/^[A-Z]{2,5}\*/,'').trim();$('#q_d').value=b.date;$('#q_ttc').value=amt.toFixed(2).replace('.',',');
+    const tv=num($('#q_t').value);if(!(tv>0&&tv<amt))$('#q_t').value=b.tva?String(b.tva).replace('.',','):'';$('#q_h').value=r2(amt-num($('#q_t').value)).toFixed(2).replace('.',',');
+    if(!$('#q_c').value&&b.lien&&b.lien.type==='other')$('#q_c').value=b.lien.id;draw();toast('Fournisseur, date et montant repris du paiement. Vérifie la TVA puis enregistre.')});
   $('#fPc').addEventListener('submit',async e=>{e.preventDefault();const u={status:'lue',err:'',fournisseur:$('#q_f').value.trim(),numero:$('#q_n').value.trim(),date:$('#q_d').value,categorie:$('#q_c').value,ht:num($('#q_h').value),tva:num($('#q_t').value),ttc:$('#q_ttc').value.trim()===''?null:num($('#q_ttc').value),sens:$('#q_s').value,fiable:true,par:p.par||'toi'};
-    if(!await safe(()=>db.doc('pieces/'+p.id).update(u)))return;close();const np={...p,...u};if(!np.bankId){const b=matchBank(np);if(b){await attachPiece(np,b);toast('Rattachée à la ligne du '+frDate(b.date))}}});
+    if(!await safe(()=>db.doc('pieces/'+p.id).update(u)))return;close();const np={...p,...u};
+    if(!np.bankId){const b=chosen?S.bank.find(x=>x.id===chosen):matchBank(np);if(b){await attachPiece(np,b);toast('Rattachée au paiement du '+frDate(b.date)+' · '+b.libelle)}else toast('Enregistré, mais aucun paiement correspondant')}else toast('Enregistré')});
+}
+
+/* ---------- bulletins de paie (calcul des cotisations, taux modifiables) ---------- */
+const TAUX_DEF={maj:'2026-06-01',smicH:12.31,smicJanAn:21876.40,pmss:4005,heuresMois:151.67,effectif:1,at:1.50,
+  malPat:13,vplSal:6.90,vplPat:8.55,vdpSal:0.40,vdpPat:2.11,afPat:5.25,chomPat:4.00,agsPat:0.25,csaPat:0.30,fnalPat:0.10,
+  t1Sal:3.15,t1Pat:4.72,ceg1Sal:0.86,ceg1Pat:1.29,t2Sal:8.64,t2Pat:12.95,ceg2Sal:1.08,ceg2Pat:1.62,cetSal:0.14,cetPat:0.21,
+  formPat:0.55,apprPat:0.68,dialPat:0.016,csgD:6.80,csgND:2.40,crds:0.50,assietteCsg:98.25,
+  rgTmin:0.02,rgTdelta:0.3781,rgP:1.75,hsRedSal:11.31,hsDeducPat:1.50};
+const TAUX_LAB={maj:'Taux à jour au',smicH:'SMIC horaire brut (€)',smicJanAn:'SMIC annuel pour la réduction générale (€)',pmss:'Plafond mensuel de la Sécurité sociale (€)',heuresMois:'Heures mensuelles à temps plein',effectif:'Nombre de salariés de la société',at:'Taux accident du travail de ta société (%)',
+  malPat:'Maladie (employeur %)',vplSal:'Vieillesse plafonnée (salarié %)',vplPat:'Vieillesse plafonnée (employeur %)',vdpSal:'Vieillesse déplafonnée (salarié %)',vdpPat:'Vieillesse déplafonnée (employeur %)',afPat:'Allocations familiales (employeur %)',chomPat:'Assurance chômage (employeur %)',agsPat:'AGS (employeur %)',csaPat:'Contribution solidarité autonomie (employeur %)',fnalPat:'FNAL (employeur %)',
+  t1Sal:'Retraite complémentaire T1 (salarié %)',t1Pat:'Retraite complémentaire T1 (employeur %)',ceg1Sal:'CEG T1 (salarié %)',ceg1Pat:'CEG T1 (employeur %)',t2Sal:'Retraite complémentaire T2 (salarié %)',t2Pat:'Retraite complémentaire T2 (employeur %)',ceg2Sal:'CEG T2 (salarié %)',ceg2Pat:'CEG T2 (employeur %)',cetSal:'CET (salarié %)',cetPat:'CET (employeur %)',
+  formPat:'Formation professionnelle (employeur %)',apprPat:'Taxe d\'apprentissage (employeur %)',dialPat:'Dialogue social (employeur %)',csgD:'CSG déductible (%)',csgND:'CSG non déductible (%)',crds:'CRDS (%)',assietteCsg:'Assiette CSG/CRDS (% du brut)',
+  rgTmin:'Réduction générale : Tmin',rgTdelta:'Réduction générale : Tdelta',rgP:'Réduction générale : exposant P',hsRedSal:'Réduction salariale heures sup (%)',hsDeducPat:'Déduction patronale heures sup (€/heure)'};
+const TX=()=>({...TAUX_DEF,...(S.taux||{})});
+function calcBulletin(sal,v){
+  const T=TX(),H=num(sal.heures||T.heuresMois),th=num(sal.tauxHoraire)||(num(sal.salaireBase)/H),prorata=Math.min(1,H/T.heuresMois);
+  const base=r2(num(sal.salaireBase)||th*H),hs25=r2(num(v.hs25)*th*1.25),hs50=r2(num(v.hs50)*th*1.5),prime=r2(num(v.prime)),abs=r2(num(v.absence));
+  const brut=r2(base+hs25+hs50+prime-abs),hsTot=r2(hs25+hs50),hsH=num(v.hs25)+num(v.hs50);
+  const pmss=T.pmss,T1=Math.min(brut,pmss),T2=Math.max(0,Math.min(brut,8*pmss)-pmss),L=[];
+  const mut=num(sal.mutuelleSal),mutP=num(sal.mutuellePat),prevS=num(sal.prevSal),prevP=num(sal.prevPat);
+  const add=(g,lab,bse,ts,tp,ms,mp)=>{const s=ms!=null?ms:r2(bse*ts/100),p=mp!=null?mp:r2(bse*tp/100);if(s||p)L.push({g,lab,base:bse,ts,tp,s,p})};
+  add('Santé','Sécurité sociale - Maladie, maternité, invalidité, décès',brut,0,T.malPat);
+  if(mut||mutP)add('Santé','Complémentaire santé (mutuelle)',null,null,null,mut,mutP);
+  if(prevS||prevP)add('Santé','Prévoyance',null,null,null,prevS,prevP);
+  add('Accidents du travail','Accidents du travail - maladies professionnelles',brut,0,num(sal.at||T.at));
+  add('Retraite','Sécurité sociale plafonnée',T1,T.vplSal,T.vplPat);
+  add('Retraite','Sécurité sociale déplafonnée',brut,T.vdpSal,T.vdpPat);
+  add('Retraite','Complémentaire Tranche 1',T1,T.t1Sal,T.t1Pat);add('Retraite','CEG Tranche 1',T1,T.ceg1Sal,T.ceg1Pat);
+  if(T2>0){add('Retraite','Complémentaire Tranche 2',T2,T.t2Sal,T.t2Pat);add('Retraite','CEG Tranche 2',T2,T.ceg2Sal,T.ceg2Pat);add('Retraite','CET',T1+T2,T.cetSal,T.cetPat)}
+  add('Famille','Allocations familiales',brut,0,T.afPat);
+  add('Assurance chômage','Chômage',Math.min(brut,4*pmss),0,T.chomPat);add('Assurance chômage','AGS',Math.min(brut,4*pmss),0,T.agsPat);
+  const eff=num(T.effectif)||1;
+  add('Autres contributions dues par l\'employeur','Contribution solidarité autonomie',brut,0,T.csaPat);
+  add('Autres contributions dues par l\'employeur','FNAL',eff<50?T1:brut,0,eff<50?T.fnalPat:0.50);
+  add('Autres contributions dues par l\'employeur','Formation professionnelle',brut,0,eff<11?T.formPat:1);
+  add('Autres contributions dues par l\'employeur','Taxe d\'apprentissage',brut,0,T.apprPat);
+  add('Autres contributions dues par l\'employeur','Contribution au dialogue social',brut,0,T.dialPat);
+  if(eff>=11&&prevP)add('Autres contributions dues par l\'employeur','Forfait social sur prévoyance',prevP,0,8);
+  const bCsg=r2(brut*T.assietteCsg/100+prevP+mutP);
+  add('CSG/CRDS','CSG déductible de l\'impôt sur le revenu',bCsg,T.csgD,0);
+  add('CSG/CRDS','CSG/CRDS non déductible de l\'impôt sur le revenu',bCsg,T.csgND+T.crds,0);
+  // exonérations
+  if(hsTot>0)L.push({g:'Exonérations et allègements',lab:'Réduction de cotisations salariales sur heures supplémentaires',base:hsTot,ts:T.hsRedSal,tp:null,s:-r2(hsTot*T.hsRedSal/100),p:0});
+  if(hsH>0&&eff<20)L.push({g:'Exonérations et allègements',lab:'Déduction forfaitaire patronale heures supplémentaires',base:hsH,ts:null,tp:null,s:0,p:-r2(hsH*T.hsDeducPat)});
+  const smicMois=T.smicJanAn/12*(prorata),ratio=brut>0?(3*smicMois)/brut:0;
+  if(brut>0&&ratio>1){let c=T.rgTmin+T.rgTdelta*Math.pow(0.5*(ratio-1),T.rgP);c=Math.min(c,T.rgTmin+T.rgTdelta);c=Math.round(c*10000)/10000;
+    const patURSSAF=L.filter(l=>l.g!=='Exonérations et allègements'&&!/Complémentaire santé|Prévoyance|Formation|apprentissage|dialogue|Forfait social|CET|Tranche 2/.test(l.lab)).reduce((s2,l)=>s2+l.p,0);
+    L.push({g:'Exonérations et allègements',lab:'Réduction générale dégressive (coefficient '+String(c).replace('.',',')+')',base:brut,ts:null,tp:null,s:0,p:-Math.min(r2(brut*c),r2(patURSSAF))})}
+  const cotSal=r2(L.reduce((s2,l)=>s2+l.s,0)),cotPat=r2(L.reduce((s2,l)=>s2+l.p,0));
+  const netAvant=r2(brut-cotSal);
+  const nonDed=r2(bCsg*(T.csgND+T.crds)/100);
+  const hsExo=r2(hsTot-(hsTot>0?hsTot*T.hsRedSal/100:0));
+  const netImp=r2(Math.max(0,netAvant+nonDed+mutP-hsExo));
+  const pasT=num(sal.pas),pas=r2(netImp*pasT/100);
+  const netSocial=r2(brut+mutP+prevP-L.filter(l=>l.g!=='CSG/CRDS').reduce((s2,l)=>s2+l.s,0));
+  return{brut,base,hs25,hs50,prime,abs,heures:H,tauxH:r2(th),lignes:L,cotSal,cotPat,netAvant,netImp,pasT,pas,net:r2(netAvant-pas),netSocial,cout:r2(brut+cotPat),pmss:T.pmss};
+}
+function renderSalaries(){
+  const box=$('#salList');if(!box)return;
+  box.innerHTML=S.sal.length?`<div class="scroll"><table class="stack"><thead><tr><th>Salarié</th><th>Emploi</th><th class="r">Salaire de base</th><th class="r">Heures</th><th class="r">Taux d'impôt</th><th></th></tr></thead><tbody>${S.sal.map(x=>`<tr><td data-l="Salarié"><b>${esc(x.nom)}</b></td><td data-l="Emploi">${esc(x.emploi||'')}</td><td class="r" data-l="Salaire de base">${esc(eur(num(x.salaireBase)))}</td><td class="r" data-l="Heures">${esc(String(x.heures||TX().heuresMois).replace('.',','))}</td><td class="r" data-l="Impôt">${esc(String(num(x.pas)).replace('.',','))} %</td><td class="acts"><button class="btn s" data-bul="${esc(x.id)}">Faire le bulletin</button><button class="btn g s" data-esal="${esc(x.id)}">Modifier</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty"><strong>Aucun salarié</strong>Crée la fiche de ton salarié pour générer ses bulletins de paie.</div>';
+  const T=TX();$('#tauxInfo').textContent='Taux de cotisations à jour au '+frDate(T.maj)+' · SMIC '+eur(T.smicH)+' de l\'heure · plafond de la Sécurité sociale '+eur(T.pmss)+' par mois.';
+}
+function salForm(x){
+  const n=!x;x=x||{heures:TX().heuresMois,pas:0};
+  const F=[['nom','Nom et prénom','text'],['emploi','Emploi','text'],['classification','Classification / coefficient','text'],['entree','Date d\'entrée','date'],['secu','N° de Sécurité sociale','text'],['salaireBase','Salaire de base mensuel brut (€)','dec'],['heures','Heures par mois','dec'],['pas','Taux d\'impôt à la source (%) donné par les impôts','dec'],['mutuelleSal','Mutuelle part salarié (€/mois)','dec'],['mutuellePat','Mutuelle part employeur (€/mois)','dec'],['prevSal','Prévoyance part salarié (€/mois)','dec'],['prevPat','Prévoyance part employeur (€/mois)','dec']];
+  open(`<h2>${n?'Nouveau salarié':esc(x.nom)}</h2><form id="fSal"><div class="g2">${F.map(([k,l,t])=>`<label>${l}<input id="s_${k}" ${t==='date'?'type="date"':t==='dec'?'inputmode="decimal"':''} value="${esc(x[k]??'')}"${k==='nom'?' required':''}></label>`).join('')}</div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px"><button class="btn" type="submit">${n?'Créer':'Enregistrer'}</button><button class="btn g" type="button" id="cx">Annuler</button></div>${n?'':'<button class="btn g" type="button" id="del">Supprimer</button>'}</div></form>`);
+  $('#cx').onclick=close;delBtn('salaries',x.id,'Salarié supprimé');
+  $('#fSal').addEventListener('submit',async e=>{e.preventDefault();const b={};F.forEach(([k,,t])=>{const v=$('#s_'+k).value.trim();b[k]=t==='dec'?num(v):v});if(!b.heures)b.heures=TX().heuresMois;
+    if(b.salaireBase&&b.heures&&b.salaireBase/b.heures*TX().heuresMois/TX().heuresMois<TX().smicH-0.005)toast('Attention : salaire horaire sous le SMIC ('+eur(TX().smicH)+')');
+    if(await safe(()=>n?db.collection('salaries').add(b):db.doc('salaries/'+x.id).set(b))){close();toast(n?'Salarié créé':'Fiche enregistrée')}});
+}
+function bulForm(sal){
+  const m0=today().slice(0,7);let v={mois:m0,hs25:0,hs50:0,prime:0,absence:0,datePaie:endOfMonth(m0)};
+  open(`<h2>Bulletin de paie · ${esc(sal.nom)}</h2><div class="g3"><label>Mois<input id="b2_m" type="month" value="${m0}"></label><label>Heures sup à 25 %<input id="b2_h25" inputmode="decimal" value="0"></label><label>Heures sup à 50 %<input id="b2_h50" inputmode="decimal" value="0"></label><label>Prime (€ brut)<input id="b2_pr" inputmode="decimal" value="0"></label><label>Retenue absence (€)<input id="b2_ab" inputmode="decimal" value="0"></label><label>Date de paiement<input id="b2_dp" type="date" value="${endOfMonth(m0)}"></label></div>
+  <div id="b2_prev"></div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="b2_ok">Enregistrer et télécharger le bulletin</button><button class="btn g" id="cx">Annuler</button></div>`);
+  const draw=()=>{v={mois:$('#b2_m').value,hs25:num($('#b2_h25').value),hs50:num($('#b2_h50').value),prime:num($('#b2_pr').value),absence:num($('#b2_ab').value),datePaie:$('#b2_dp').value};const B=calcBulletin(sal,v);
+    $('#b2_prev').innerHTML=`<div class="scroll" style="max-height:48vh;overflow:auto;margin-top:8px"><table><thead><tr><th>Élément</th><th class="r">Base</th><th class="r">Taux sal.</th><th class="r">Part salarié</th><th class="r">Taux empl.</th><th class="r">Part employeur</th></tr></thead><tbody><tr><td><b>Salaire brut</b></td><td></td><td></td><td class="r"><b>${esc(eur(B.brut))}</b></td><td></td><td></td></tr>${B.lignes.map(l=>`<tr><td>${esc(l.lab)}</td><td class="r">${l.base!=null?esc(eur(l.base)):''}</td><td class="r">${l.ts!=null&&l.s?esc(String(l.ts).replace('.',','))+' %':''}</td><td class="r">${l.s?esc(eur(-l.s)):''}</td><td class="r">${l.tp!=null&&l.p?esc(String(l.tp).replace('.',','))+' %':''}</td><td class="r">${l.p?esc(eur(l.p)):''}</td></tr>`).join('')}
+    <tr class="q"><td>Total des cotisations</td><td></td><td></td><td class="r">${esc(eur(-B.cotSal))}</td><td></td><td class="r">${esc(eur(B.cotPat))}</td></tr>
+    <tr><td>Net à payer avant impôt</td><td></td><td></td><td class="r">${esc(eur(B.netAvant))}</td><td></td><td></td></tr><tr><td>Impôt sur le revenu prélevé à la source (base ${esc(eur(B.netImp))}, taux ${esc(String(B.pasT).replace('.',','))} %)</td><td></td><td></td><td class="r">${esc(eur(-B.pas))}</td><td></td><td></td></tr>
+    <tr class="q"><td><b>Net payé au salarié</b></td><td></td><td></td><td class="r"><b>${esc(eur(B.net))}</b></td><td>Coût employeur</td><td class="r"><b>${esc(eur(B.cout))}</b></td></tr></tbody></table></div>`};
+  draw();['#b2_m','#b2_h25','#b2_h50','#b2_pr','#b2_ab','#b2_dp'].forEach(i=>$(i).addEventListener('input',draw));$('#b2_m').addEventListener('change',()=>{$('#b2_dp').value=endOfMonth($('#b2_m').value);draw()});
+  $('#cx').onclick=close;
+  $('#b2_ok').onclick=async()=>{const B=calcBulletin(sal,v);if(S.pay.some(p=>p.salId===sal.id&&p.mois===v.mois)&&!$('#b2_ok').dataset.c){$('#b2_ok').dataset.c=1;$('#b2_ok').textContent='Ce mois existe déjà : remplacer ?';return}
+    const old=S.pay.find(p=>p.salId===sal.id&&p.mois===v.mois);const body={mois:v.mois,salarie:sal.nom,salId:sal.id,brut:B.brut,net:B.net,pas:B.pas,cotSal:B.cotSal,cotPat:B.cotPat,genere:true,datePaie:v.datePaie,variables:v,detail:B,tauxMaj:TX().maj};
+    if(!await safe(()=>old?db.doc('paie/'+old.id).set(body):db.collection('paie').add(body)))return;close();bulletinPdf(sal,v,B);toast('Bulletin enregistré dans la paie')};
+}
+function bulletinPdf(sal,v,B){
+  if(!window.jspdf){toast('Le générateur PDF n\'a pas chargé, recharge la page');return}
+  const P=new window.jspdf.jsPDF({unit:'mm',format:'a4'}),c=S.cfg,E=n=>r2(n).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[  ]/g,' ');
+  const mo=MOIS[+v.mois.slice(5,7)-1]+' '+v.mois.slice(0,4);
+  P.setFont('helvetica','bold');P.setFontSize(15);P.text('BULLETIN DE PAIE',15,16);P.setFontSize(10);P.text('Période : '+mo+' (du 01/'+v.mois.slice(5,7)+' au '+frDate(endOfMonth(v.mois)).slice(0,5)+')',195,16,{align:'right'});P.setFont('helvetica','normal');P.text('Paiement le '+frDate(v.datePaie)+' par virement',195,21,{align:'right'});
+  P.setFontSize(8.5);P.setFont('helvetica','bold');P.text('Employeur',15,27);P.text('Salarié',115,27);P.setFont('helvetica','normal');
+  [c.nom,[c.adr,c.ville].filter(Boolean).join(' '),c.siret?'SIRET '+c.siret:'',c.naf?'Code APE '+c.naf:'',c.convention?'Convention collective : '+c.convention:'Convention collective : aucune'].filter(Boolean).forEach((l,i)=>P.text(String(l),15,32+i*4));
+  [sal.nom,sal.emploi?'Emploi : '+sal.emploi:'',sal.classification?'Classification : '+sal.classification:'',sal.entree?'Entrée le '+frDate(sal.entree):'',sal.secu?'N° SS : '+sal.secu:''].filter(Boolean).forEach((l,i)=>P.text(String(l),115,32+i*4));
+  let y=56;const row=(a,b,ts,s,tp,p,bold)=>{P.setFont('helvetica',bold?'bold':'normal');const t=P.splitTextToSize(a,70);P.text(t,15,y);if(b!=null&&b!=='')P.text(String(b),110,y,{align:'right'});if(ts)P.text(ts,128,y,{align:'right'});if(s)P.text(s,150,y,{align:'right'});if(tp)P.text(tp,170,y,{align:'right'});if(p)P.text(p,195,y,{align:'right'});y+=Math.max(4.2,t.length*3.8)};
+  P.setFillColor(184,245,208);P.rect(14,y-4,182,6,'F');row('Élément','Base','Taux','Part salarié','Taux','Part employeur',true);y+=1;
+  row('Salaire de base ('+String(B.heures).replace('.',',')+' h à '+E(B.tauxH)+' €)',E(B.heures*B.tauxH),'',E(B.base));
+  if(B.hs25)row('Heures supplémentaires à 25 % ('+v.hs25+' h)','','',E(B.hs25));if(B.hs50)row('Heures supplémentaires à 50 % ('+v.hs50+' h)','','',E(B.hs50));
+  if(B.prime)row('Prime','','',E(B.prime));if(B.abs)row('Absence','','','-'+E(B.abs));
+  row('SALAIRE BRUT','','',E(B.brut),'','',true);y+=1;
+  let g='';B.lignes.forEach(l=>{if(l.g!==g){g=l.g;P.setFontSize(8);P.setTextColor(90);row(g.toUpperCase());P.setTextColor(0);P.setFontSize(8.5)}row(l.lab,l.base!=null?E(l.base):'',l.ts!=null&&l.s?String(l.ts).replace('.',',')+' %':'',l.s?E(-l.s):'',l.tp!=null&&l.p?String(l.tp).replace('.',',')+' %':'',l.p?E(l.p):'');if(y>270){P.addPage();y=20}});
+  y+=1;P.line(15,y-3,195,y-3);row('TOTAL DES COTISATIONS ET CONTRIBUTIONS','','',E(-B.cotSal),'',E(B.cotPat),true);
+  y+=2;row('Net à payer avant impôt sur le revenu','','',E(B.netAvant),'','',true);
+  row('Impôt sur le revenu prélevé à la source (base '+E(B.netImp)+')','',String(B.pasT).replace('.',',')+' %',E(-B.pas));
+  P.setFillColor(184,245,208);P.rect(14,y-4,182,7,'F');P.setFontSize(10.5);row('NET PAYÉ','','',E(B.net)+' EUR','','',true);P.setFontSize(8.5);
+  y+=2;row('Montant net social','','',E(B.netSocial));row('Total versé par l\'employeur (coût total)','','','','',E(B.cout));
+  const al=B.lignes.filter(l=>l.g==='Exonérations et allègements').reduce((s2,l)=>s2+l.p+l.s,0);if(al)row('Allègements de cotisations','','','','',E(al));
+  P.setFontSize(7.5);P.setTextColor(80);y=Math.max(y+6,272);
+  P.text(P.splitTextToSize('Dans votre intérêt et pour vous aider à faire valoir vos droits, conservez ce bulletin de paie sans limitation de durée. Rubrique dédiée au bulletin de paie sur le portail www.service-public.fr. Taux de cotisations à jour au '+frDate(TX().maj)+'.',180),15,y);
+  save('Bulletin '+sal.nom+' '+v.mois+'.pdf',P.output('arraybuffer'));
+}
+function tauxForm(){
+  const T=TX();open(`<h2>Paramètres de paie</h2><p class="hint">Valeurs officielles en vigueur. Elles sont vérifiées deux fois par mois ; si un taux change, tu reçois les nouvelles valeurs à saisir ici.</p><form id="fTx"><div class="g2">${Object.keys(TAUX_DEF).map(k=>`<label>${esc(TAUX_LAB[k]||k)}<input id="tx_${k}" ${k==='maj'?'type="date"':'inputmode="decimal"'} value="${esc(T[k])}"></label>`).join('')}</div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px"><button class="btn" type="submit">Enregistrer</button><button class="btn g" type="button" id="cx">Annuler</button></div><button class="btn g" type="button" id="txReset">Revenir aux valeurs par défaut</button></div></form>`);
+  $('#cx').onclick=close;$('#txReset').onclick=async()=>{if(await safe(()=>db.doc('config/taux').set({...TAUX_DEF}))){close();toast('Valeurs par défaut remises')}};
+  $('#fTx').addEventListener('submit',async e=>{e.preventDefault();const b={};Object.keys(TAUX_DEF).forEach(k=>{const v=$('#tx_'+k).value.trim();b[k]=k==='maj'?v:num(v)});if(await safe(()=>db.doc('config/taux').set(b))){close();toast('Paramètres de paie enregistrés')}});
 }
 
 /* ---------- import de factures de vente ---------- */
@@ -1112,7 +1260,7 @@ $('#tabs').addEventListener('click',e=>{const t=e.target.dataset.t;if(t)setTab(t
 const ys=$('#perY');for(let y=S.Y+1;y>=S.Y-3;y--)ys.insertAdjacentHTML('beforeend',`<option${y===S.Y?' selected':''}>${y}</option>`);
 $('#perQ').value=S.Q;
 $('#perQ').onchange=()=>{S.Q=+$('#perQ').value;render()};ys.onchange=()=>{S.Y=+ys.value;render()};
-$('#newInv').onclick=()=>invForm();$('#newBuy').onclick=()=>buyForm();$('#newDev').onclick=()=>invForm(null,'devis');$('#newCli').onclick=()=>cliForm();$('#newProd').onclick=()=>prodForm();$('#newPay').onclick=()=>payForm();
+$('#newInv').onclick=()=>invForm();$('#newBuy').onclick=()=>buyForm();$('#newDev').onclick=()=>invForm(null,'devis');$('#newCli').onclick=()=>cliForm();$('#newProd').onclick=()=>prodForm();$('#newPay').onclick=()=>payForm();$('#newSal').onclick=()=>salForm();$('#tauxBtn').onclick=()=>tauxForm();
 $('#pcFile').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';addPieces(f)});
 const dz=$('#pcDrop');['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('over')}));['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('over')}));dz.addEventListener('drop',e=>{if(e.dataTransfer&&e.dataTransfer.files.length)addPieces(e.dataTransfer.files)});
 $('#vSeg').addEventListener('click',e=>{const v=e.target.closest('[data-sv]');if(!v)return;$('#vSeg').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===v));document.querySelectorAll('[data-sp]').forEach(p=>p.hidden=p.dataset.sp!==v.dataset.sv)});
@@ -1127,6 +1275,9 @@ document.addEventListener('click',async e=>{const d=e.target.dataset;if(!d)retur
   if(d.ep)prodForm(S.prod.find(x=>x.id===d.ep));
   if(d.epay)payForm(S.pay.find(x=>x.id===d.epay));
   if(d.rel)relForm(S.inv.find(x=>x.id===d.rel));
+  if(d.bul)bulForm(S.sal.find(x=>x.id===d.bul));
+  if(d.esal)salForm(S.sal.find(x=>x.id===d.esal));
+  if(d.bpdf){const x=S.pay.find(p=>p.id===d.bpdf);const sal=S.sal.find(z=>z.id===x.salId)||{nom:x.salarie};if(x&&x.detail)bulletinPdf(sal,x.variables,x.detail)}
   if(d.pedit)pieceForm(S.pieces.find(x=>x.id===d.pedit));
   if(d.pach){e.target.disabled=true;await pieceToAchat(S.pieces.find(x=>x.id===d.pach));toast('Achat créé avec sa facture')}
   if(d.pre){const p=S.pieces.find(x=>x.id===d.pre);e.target.disabled=true;const r=await readPiece(p);await safe(()=>db.doc('pieces/'+p.id).update(r));const np={...p,...r};let msg=r.status==='lue'?'Document relu':r.err;if(!p.bankId){const b=matchBank(np);if(b){await attachPiece(np,b);msg='Document relu et rattaché au paiement du '+frDate(b.date)}else msg+=' · aucun paiement correspondant trouvé'}toast(msg)}
@@ -1144,7 +1295,7 @@ document.addEventListener('click',async e=>{const d=e.target.dataset;if(!d)retur
 document.addEventListener('change',async e=>{const jb=e.target.dataset&&e.target.dataset.jb;if(jb&&e.target.files.length){await addPieces(e.target.files,jb);return}
   const pb=e.target.dataset&&e.target.dataset.pb;if(pb&&e.target.value){const p=S.pieces.find(x=>x.id===pb),b=S.bank.find(x=>x.id===e.target.value);if(p&&b){await attachPiece(p,b);toast('Facture rattachée')}return}
   const ds=e.target.dataset&&e.target.dataset.dst;if(ds){await safe(()=>db.doc('devis/'+ds).update({statut:e.target.value}));return}const id=e.target.dataset&&e.target.dataset.pick;if(!id||!e.target.value)return;await linkBank(id,e.target.value)});
-const fields={nom:'c_nom',forme:'c_forme',adr:'c_adr',ville:'c_ville',siret:'c_siret',tvai:'c_tvai',rcs:'c_rcs',iban:'c_iban',mail:'c_mail',pref:'c_pref',next:'c_next',delai:'c_delai',prefDevis:'c_prefD',nextDevis:'c_nextD',soldeBanque:'c_solde',soldeDate:'c_soldeD',isReduit:'c_isR',isPlafond:'c_isP'};
+const fields={nom:'c_nom',forme:'c_forme',adr:'c_adr',ville:'c_ville',siret:'c_siret',tvai:'c_tvai',rcs:'c_rcs',iban:'c_iban',mail:'c_mail',pref:'c_pref',next:'c_next',delai:'c_delai',prefDevis:'c_prefD',nextDevis:'c_nextD',soldeBanque:'c_solde',soldeDate:'c_soldeD',isReduit:'c_isR',isPlafond:'c_isP',naf:'c_naf',convention:'c_conv'};
 const DEF={next:1,delai:30,pref:'F',prefDevis:'D',nextDevis:1,isReduit:'oui',isPlafond:42500};
 const fillCo=()=>{for(const k in fields){const el=$('#'+fields[k]);if(document.activeElement!==el)el.value=S.cfg[k]??(DEF[k]??'')}};
 $('#coForm').addEventListener('submit',async e=>{e.preventDefault();const c={...S.cfg};for(const k in fields)c[k]=$('#'+fields[k]).value.trim();c.next=Math.max(1,parseInt(c.next)||1);c.nextDevis=Math.max(1,parseInt(c.nextDevis)||1);c.delai=parseInt(c.delai)||0;c.isPlafond=num(c.isPlafond)||42500;if(await safe(()=>db.doc('config/societe').set(c)))toast('Informations enregistrées')});
@@ -1157,11 +1308,12 @@ setTab(t0&&document.querySelector(`[data-v="${t0}"]`)?t0:'accueil');fillCo();ren
   [db,assets,downloads]=await Promise.all([C.use('db'),C.use('assets').catch(()=>null),C.use('downloads').catch(()=>null)]);
   if(!db){$('#loading').textContent='Tes données ne sont pas accessibles dans cette vue (connecte-toi pour les voir).';return}
   const timer=setTimeout(()=>{$('#loading').textContent='Les données mettent du temps à arriver…'},10000);
-  let pending=9;const ready=s=>{if(!s.metadata||!s.metadata.fromCache){if(--pending<=0){clearTimeout(timer);$('#loading').hidden=true}}};
+  let pending=11;const ready=s=>{if(!s.metadata||!s.metadata.fromCache){if(--pending<=0){clearTimeout(timer);$('#loading').hidden=true}}};
   const err=()=>{clearTimeout(timer);$('#loading').hidden=false;$('#loading').textContent='Connexion aux données perdue. Les chiffres affichés peuvent être anciens.'};
   const sub=(col,key)=>{let first=true;db.collection(col).onSnapshot(s=>{S[key]=s.docs.map(d=>({id:d.id,...d.data()}));render();if(first&&!s.metadata.fromCache){first=false;ready(s)}},err)};
   setTimeout(()=>{if(S.pieces.length)autoReread()},4000);
-  sub('factures','inv');sub('achats','buy');sub('banque','bank');sub('clients','cli');sub('devis','dev');sub('paie','pay');sub('produits','prod');sub('pieces','pieces');
+  sub('factures','inv');sub('achats','buy');sub('banque','bank');sub('clients','cli');sub('devis','dev');sub('paie','pay');sub('produits','prod');sub('pieces','pieces');sub('salaries','sal');
+  let ct=true;db.doc('config/taux').onSnapshot(s=>{S.taux=s.exists?{...s.data()}:{};render();if(ct&&!s.metadata.fromCache){ct=false;ready(s)}},err);
   let cf=true;db.doc('config/societe').onSnapshot(s=>{S.cfg=s.exists?{...s.data()}:{};fillCo();render();if(cf&&!s.metadata.fromCache){cf=false;ready(s)}},err);
 })();
 }
