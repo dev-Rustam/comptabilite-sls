@@ -99,6 +99,119 @@ function reconcile() {
   if (n) { persist(); console.log(`Rapprochement : ${n} facture(s) rattachée(s) à la banque`); }
   return n;
 }
+// ---------- connexion Qonto (API officielle, clé dans les variables d'environnement) ----------
+const QONTO_BASE = (process.env.QONTO_BASE || 'https://thirdparty.qonto.com').replace(/\/$/, '');
+const QONTO_AUTH = process.env.QONTO_LOGIN && process.env.QONTO_SECRET_KEY ? process.env.QONTO_LOGIN.trim() + ':' + process.env.QONTO_SECRET_KEY.trim() : '';
+const parisDate = iso => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? String(iso).slice(0, 10) : new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); };
+const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+const amt = v => v == null ? null : r2(typeof v === 'object' ? v.value : v);
+async function qget(pathq, tries = 3) {
+  const r = await fetch(QONTO_BASE + pathq, { headers: { Authorization: QONTO_AUTH, Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+  if (r.status === 429 && tries > 1) { await new Promise(ok => setTimeout(ok, 1000 * (Number(r.headers.get('retry-after')) || 5))); return qget(pathq, tries - 1); }
+  if (!r.ok) { const t = await r.text().catch(() => ''); const e = new Error(`Qonto ${r.status} sur ${pathq.split('?')[0]}${t ? ' : ' + t.slice(0, 200) : ''}`); e.status = r.status; throw e; }
+  return r.json();
+}
+async function qpages(pathq, key) {
+  const out = []; let page = 1;
+  for (let i = 0; i < 100; i++) {
+    const j = await qget(pathq + (pathq.includes('?') ? '&' : '?') + 'per_page=100&page=' + page);
+    out.push(...(j[key] || []));
+    const next = j.meta && j.meta.next_page; if (!next) break; page = next;
+  }
+  return out;
+}
+const EXT = { 'application/xml': '.xml', 'text/xml': '.xml', 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/heic': '.heic' };
+async function qdownload(attId) {
+  const a = (await qget('/v2/attachments/' + encodeURIComponent(attId))).attachment;
+  if (!a || !a.url) throw new Error('pièce jointe sans lien');
+  const r = await fetch(a.url, { signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error('téléchargement ' + r.status);
+  const buf = Buffer.from(await r.arrayBuffer());
+  const ext = EXT[(a.file_content_type || '').toLowerCase()] || (path.extname(a.file_name || '').toLowerCase().match(/^\.[a-z0-9]{1,5}$/) || ['.pdf'])[0];
+  const id = crypto.randomBytes(16).toString('hex') + ext;
+  fs.writeFileSync(path.join(UPLOADS, id), buf, { mode: 0o600 });
+  return { fileId: id, name: a.file_name || ('justificatif' + ext), mime: a.file_content_type || '' };
+}
+let qState = { running: false };
+async function qontoSync(full) {
+  if (!QONTO_AUTH) return { ok: false, error: 'Qonto n\'est pas connecté : ajoute QONTO_LOGIN et QONTO_SECRET_KEY dans Coolify.' };
+  if (qState.running) return { ok: false, error: 'Synchronisation déjà en cours' };
+  qState.running = true;
+  const conf = Object.assign({}, db.config.qonto || {});
+  const res = { nouvelles: 0, misesAJour: 0, justificatifs: 0, factures: 0, erreurs: [] };
+  const started = new Date().toISOString();
+  try {
+    const accounts = (await qget('/v2/bank_accounts')).bank_accounts || [];
+    const act = accounts.filter(a => a.status !== 'closed' && !a.is_external_account);
+    // index des lignes déjà présentes (import CSV) pour ne pas créer de doublons
+    const byQ = {}, loose = {};
+    for (const [id, b] of Object.entries(db.banque)) { if (b.qontoId) byQ[b.qontoId] = id; else { const k = b.date + '|' + r2(b.montant); (loose[k] = loose[k] || []).push(id); } }
+    const since = !full && conf.lastSync ? new Date(new Date(conf.lastSync).getTime() - 3 * 864e5).toISOString() : null;
+    const from = new Date(new Date().getFullYear() - 1, 0, 1).toISOString();
+    for (const acc of act) {
+      const q = '/v2/transactions?bank_account_id=' + encodeURIComponent(acc.id) + '&status[]=completed&includes[]=vat_details' + (since ? '&updated_at_from=' + encodeURIComponent(since) : '&settled_at_from=' + encodeURIComponent(from)) + '&sort_by=settled_at:asc';
+      const txs = await qpages(q, 'transactions');
+      for (const t of txs) {
+        const montant = r2((t.side === 'debit' ? -1 : 1) * Math.abs(Number(t.amount)));
+        const date = parisDate(t.settled_at || t.emitted_at);
+        const libelle = String(t.clean_counterparty_name || t.label || t.reference || 'Opération Qonto').slice(0, 140);
+        const tva = t.vat_rate !== -1 && Number(t.vat_amount) ? r2(Math.abs(t.vat_amount)) : 0;
+        let id = byQ[t.id];
+        if (!id) { const k = date + '|' + montant; const L = loose[k]; if (L && L.length) id = L.shift(); }
+        const fields = { date, montant, libelle, qontoId: t.id, tva, operation: t.operation_type || '', note: t.note || '' };
+        if (id) { db.banque[id] = Object.assign({}, db.banque[id], fields); res.misesAJour++; }
+        else { id = 'q' + String(t.id).replace(/[^A-Za-z0-9-]/g, '').slice(0, 60); db.banque[id] = Object.assign({ lien: null }, fields); res.nouvelles++; }
+        byQ[t.id] = id;
+        // justificatifs déjà joints dans Qonto
+        for (const attId of (t.attachment_ids || [])) {
+          if (Object.values(db.pieces).some(p => p.qontoAttachmentId === attId)) continue;
+          try {
+            const f = await qdownload(attId);
+            const pid = 'pq' + crypto.randomBytes(8).toString('hex');
+            const ttc = Math.abs(montant);
+            db.pieces[pid] = { ...f, ajoute: parisDate(new Date().toISOString()), status: 'lue', err: '', sens: montant < 0 ? 'achat' : 'vente', fournisseur: libelle, numero: '', date, ttc, tva, ht: r2(ttc - tva), fiable: true, par: 'Qonto', bankId: id, qontoAttachmentId: attId, texte: '', montants: [ttc] };
+            if (!db.banque[id].justif) db.banque[id].justif = { id: f.fileId, name: f.name, pieceId: pid };
+            res.justificatifs++;
+          } catch (e) { res.erreurs.push('Justificatif ' + attId + ' : ' + e.message); }
+        }
+      }
+    }
+    // factures fournisseurs (dont factures électroniques reçues dans Qonto)
+    try {
+      const sq = '/v2/supplier_invoices' + (since ? '?filter[updated_at_from]=' + encodeURIComponent(since) : '');
+      const invs = await qpages(sq, 'supplier_invoices');
+      for (const s of invs) {
+        if (['discarded', 'rejected'].includes(s.status) || s.is_attachment_non_financial) continue;
+        const existing = Object.entries(db.pieces).find(([, p]) => p.qontoInvoiceId === s.id || (s.attachment_id && p.qontoAttachmentId === s.attachment_id));
+        const ttc = amt(s.total_amount), tva = amt(s.total_tax_amount), ht = amt(s.total_amount_excluding_taxes);
+        const info = { qontoInvoiceId: s.id, fournisseur: String(s.supplier_name || s.issuer_name || '').slice(0, 80), numero: String(s.invoice_number || '').slice(0, 40), date: s.issue_date || '', echeance: s.due_date || '', ttc, tva: tva || 0, ht: ht != null ? ht : (ttc != null ? r2(ttc - (tva || 0)) : null), sens: s.is_credit_note ? 'avoir' : 'achat', par: s.is_einvoice ? 'facture électronique (Qonto)' : 'Qonto', fiable: ttc != null, status: ttc != null ? 'lue' : 'a_saisir', err: ttc != null ? '' : 'Montant absent dans Qonto' };
+        let pid;
+        if (existing) { pid = existing[0]; db.pieces[pid] = Object.assign({}, db.pieces[pid], info); }
+        else {
+          const att = s.attachment_id || s.display_attachment_id; if (!att) continue;
+          try { const f = await qdownload(att); pid = 'pq' + crypto.randomBytes(8).toString('hex'); db.pieces[pid] = { ...f, ajoute: parisDate(new Date().toISOString()), bankId: null, qontoAttachmentId: att, texte: (info.fournisseur + ' ' + info.numero).toLowerCase(), montants: ttc != null ? [ttc] : [], ...info }; res.factures++; }
+          catch (e) { res.erreurs.push('Facture ' + (s.invoice_number || s.id) + ' : ' + e.message); continue; }
+        }
+        const p = db.pieces[pid];
+        if (!p.bankId) for (const m of (s.matched_transactions || [])) { const bid = byQ[m.transaction_id]; if (bid && !db.banque[bid].justif) { p.bankId = bid; db.banque[bid].justif = { id: p.fileId, name: p.name, pieceId: pid }; break; } }
+      }
+    } catch (e) { res.erreurs.push(e.status === 403 ? 'Factures fournisseurs : la clé API n\'y a pas accès' : 'Factures fournisseurs : ' + e.message); }
+    // solde du compte pour la trésorerie
+    const bal = act.filter(a => a.balance != null).reduce((s, a) => s + Number(a.balance), 0);
+    if (act.some(a => a.balance != null)) db.config.societe = Object.assign({}, db.config.societe, { soldeBanque: r2(bal), soldeDate: parisDate(new Date().toISOString()) });
+    db.config.qonto = { lastSync: started, comptes: act.map(a => ({ nom: a.name, iban: a.iban ? String(a.iban).slice(0, 4) + '…' + String(a.iban).slice(-4) : '', solde: a.balance != null ? Number(a.balance) : null })), dernier: res, error: '' };
+    persist(); reconcile();
+    console.log('Synchro Qonto :', JSON.stringify(res));
+    return { ok: true, ...res };
+  } catch (e) {
+    db.config.qonto = Object.assign({}, conf, { error: e.status === 401 ? 'Clé Qonto refusée : vérifie QONTO_LOGIN et QONTO_SECRET_KEY' : e.message, lastTry: started });
+    persist();
+    console.error('Synchro Qonto en échec :', e.message);
+    return { ok: false, error: db.config.qonto.error };
+  } finally { qState.running = false; }
+}
+if (QONTO_AUTH) { setTimeout(() => qontoSync().catch(() => {}), 15000); setInterval(() => qontoSync().catch(() => {}), 30 * 60e3); }
+
 let recT = null;
 const scheduleReconcile = () => { clearTimeout(recT); recT = setTimeout(() => { try { reconcile(); } catch (e) { console.error(e); } }, 400); };
 setInterval(() => { try { reconcile(); } catch (e) { console.error(e); } }, 3600e3);
@@ -160,7 +273,7 @@ function readBody(req, limit) {
   });
 }
 const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
-const MIME = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.heic': 'image/heic', '.gif': 'image/gif' };
+const MIME = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.heic': 'image/heic', '.gif': 'image/gif', '.xml': 'text/plain; charset=utf-8' };
 
 const loginPage = (err) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ma compta · connexion</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#b8f5d0;font:16px/1.5 system-ui,sans-serif;color:#0b0b0b}form{background:#fff;padding:32px;border-radius:10px;width:min(360px,92vw)}h1{margin:0 0 16px;font-size:28px}input{display:block;width:100%;box-sizing:border-box;font-size:16px;padding:10px;margin:6px 0 16px;border:1.5px solid #ccc;border-radius:6px}button{width:100%;font:600 16px system-ui;padding:12px;border:0;border-radius:6px;background:#0b0b0b;color:#fff;cursor:pointer}.e{color:#c4261d;margin:0 0 12px}</style></head>
@@ -234,6 +347,8 @@ const server = http.createServer(async (req, res) => {
       catch (e) { return send(res, e.code === 'ENOENT' ? 501 : 500, { error: e.code === 'ENOENT' ? 'no_ocr' : 'ocr', message: e.code === 'ENOENT' ? 'La lecture des photos n\'est pas installée sur le serveur (redéploie avec le nouveau Dockerfile)' : 'Lecture impossible' }); }
     }
     if (p === '/api/rapprocher' && req.method === 'POST') return send(res, 200, { rattachees: reconcile() });
+    if (p === '/api/qonto' && req.method === 'GET') return send(res, 200, { configure: !!QONTO_AUTH, enCours: qState.running, ...(db.config.qonto || {}) });
+    if (p === '/api/qonto/sync' && req.method === 'POST') return send(res, 200, await qontoSync(url.searchParams.get('full') === '1'));
 
     let m = p.match(/^\/api\/doc\/([a-z]+)\/([^/]+)$/);
     if (m) {
@@ -253,7 +368,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/upload' && req.method === 'POST') {
       const name = decodeURIComponent(req.headers['x-filename'] || 'fichier');
       const ext = (path.extname(name).toLowerCase().match(/^\.[a-z0-9]{1,5}$/) || [''])[0];
-      if (!MIME[ext]) return send(res, 400, { error: 'unsupported_type', message: 'Seuls les PDF et les images sont acceptés.' });
+      if (!MIME[ext]) return send(res, 400, { error: 'unsupported_type', message: 'Seuls les PDF, les images et les factures électroniques XML sont acceptés.' });
       const buf = await readBody(req, MAX_UPLOAD);
       const id = crypto.randomBytes(16).toString('hex') + ext;
       fs.writeFileSync(path.join(UPLOADS, id), buf, { mode: 0o600 });

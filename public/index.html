@@ -164,6 +164,7 @@ body:not(.vps) .sir,body:not(.vps) .sirmsg,body:not(.vps) .vpsonly{display:none!
   <section data-v="banque" hidden>
     <div class="bar-actions"><h2 style="margin:0">Relevé bancaire</h2>
       <label class="btn g" style="margin:0;display:inline-flex;align-items:center">Importer un relevé (CSV ou PDF)<input type="file" id="csv" accept=".csv,text/csv,.pdf,application/pdf" hidden></label></div>
+    <div class="box vpsonly" id="qPanel" style="margin:0 0 16px"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div><h3 style="margin:0 0 4px">Connexion Qonto</h3><div class="hint" style="margin:0" id="qStatus">Vérification…</div></div><button class="btn" id="qSync" hidden>Synchroniser maintenant</button></div></div>
     <p class="hint">Dépose ton relevé en CSV ou en PDF, téléchargé depuis ton espace bancaire. Le CSV est le plus fiable ; pour un PDF, tu vérifies les lignes avant l'import. L'outil propose de relier chaque ligne à une facture ou à un achat du même montant.</p>
     <div id="bankList"></div>
   </section>
@@ -171,7 +172,7 @@ body:not(.vps) .sir,body:not(.vps) .sirmsg,body:not(.vps) .vpsonly{display:none!
   <section data-v="pieces" hidden>
     <div class="hero">
       <div class="field"><div style="font-weight:600">Dépenses de l'année avec leur facture</div><div class="num" id="pcNum">—</div><div style="height:10px;background:rgba(0,0,0,.14);margin:12px 0 4px"><div id="pcBar" style="height:100%;background:#0b0b0b;width:0"></div></div><p id="pcSub"></p></div>
-      <label class="drop" id="pcDrop"><input type="file" id="pcFile" multiple accept="application/pdf,image/*" hidden><b>Dépose tes factures d'achat ici</b><span>PDF ou photos, plusieurs à la fois, ou clique pour les choisir</span><span id="pcStatus" class="hint" style="margin:8px 0 0"></span></label>
+      <label class="drop" id="pcDrop"><input type="file" id="pcFile" multiple accept="application/pdf,image/*,.xml,application/xml,text/xml" hidden><b>Dépose tes factures d'achat ici</b><span>PDF, photos ou factures électroniques XML (UBL, CII, Factur-X), plusieurs à la fois, ou clique pour les choisir</span><span id="pcStatus" class="hint" style="margin:8px 0 0"></span></label>
     </div>
     <div class="box"><h3>Ce qui ne concorde pas</h3><ul id="pcChecks" style="margin:0;padding-left:20px"></ul></div>
     <h3 style="margin-top:28px">Dépenses sans facture</h3><div id="pcMiss"></div>
@@ -299,6 +300,7 @@ window.__VPS=true;
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh().catch(()=>{})});
   const assets={upload:async f=>{const r=await fetch('/api/upload',{method:'POST',headers:{'x-compta':'1','x-filename':encodeURIComponent(f.name||'fichier')},credentials:'same-origin',body:f});const j=await r.json().catch(()=>({}));if(!r.ok)throw{code:j.error||'unavailable',message:j.message||'Envoi impossible'};return j}};
   const downloads={save:async({filename,data})=>{const b=data instanceof Blob?data:new Blob([data]);const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);return{status:'saved'}}};
+  window.__refresh=()=>refresh().catch(()=>{});
   const caps={db,assets,downloads};
   window.claude={use:async n=>caps[n]||null};
 })();
@@ -328,10 +330,12 @@ const invT=f=>{const ht=r2((f.lignes||[]).reduce((s,l)=>s+num(l.qte)*num(l.pu),0
 const buyT=a=>{const ht=num(a.ht),tva=num(a.tva),droits=num(a.droits),auto=a.type==='import'?r2(num(a.tvaImport)):0;return{ht,tva,droits,auto,base:a.type==='import'?num(a.base):0,paye:r2(ht+tva+droits),cout:r2(ht+droits)}};
 
 /* ---------- TVA ---------- */
+const bankTva=b=>num(b.tva)>0&&num(b.montant)<0&&b.justif&&b.lien&&b.lien.type==='other'&&CATS[b.lien.id]&&/^6/.test(CATS[b.lien.id][1])?r2(num(b.tva)):0;
 function tvaMonth(y,m){
   const o={ventesHT:0,coll:0,ded:0,base:0,auto:0};
   S.inv.forEach(f=>{if(inM(f.date,y,m)){const t=invT(f);o.ventesHT+=t.ht;o.coll+=t.tva}});
   S.buy.forEach(a=>{if(inM(a.date,y,m)){const t=buyT(a);o.ded+=t.tva;o.base+=t.base;o.auto+=t.auto}});
+  S.bank.forEach(b=>{if(inM(b.date,y,m))o.ded+=bankTva(b)});
   for(const k in o)o[k]=r2(o[k]);o.net=r2(o.coll+o.auto-o.ded-o.auto);return o;
 }
 function tvaQ(y,q){const o={ventesHT:0,coll:0,ded:0,base:0,auto:0,net:0};for(let m=q*3-2;m<=q*3;m++){const t=tvaMonth(y,m);for(const k in o)o[k]=r2(o[k]+t[k])}return o}
@@ -709,7 +713,7 @@ function entries(f){
   const acc=Object.fromEntries(Object.entries(CATS).map(([k,v])=>[k,v[1]]));
   S.bank.filter(b=>f(b.date)).forEach(b=>{const m=num(b.montant),p='BQ-'+b.id.slice(1,9);let c='471',aux='';
     if(b.lien){if(b.lien.type==='inv'){c='411';const x=S.inv.find(i=>i.id===b.lien.id);aux=x?x.client:''}else if(b.lien.type==='buy'){c='401';const x=S.buy.find(i=>i.id===b.lien.id);aux=x?x.fournisseur:''}else c=acc[b.lien.id]||'471'}
-    if(m>0){P('BQ',b.date,p,'512',b.libelle,m,0);P('BQ',b.date,p,c,b.libelle,0,m,'',aux)}else{P('BQ',b.date,p,c,b.libelle,-m,0,'',aux);P('BQ',b.date,p,'512',b.libelle,0,-m)}});
+    const tv=bankTva(b);if(m>0){P('BQ',b.date,p,'512',b.libelle,m,0);P('BQ',b.date,p,c,b.libelle,0,m,'',aux)}else{P('BQ',b.date,p,c,b.libelle,-m-tv,0,'',aux);if(tv)P('BQ',b.date,p,'44566',b.libelle+' TVA',tv,0);P('BQ',b.date,p,'512',b.libelle,0,-m)}});
   return E.sort((a,b)=>a.d.localeCompare(b.d)||a.p.localeCompare(b.p));
 }
 function balance(E){const B={};E.forEach(e=>{const b=B[e.c]||(B[e.c]={c:e.c,de:0,cr:0});b.de+=e.de;b.cr+=e.cr});return Object.values(B).map(b=>({...b,de:r2(b.de),cr:r2(b.cr),solde:r2(b.de-b.cr)})).sort((a,b)=>a.c.localeCompare(b.c))}
@@ -894,7 +898,54 @@ function regexRead(txt){
   return{sens:'achat',fournisseur:(lines.map(l=>l.split(/\s+(?:facture|invoice|date|n°|no\.|devis|document)\b/i)[0].trim()).find(l=>(l.match(/[a-zà-ÿ]/gi)||[]).length>=3&&!/(\brue\b|avenue|\bbd\b|boulevard|chemin|cedex|\b\d{5}\b|siret|siren|t[ée]l|tva|client|commande|www|@|d[ée]signation|montant|quantit|prix|total|article|page|date|facture|document|ticket|bienvenue|merci)/i.test(l)&&(l.replace(/[^0-9]/g,'').length<l.length/4))||'').replace(/[^\wÀ-ÿ&' .-]/g,'').trim().slice(0,60),numero:nM?nM[1]:'',date:dM?y+'-'+dM[2]+'-'+dM[1]:'',ht,tva:tva??0,ttc,guess:all.length?Math.max(...all):null,montants:[...new Set(all)].slice(0,60),devise:'EUR',description:'',categorie:'',fiable:false};
 }
 async function ocrText(p){const r=await fetch('/api/ocr/'+encodeURIComponent(p.fileId),{credentials:'same-origin',headers:{'x-compta':'1'}});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.message||'lecture impossible');return j.text||''}
+/* factures électroniques : XML UBL, XML CII et Factur-X (XML caché dans le PDF) */
+function parseEInvoice(xmlText){
+  let d;try{d=new DOMParser().parseFromString(xmlText,'application/xml')}catch(e){return null}
+  if(!d||d.getElementsByTagName('parsererror').length)return null;
+  const all=(n,root=d)=>[...root.getElementsByTagNameNS('*',n)];const one=(n,root=d)=>all(n,root)[0]||null;const tx=e=>e?e.textContent.trim():'';
+  const within=(path,root=d)=>{if(!root)return null;let cur=[root];for(const n of path){cur=cur.flatMap(c=>[...c.children].filter(x=>x.localName===n));if(!cur.length)return null}return cur[0]};
+  const n=v=>{const x=parseFloat(String(v).replace(',','.'));return isFinite(x)?r2(x):null};
+  const d8=v=>{v=String(v||'').trim();return/^\d{8}$/.test(v)?v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8):/^\d{4}-\d{2}-\d{2}/.test(v)?v.slice(0,10):''};
+  const root=d.documentElement.localName;let o=null;
+  if(root==='CrossIndustryInvoice'){
+    const sum=one('SpecifiedTradeSettlementHeaderMonetarySummation');const seller=one('SellerTradeParty'),buyer=one('BuyerTradeParty');
+    const taxes=sum?all('TaxTotalAmount',sum):[];const cur=tx(one('InvoiceCurrencyCode'))||'EUR';const tax=taxes.find(t=>!t.getAttribute('currencyID')||t.getAttribute('currencyID')===cur)||taxes[0];
+    o={format:'CII',numero:tx(within(['ExchangedDocument','ID'],d.documentElement)),type:tx(within(['ExchangedDocument','TypeCode'],d.documentElement)),date:d8(tx(one('DateTimeString',one('IssueDateTime')||d))),
+      echeance:d8(tx(one('DateTimeString',one('DueDateDateTime')||d.createElement('x')))),fournisseur:tx(within(['Name'],seller)),siren:tx(one('ID',one('SpecifiedLegalOrganization',seller||d)||d.createElement('x'))),
+      client:tx(within(['Name'],buyer)),clientSiren:tx(one('ID',one('SpecifiedLegalOrganization',buyer||d)||d.createElement('x'))),ht:n(tx(one('TaxBasisTotalAmount',sum||d))),tva:n(tx(tax)),ttc:n(tx(one('GrandTotalAmount',sum||d))),devise:cur};
+  }else if(root==='Invoice'||root==='CreditNote'){
+    const top=d.documentElement;const kid=(n,r=top)=>[...r.children].find(x=>x.localName===n)||null;
+    const sup=within(['AccountingSupplierParty','Party'],top),cus=within(['AccountingCustomerParty','Party'],top),mon=kid('LegalMonetaryTotal'),taxT=kid('TaxTotal');
+    const name=pa=>pa?tx(within(['PartyLegalEntity','RegistrationName'],pa)||within(['PartyName','Name'],pa)):'';
+    o={format:'UBL',numero:tx(kid('ID')),type:root==='CreditNote'?'381':tx(kid('InvoiceTypeCode')),date:d8(tx(kid('IssueDate'))),echeance:d8(tx(kid('DueDate'))),fournisseur:name(sup),siren:sup?tx(within(['PartyLegalEntity','CompanyID'],sup)):'',client:name(cus),clientSiren:cus?tx(within(['PartyLegalEntity','CompanyID'],cus)):'',
+      ht:mon?n(tx(kid('TaxExclusiveAmount',mon))):null,tva:taxT?n(tx(kid('TaxAmount',taxT))):null,ttc:mon?n(tx(kid('TaxInclusiveAmount',mon))??tx(kid('PayableAmount',mon))):null,devise:tx(kid('DocumentCurrencyCode'))||'EUR'};
+  }
+  if(!o||o.ttc==null)return null;
+  const me=String(S.cfg.siret||'').replace(/\D/g,'').slice(0,9),sir=v=>String(v||'').replace(/\D/g,'').slice(-9);
+  o.sens=me&&sir(o.siren)===me?'vente':'achat';if(o.type==='381')o.sens=o.sens==='vente'?'vente':'avoir';
+  if(o.tva==null)o.tva=o.ht!=null?r2(o.ttc-o.ht):0;if(o.ht==null)o.ht=r2(o.ttc-o.tva);
+  return o;
+}
+async function inflate(u8){try{const ds=new DecompressionStream('deflate');const w=ds.writable.getWriter();w.write(u8).catch(()=>{});w.close().catch(()=>{});return new Uint8Array(await new Response(ds.readable).arrayBuffer())}catch(e){return null}}
+async function rawPdfXml(buf){
+  const u8=new Uint8Array(buf);const s=new TextDecoder('latin1').decode(u8);const isX=t=>/CrossIndustryInvoice|urn:oasis:names:specification:ubl:schema:xsd:(Invoice|CreditNote)/.test(t);
+  if(isX(s)){const m=s.match(/<\?xml[\s\S]*?<\/(?:\w+:)?(?:CrossIndustryInvoice|Invoice|CreditNote)>/);if(m)return m[0]}
+  const re=/stream\r?\n/g;let m,n=0;
+  while((m=re.exec(s))&&n<300){n++;const st=m.index+m[0].length;const en=s.indexOf('endstream',st);if(en<0)break;if(en-st>4e6)continue;
+    const hdr=s.slice(Math.max(0,m.index-400),m.index);if(!/FlateDecode/.test(hdr))continue;
+    const out=await inflate(u8.subarray(st,en));if(!out)continue;const t=new TextDecoder('utf-8').decode(out);if(isX(t))return t}
+  return null}
+async function pdfEmbeddedXml(buf){
+  try{const lib=await loadPdfJs();const doc=await lib.getDocument({data:buf.slice(0)}).promise;if(doc.getAttachments){let at=await doc.getAttachments();if(at){const L=at instanceof Map?[...at.values()]:Object.values(at);const a=L.find(x=>/\.xml$/i.test(x.filename||x.rawFilename||''));if(a&&a.content)return new TextDecoder('utf-8').decode(a.content)}}}catch(e){}
+  return rawPdfXml(buf)}
+const fromEInvoice=(e,how)=>({status:'lue',err:'',sens:e.sens,fournisseur:String(e.sens==='vente'?e.client:e.fournisseur).slice(0,80),numero:String(e.numero||'').slice(0,40),date:e.date,echeance:e.echeance||'',ht:e.ht,tva:e.tva,ttc:e.ttc,description:'Facture électronique '+e.format,categorie:'',fiable:true,par:how,texte:(e.fournisseur+' '+e.client+' '+e.numero).toLowerCase(),montants:[e.ttc,e.ht].filter(v=>v!=null)});
 async function readPiece(p,file){
+  const isXml=/xml/i.test(p.mime||'')||/\.xml$/i.test(p.name);
+  if(isXml){try{const t=file?await file.text():await (await fetch('/_blob/'+encodeURIComponent(p.fileId))).text();const e=parseEInvoice(t);if(e)return fromEInvoice(e,'facture électronique (XML '+e.format+')')}catch(e){}return{status:'a_saisir',err:'XML non reconnu (ni UBL, ni CII)'}}
+  if(/pdf/i.test(p.mime||'')||/\.pdf$/i.test(p.name)){try{const buf=file?await file.arrayBuffer():await (await fetch('/_blob/'+encodeURIComponent(p.fileId))).arrayBuffer();const x=await pdfEmbeddedXml(buf);const e=x&&parseEInvoice(x);if(e)return fromEInvoice(e,'Factur-X (XML dans le PDF)')}catch(e){}}
+  return readPieceText(p,file);
+}
+async function readPieceText(p,file){
   const isPdf=/pdf/i.test(p.mime||'')||/\.pdf$/i.test(p.name);let txt='',how='lecture du PDF';
   try{if(isPdf){let buf=null;if(file)buf=await file.arrayBuffer();else{const r=await fetch('/_blob/'+encodeURIComponent(p.fileId));if(r.ok)buf=await r.arrayBuffer()}if(buf)txt=await pdfText(buf)}}catch(e){}
   if(!txt.trim()){
@@ -953,14 +1004,14 @@ async function autoReread(){if(rereadDone||!db)return;rereadDone=true;
   for(const p of L){const r=await readPiece(p);await safe(()=>db.doc('pieces/'+p.id).update(r));const np={...p,...r};const b=matchBank(np);if(b)await attachPiece(np,b)}
   if(L.length)toast(L.length+' ancienne'+(L.length>1?'s':'')+' facture'+(L.length>1?'s':'')+' relue'+(L.length>1?'s':'')+' avec la nouvelle lecture');renderPieces()}
 async function addPieces(files,bankId){
-  files=[...files].filter(f=>/pdf|image/.test(f.type)||/\.(pdf|jpe?g|png|webp|heic)$/i.test(f.name));
-  if(!files.length){toast('Choisis des PDF ou des photos');return}
+  files=[...files].filter(f=>/pdf|image|xml/.test(f.type)||/\.(pdf|jpe?g|png|webp|heic|xml)$/i.test(f.name));
+  if(!files.length){toast('Choisis des PDF, des photos ou des factures électroniques XML');return}
   if(!assets){toast('L\'envoi de fichiers n\'est pas disponible dans cette vue');return}
   let done=0,ok=0,matched=0;reading+=files.length;renderPieces();
   const one=async f=>{
-    let up;try{up=await assets.upload(f)}catch(e){toast((e&&e.message)||'Envoi impossible : '+f.name);done++;return}
+    let up;try{up=await assets.upload(!window.__VPS&&/\.xml$/i.test(f.name)?new File([await f.text()],f.name.replace(/\.xml$/i,'.txt'),{type:'text/plain'}):f)}catch(e){toast((e&&e.message)||'Envoi impossible : '+f.name);done++;return}
     const pid='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-    const p={fileId:up.id,name:f.name,mime:f.type,ajoute:today(),status:'a_lire',bankId:bankId||null};
+    const p={fileId:up.id,name:f.name,mime:f.type||(/\.xml$/i.test(f.name)?'application/xml':''),ajoute:today(),status:'a_lire',bankId:bankId||null};
     await safe(()=>db.doc('pieces/'+pid).set(p));p.id=pid;
     const r=await readPiece(p,f);Object.assign(p,r);await safe(()=>db.doc('pieces/'+pid).update(r));
     if(bankId){const b=S.bank.find(x=>x.id===bankId);if(b){await attachPiece(p,b);matched++}}
@@ -997,7 +1048,7 @@ function renderPieces(){
   $('#pcBar').style.width=pct+'%';
   $('#pcChecks').innerHTML=K.C.length?K.C.map(c=>`<li class="${c.lvl==='bad'?'bad':''}"><a href="#" data-go="${c.go}" style="color:inherit">${esc(c.txt)}</a></li>`).join(''):'<li>Tout concorde : rien à signaler.</li>';
   const M=[...K.miss].sort((a,b)=>num(a.montant)-num(b.montant));
-  $('#pcMiss').innerHTML=M.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Dépense</th><th class="r">Montant</th><th></th></tr></thead><tbody>${M.slice(0,200).map(b=>`<tr><td data-l="Date">${esc(frDate(b.date))}</td><td data-l="Dépense">${esc(b.libelle)}${b.lien?` <span class="tag">${esc(lienLab(b.lien))}</span>`:''}</td><td class="r" data-l="Montant"><b>${esc(eur(num(b.montant)))}</b></td><td class="acts"><label class="btn g s" style="margin:0">Joindre la facture<input type="file" data-jb="${esc(b.id)}" accept="application/pdf,image/*" hidden></label></td></tr>`).join('')}</tbody></table></div>${M.length>200?'<p class="hint">Les 200 plus grosses sont affichées.</p>':''}`:'<div class="empty"><strong>Aucune facture ne manque</strong>Toutes les dépenses de l\'année ont leur justificatif.</div>';
+  $('#pcMiss').innerHTML=M.length?`<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Dépense</th><th class="r">Montant</th><th></th></tr></thead><tbody>${M.slice(0,200).map(b=>`<tr><td data-l="Date">${esc(frDate(b.date))}</td><td data-l="Dépense">${esc(b.libelle)}${b.lien?` <span class="tag">${esc(lienLab(b.lien))}</span>`:''}</td><td class="r" data-l="Montant"><b>${esc(eur(num(b.montant)))}</b></td><td class="acts"><label class="btn g s" style="margin:0">Joindre la facture<input type="file" data-jb="${esc(b.id)}" accept="application/pdf,image/*,.xml,application/xml,text/xml" hidden></label></td></tr>`).join('')}</tbody></table></div>${M.length>200?'<p class="hint">Les 200 plus grosses sont affichées.</p>':''}`:'<div class="empty"><strong>Aucune facture ne manque</strong>Toutes les dépenses de l\'année ont leur justificatif.</div>';
   const P=[...S.pieces].sort((a,b)=>(b.date||b.ajoute||'').localeCompare(a.date||a.ajoute||''));
   $('#pcList').innerHTML=P.length?`<div class="scroll"><table class="stack"><thead><tr><th>Document</th><th>Fournisseur</th><th>Date</th><th class="r">TTC</th><th class="r">TVA</th><th>Paiement en banque</th><th></th></tr></thead><tbody>${P.map(p=>{const b=p.bankId&&S.bank.find(x=>x.id===p.bankId);const cand=!b&&p.sens!=='vente'?matchBank(p,true).slice(0,8).map(c=>c.b):[];
     return`<tr><td data-l="Document"><a href="/_blob/${encodeURIComponent(p.fileId)}" target="_blank" rel="noopener">${esc(p.name)}</a>${p.par?`<div style="font-size:12px;color:var(--mut)">lu par ${esc(p.par)}${p.fiable===false?' · à vérifier':''}</div>`:''}</td><td data-l="Fournisseur">${p.status==='a_lire'?'<span class="tag">Lecture…</span>':p.status==='erreur'||p.status==='a_saisir'?`<span class="tag no">${esc(p.err||'À compléter')}</span>`:esc(p.fournisseur)+(p.numero?`<div style="font-size:12px;color:var(--mut)">n° ${esc(p.numero)}</div>`:'')}</td><td data-l="Date">${esc(frDate(p.date))}</td><td class="r" data-l="TTC">${p.ttc==null?'—':esc(eur(p.ttc))}</td><td class="r" data-l="TVA">${p.tva?esc(eur(p.tva)):'—'}</td><td data-l="Paiement">${b?`<span class="tag ok">${esc(frDate(b.date))} · ${esc(b.libelle.slice(0,24))}</span>`:cand.length?`<select data-pb="${esc(p.id)}" style="margin:0;width:auto;max-width:100%"><option value="">Rattacher à…</option>${cand.map(x=>`<option value="${esc(x.id)}">${esc(frDate(x.date)+' · '+x.libelle.slice(0,28))}</option>`).join('')}</select>`:p.sens==='vente'?'<span class="tag">Facture de vente</span>':'<span class="tag no">Non trouvé</span>'}${p.achatId?' <span class="tag ok">Achat créé</span>':''}</td><td class="acts"><button class="btn ${p.status==='a_saisir'?'':'g '}s" data-pedit="${esc(p.id)}">${p.status==='a_saisir'?'Taper le montant':'Corriger'}</button>${p.status==='lue'&&!p.achatId&&p.sens!=='vente'?`<button class="btn g s" data-pach="${esc(p.id)}">Créer l'achat</button>`:''}${p.status!=='a_lire'?`<button class="btn g s" data-pre="${esc(p.id)}">Relire</button>`:''}<button class="btn g s" data-pdel="${esc(p.id)}">Retirer</button></td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty"><strong>Aucune facture déposée</strong>Dépose tes factures d\'achat : elles seront lues et rattachées à ta banque automatiquement.</div>';
@@ -1009,6 +1060,16 @@ function pieceForm(p){
   $('#fPc').addEventListener('submit',async e=>{e.preventDefault();const u={status:'lue',err:'',fournisseur:$('#q_f').value.trim(),numero:$('#q_n').value.trim(),date:$('#q_d').value,categorie:$('#q_c').value,ht:num($('#q_h').value),tva:num($('#q_t').value),ttc:$('#q_ttc').value.trim()===''?null:num($('#q_ttc').value),sens:$('#q_s').value,fiable:true,par:p.par||'toi'};
     if(!await safe(()=>db.doc('pieces/'+p.id).update(u)))return;close();const np={...p,...u};if(!np.bankId){const b=matchBank(np);if(b){await attachPiece(np,b);toast('Rattachée à la ligne du '+frDate(b.date))}}});
 }
+
+/* ---------- Qonto ---------- */
+const ago=iso=>{const m=Math.round((Date.now()-new Date(iso))/60000);return m<1?'à l\'instant':m<60?'il y a '+m+' min':m<1440?'il y a '+Math.round(m/60)+' h':'le '+frDate(iso.slice(0,10))};
+async function qontoStatus(){if(!window.__VPS)return;try{const r=await fetch('/api/qonto',{credentials:'same-origin'});const j=await r.json();const st=$('#qStatus'),bt=$('#qSync');
+  if(!j.configure){st.innerHTML='Pas encore connectée. Dans Qonto : <b>Paramètres › Intégrations et partenariats › Clé API</b>, puis ajoute <b>QONTO_LOGIN</b> et <b>QONTO_SECRET_KEY</b> dans les variables de Coolify et redéploie. Tes paiements, justificatifs et factures fournisseurs arriveront alors tout seuls.';bt.hidden=true;return}
+  bt.hidden=false;bt.disabled=!!j.enCours;bt.textContent=j.enCours?'Synchronisation…':'Synchroniser maintenant';
+  const d=j.dernier;st.textContent=j.error?'Erreur : '+j.error:j.lastSync?`Connectée · synchronisée ${ago(j.lastSync)}${(j.comptes||[]).length?' · '+j.comptes.map(c=>c.nom+(c.solde!=null?' : '+eur(c.solde):'')).join(' · '):''}${d?` · dernière synchro : ${d.nouvelles} nouvelle(s) opération(s), ${d.justificatifs} justificatif(s), ${d.factures} facture(s) fournisseur`:''}. Synchronisation automatique toutes les 30 minutes.`:'Connectée · première synchronisation en cours…';
+  if(j.enCours)setTimeout(qontoStatus,4000)}catch(e){}}
+$('#qSync').onclick=async()=>{const bt=$('#qSync');bt.disabled=true;bt.textContent='Synchronisation…';try{const r=await fetch('/api/qonto/sync',{method:'POST',credentials:'same-origin',headers:{'x-compta':'1'}});const j=await r.json();toast(j.ok?`Qonto : ${j.nouvelles} nouvelle(s) opération(s), ${j.justificatifs} justificatif(s), ${j.factures} facture(s) fournisseur${j.erreurs&&j.erreurs.length?' · '+j.erreurs.length+' erreur(s)':''}`:'Qonto : '+j.error);if(window.__refresh)window.__refresh()}catch(e){toast('Qonto injoignable')}qontoStatus()};
+setTimeout(qontoStatus,800);setInterval(qontoStatus,120000);
 
 /* ---------- events ---------- */
 function setTab(t){S.tab=t;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));document.querySelectorAll('[data-v]').forEach(s=>s.hidden=s.dataset.v!==t);try{localStorage.setItem('tab',t)}catch(e){}}

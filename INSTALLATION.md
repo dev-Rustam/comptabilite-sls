@@ -74,3 +74,19 @@ Remplace le fichier sur GitHub (par exemple `public/index.html`), puis clique su
 - Onglet **Logs** de l'appli dans Coolify.
 - Le message « définis un mot de passe d'au moins 10 caractères » veut dire que `COMPTA_PASSWORD` est absent ou trop court.
 - Une page « no available server » veut dire que l'appli n'a pas démarré : vérifie le port `3000` et regarde les logs.
+
+## Connecter ta banque Qonto (recommandé)
+
+Avec la connexion Qonto, tu n'as plus de relevé à importer : les opérations, les justificatifs que tu joins dans l'appli Qonto et les factures fournisseurs (y compris les factures électroniques) arrivent tout seuls, toutes les 30 minutes.
+
+1. Dans Qonto (sur ordinateur) : **Paramètres › Intégrations et partenariats › Clé API**. Note l'**identifiant** (sign-in) et clique sur **Générer** pour obtenir la **clé secrète**. Seul un propriétaire ou un administrateur du compte peut le faire.
+2. Dans Coolify, onglet **Environment Variables**, ajoute :
+
+| Nom | Valeur |
+|---|---|
+| `QONTO_LOGIN` | l'identifiant Qonto |
+| `QONTO_SECRET_KEY` | la clé secrète |
+
+3. Clique sur **Redeploy**. Dans l'onglet **Banque**, le cadre « Connexion Qonto » affiche « Connectée » et la date de la dernière synchronisation. Le bouton « Synchroniser maintenant » force une mise à jour.
+
+La clé secrète donne accès à ton compte bancaire en lecture : ne la partage avec personne et ne la mets jamais dans GitHub, seulement dans Coolify. Si tu as déjà importé des relevés CSV, les opérations ne sont pas créées en double.
