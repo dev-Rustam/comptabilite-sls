@@ -69,7 +69,8 @@ function scoreBank(p, b) {
   else if ((p.montants || []).some(v => Math.abs(v - amt) < 0.011)) s += 60;
   else if (Number(p.tva) > 0 && [0.2, 0.1, 0.055].some(r => Math.abs(amt * r / (1 + r) - Number(p.tva)) < 0.03)) s += 45;
   else return null;
-  if (keyOf(b.libelle).split(' ').filter(w => w.length > 3 && !GENERIC.has(w)).some(w => tx.includes(w))) s += 40;
+  const txs = tx.replace(/\s+/g, '');
+  if (keyOf(b.libelle).split(' ').filter(w => w.length > 3 && !GENERIC.has(w)).some(w => tx.includes(w) || txs.includes(w))) s += 40;
   if (p.date) { const d = days(b.date, p.date); if (d < -7 || d > 60) return null; s += 20 - Math.min(20, Math.abs(d) / 2); }
   return s;
 }
@@ -218,17 +219,46 @@ setInterval(() => { try { reconcile(); } catch (e) { console.error(e); } }, 3600
 
 // ---------- lecture des photos et PDF scannés (OCR Tesseract, sur le serveur, sans IA) ----------
 const run = (cmd, args, ms) => new Promise((ok, ko) => execFile(cmd, args, { timeout: ms, maxBuffer: 8 * 1024 * 1024 }, (e, out, err) => e ? ko(Object.assign(e, { stderr: err })) : ok(out)));
+const amountsIn = t => (t.match(/\d{1,3}(?:[ .]?\d{3})*[,.]\d{2}\b/g) || []).length;
+const kwIn = t => (t.match(/total|ttc|tva|montant|payer|facture|ticket|carte/gi) || []).length;
+async function ocrImage(img) {
+  const a = await run('tesseract', [img, 'stdout', '-l', 'fra+eng', '--psm', '4'], 90000).catch(() => '');
+  const b = await run('tesseract', [img, 'stdout', '-l', 'fra+eng', '--psm', '6'], 90000).catch(() => '');
+  return a + '\n' + b;
+}
+async function ocrPhoto(f, tmp) {
+  // nettoyage de la photo : orientation du téléphone, gris, taille utile, contraste ; puis essais de rotation si besoin
+  let base = f, prepped = false;
+  try {
+    base = path.join(tmp, 'base.png');
+    await run('convert', [f + '[0]', '-auto-orient', '-colorspace', 'Gray', '-resize', '3000x3000>', '-resize', '1800x1800<', base], 60000);
+    prepped = true;
+  } catch (e) { base = f; }
+  let best = { text: await ocrImage(base).catch(() => ''), score: -1 };
+  best.score = amountsIn(best.text) * 3 + kwIn(best.text);
+  if (prepped && best.score < 10) {
+    const tries = [['up', ['-resize', '160%']], ['lvl', ['-level', '10%,85%']], ['r180', ['-rotate', '180']], ['r90', ['-rotate', '90']], ['r270', ['-rotate', '270']], ['bw', ['-lat', '35x35-6%']], ['r180u', ['-rotate', '180', '-resize', '160%']], ['r90u', ['-rotate', '90', '-resize', '160%']], ['r270u', ['-rotate', '270', '-resize', '160%']]];
+    for (const [tag, args] of tries) {
+      const out = path.join(tmp, tag + '.png');
+      try { await run('convert', [base, ...args, out], 30000); } catch (e) { continue; }
+      const text = await ocrImage(out).catch(() => '');
+      const score = amountsIn(text) * 3 + kwIn(text);
+      if (score > best.score) best = { text, score };
+      if (best.score >= 14) break;
+    }
+  }
+  return best.text;
+}
 async function ocrFile(f) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-'));
   try {
-    let imgs = [f];
     if (/\.pdf$/i.test(f)) {
       await run('pdftoppm', ['-r', '250', '-png', '-f', '1', '-l', '3', f, path.join(tmp, 'p')], 60000);
-      imgs = fs.readdirSync(tmp).filter(n => n.endsWith('.png')).sort().map(n => path.join(tmp, n));
+      let text = '';
+      for (const im of fs.readdirSync(tmp).filter(n => n.endsWith('.png')).sort()) text += await ocrPhoto(path.join(tmp, im), tmp) + '\n';
+      return text;
     }
-    let text = '';
-    for (const im of imgs) text += await run('tesseract', [im, 'stdout', '-l', 'fra+eng', '--psm', '4'], 90000) + '\n';
-    return text;
+    return await ocrPhoto(f, tmp);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
@@ -342,7 +372,6 @@ const server = http.createServer(async (req, res) => {
     if (mo && req.method === 'GET') {
       const f = path.join(UPLOADS, mo[1]);
       if (!fs.existsSync(f)) return send(res, 404, { error: 'not_found', message: 'Fichier introuvable' });
-      if (/\.heic$/i.test(f)) return send(res, 415, { error: 'heic', message: 'Photo au format HEIC : règle ton téléphone en « Le plus compatible » (JPEG)' });
       try { return send(res, 200, { text: await ocrFile(f) }); }
       catch (e) { return send(res, e.code === 'ENOENT' ? 501 : 500, { error: e.code === 'ENOENT' ? 'no_ocr' : 'ocr', message: e.code === 'ENOENT' ? 'La lecture des photos n\'est pas installée sur le serveur (redéploie avec le nouveau Dockerfile)' : 'Lecture impossible' }); }
     }

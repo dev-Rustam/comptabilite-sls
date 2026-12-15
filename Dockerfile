@@ -1,6 +1,6 @@
 FROM node:22-alpine
 WORKDIR /app
-RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-fra tesseract-ocr-data-eng poppler-utils
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-fra tesseract-ocr-data-eng poppler-utils imagemagick imagemagick-jpeg imagemagick-heic imagemagick-webp
 COPY server.js ./
 COPY public ./public
 RUN mkdir -p /data && chown -R node:node /data
