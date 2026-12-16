@@ -350,7 +350,14 @@ const buyT=a=>{const ht=num(a.ht),tva=num(a.tva),droits=num(a.droits),auto=a.typ
 
 /* ---------- TVA ---------- */
 const VAT_SALE=20;const bankSale=b=>{const m=num(b.montant);if(!(m>0)||!b.lien||b.lien.type!=='other'||b.lien.id!=='ventes')return null;const ht=r2(m/(1+VAT_SALE/100));return{ht,tva:r2(m-ht)}};
-const bankTva=b=>num(b.tva)>0&&num(b.montant)<0&&b.justif&&b.lien&&b.lien.type==='other'&&CATS[b.lien.id]&&/^6/.test(CATS[b.lien.id][1])?r2(num(b.tva)):0;
+const pieceOf=b=>S.pieces.find(p=>p.bankId===b.id&&p.sens!=='vente')||(b.justif&&b.justif.pieceId?S.pieces.find(p=>p.id===b.justif.pieceId):null);
+const pieceTva=(b,p)=>{p=p||pieceOf(b);const t=p&&!p.achatId?num(p.tva):0;return t>0&&t<=-num(b.montant)*0.2/1.2+0.05?r2(t):0};
+const bankTva=b=>{if(!(num(b.montant)<0)||!b.lien||b.lien.type!=='other'||!CATS[b.lien.id]||!/^6/.test(CATS[b.lien.id][1]))return 0;if(num(b.tva)>0&&b.justif)return r2(num(b.tva));return pieceTva(b)};
+function tvaAttente(y,q){const inQq=d=>!!d&&+d.slice(0,4)===y&&Math.ceil(+d.slice(5,7)/3)===q;let nc=0,nl=0,a=0,c=0;
+  S.bank.forEach(b=>{if(!inQq(b.date)||!(num(b.montant)<0)||bankTva(b)||(b.lien&&b.lien.type==='buy'))return;const t=pieceTva(b);if(t&&(!b.lien||b.lien.type==='other'&&(b.lien.id==='autre'||!CATS[b.lien.id]||!/^6/.test(CATS[b.lien.id][1])))){nc+=t;c++}});
+  S.pieces.forEach(p=>{if(p.bankId||p.sens==='vente'||p.achatId||!(num(p.tva)>0)||!inQq(p.date))return;if(S.buy.some(x=>x.pieceId===p.id))return;nl+=num(p.tva);a++});
+  return{nc:r2(nc),c,nl:r2(nl),a}}
+function tvaAttenteTxt(y,q){const w=tvaAttente(y,q);const L=[];if(w.c)L.push(eur(w.nc)+' de TVA sur '+w.c+' paiement'+(w.c>1?'s qui ont leur':' qui a sa')+' facture mais pas de catégorie : classe-les dans l\'onglet Banque (fournitures, carburant…) pour la déduire');if(w.a)L.push(eur(w.nl)+' de TVA sur '+w.a+' justificatif'+(w.a>1?'s':'')+' pas encore relié'+(w.a>1?'s':'')+' à un paiement : relie-'+(w.a>1?'les':'le')+' dans l\'onglet Justificatifs');return L.join('. ')}
 function tvaMonth(y,m){
   const o={ventesHT:0,coll:0,ded:0,base:0,auto:0};
   S.inv.forEach(f=>{if(inM(f.date,y,m)){const t=invT(f);o.ventesHT+=t.ht;o.coll+=t.tva}});
@@ -370,7 +377,7 @@ function renderHome(){
   const t=tvaQ(S.Y,S.Q);
   $('#hLab').textContent=(t.net<0?'Crédit de TVA':'TVA à payer')+' · '+S.Q+(S.Q===1?'er':'e')+' trimestre '+S.Y;
   $('#hTva').textContent=eur(Math.abs(t.net));
-  $('#hSub').textContent='Collectée '+eur(t.coll)+' − déductible '+eur(t.ded)+'. Import autoliquidé : '+eur(t.auto)+' dû et déduit, donc 0 € à payer.';
+  $('#hSub').textContent='Collectée '+eur(t.coll)+' − déductible '+eur(t.ded)+'. Import autoliquidé : '+eur(t.auto)+' dû et déduit, donc 0 € à payer.'+(tvaAttenteTxt(S.Y,S.Q)?' En attente : '+tvaAttenteTxt(S.Y,S.Q)+'.':'');
   const nm=S.Q*3+1,ny=nm>12?S.Y+1:S.Y;
   $('#hDue').textContent='À déclarer et payer en '+MOIS[(nm-1)%12]+' '+ny+', à la date de ton calendrier fiscal.';
   const ms=[S.Q*3-2,S.Q*3-1,S.Q*3].map(m=>({m,...tvaMonth(S.Y,m)}));
@@ -463,6 +470,7 @@ function renderTva(){
   const row=(l,t,cls)=>`<tr${cls?` class="${cls}"`:''}><td>${l}</td>${[t.ventesHT,t.coll,t.base,t.auto,t.ded,t.auto,t.net].map(v=>`<td class="r">${esc(eur(v))}</td>`).join('')}</tr>`;
   for(let q=1;q<=4;q++){for(let m=q*3-2;m<=q*3;m++)h+=row(MOIS[m-1],tvaMonth(S.Y,m));h+=row('Trimestre '+q,tvaQ(S.Y,q),'q')}
   $('#tvaTable').innerHTML=h+'</tbody>';
+  {const w=tvaAttenteTxt(S.Y,S.Q);let el=$('#tvaWait');if(!el){el=document.createElement('p');el.id='tvaWait';el.className='hint bad';$('#tvaTable').closest('.scroll').after(el)}el.textContent=w?'TVA pas encore déduite ce trimestre : '+w+'.':''}
   const t=tvaQ(S.Y,S.Q);
   $('#ca3T').textContent='Ta déclaration CA3 · '+S.Q+(S.Q===1?'er':'e')+' trimestre '+S.Y;
   const rows=[['A1','Ventes, prestations de services (base HT)',t.ventesHT],['A4','Importations (base, préremplie par la douane)',t.base],['08','Taux normal 20 % : base',r2(t.ventesHT+t.base)],['08','Taux normal 20 % : taxe due',r2(t.coll+t.auto)],['20','Autres biens et services : TVA déductible',r2(t.ded+t.auto)],['24','Dont TVA déductible sur importations',t.auto],[t.net>=0?'28':'25',t.net>=0?'TVA nette due':'Crédit de TVA',Math.abs(t.net)]];
