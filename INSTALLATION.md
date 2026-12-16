@@ -101,3 +101,13 @@ Quand une photo ou un PDF n'arrive pas à être lu par la lecture classique, ton
 4. Dans Coolify, **Environment Variables**, ajoute `ANTHROPIC_API_KEY` avec cette clé, puis **Redeploy**.
 
 Dans l'onglet Justificatifs, la phrase « l'IA (Claude) prend le relais » confirme que c'est actif, et un bouton « Lire avec l'IA » apparaît dans la fenêtre « Corriger ». Les documents lus par l'IA sont envoyés à Anthropic pour être lus. Sans clé, tout le reste fonctionne normalement.
+
+## Plusieurs sociétés et accès
+
+- La liste en haut de l'écran donne toutes tes sociétés. « + Ajouter une société » en crée une nouvelle, qui s'ouvre dans un nouvel onglet avec sa propre comptabilité. La première société garde ses données dans `/data/db.json` ; les autres sont dans `/data/societes/`.
+- Tu te connectes en administrateur : identifiant vide, mot de passe `COMPTA_PASSWORD`. Tu vois toutes les sociétés.
+- Onglet Société, « Accès à tes dossiers » : crée un identifiant pour chaque client (il ne voit que sa société) ou pour ton comptable (les sociétés que tu coches, en lecture seule si tu veux). Les comptes sont dans `/data/utilisateurs.json`, avec les mots de passe chiffrés.
+
+## DSN
+
+Social → Paie → « Importer une DSN » : donne le fichier DSN produit par EBP. Le logiciel met à jour les fiches des salariés, fait les bulletins du mois et compare le net calculé avec le net déclaré.

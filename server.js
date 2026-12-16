@@ -36,18 +36,35 @@ let db = { version: 0 };
 for (const c of COLLECTIONS) db[c] = {};
 if (fs.existsSync(DB_FILE)) db = Object.assign(db, JSON.parse(fs.readFileSync(DB_FILE, 'utf8')));
 
-function backupDaily() {
-  const d = new Date();
-  const name = `db-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
-  const f = path.join(BACKUPS, name);
-  if (!fs.existsSync(f) && fs.existsSync(DB_FILE)) fs.copyFileSync(DB_FILE, f);
+// ---------- plusieurs sociétés : une base par société (la première reste db.json) ----------
+const SOC_DIR = path.join(DATA, 'societes');
+fs.mkdirSync(SOC_DIR, { recursive: true, mode: 0o700 });
+const stores = { main: { id: 'main', db, file: DB_FILE } };
+const SOC_RE = /^[a-z0-9]{6,24}$/;
+function emptyDb() { const d = { version: 0 }; for (const c of COLLECTIONS) d[c] = {}; return d; }
+for (const f of fs.readdirSync(SOC_DIR)) {
+  const m = f.match(/^([a-z0-9]{6,24})\.json$/); if (!m) continue;
+  try { stores[m[1]] = { id: m[1], db: Object.assign(emptyDb(), JSON.parse(fs.readFileSync(path.join(SOC_DIR, f), 'utf8'))), file: path.join(SOC_DIR, f) }; } catch (e) { console.error('Base illisible : ' + f); }
 }
-function persist() {
-  db.version++;
-  backupDaily();
-  const tmp = DB_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db), { mode: 0o600 });
-  fs.renameSync(tmp, DB_FILE);
+const storeOf = id => (!id || id === 'main') ? stores.main : (SOC_RE.test(id) && stores[id]) || null;
+function socList() { return Object.values(stores).map(st => ({ id: st.id, nom: ((st.db.config || {}).societe || {}).nom || st.db.nomProvisoire || 'Société sans nom', siret: ((st.db.config || {}).societe || {}).siret || '' })); }
+function createSoc(nom) {
+  const id = crypto.randomBytes(6).toString('hex');
+  const st = { id, db: Object.assign(emptyDb(), { nomProvisoire: String(nom || '').slice(0, 120) }), file: path.join(SOC_DIR, id + '.json') };
+  stores[id] = st; persist(st); return id;
+}
+function backupDaily(st) {
+  const d = new Date();
+  const name = `${st.id === 'main' ? 'db' : 'societe-' + st.id}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+  const f = path.join(BACKUPS, name);
+  if (!fs.existsSync(f) && fs.existsSync(st.file)) fs.copyFileSync(st.file, f);
+}
+function persist(st = stores.main) {
+  st.db.version++;
+  backupDaily(st);
+  const tmp = st.file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(st.db), { mode: 0o600 });
+  fs.renameSync(tmp, st.file);
 }
 function merge(a, b) {
   const o = Object.assign({}, a);
@@ -74,7 +91,8 @@ function scoreBank(p, b) {
   if (p.date) { const d = days(b.date, p.date); if (d < -7 || d > 60) return null; s += 20 - Math.min(20, Math.abs(d) / 2); }
   return s;
 }
-function reconcile() {
+function reconcile(st = stores.main) {
+  const db = st.db;
   const P = db.pieces || {}, B = db.banque || {};
   const used = new Set(Object.values(P).filter(p => p.bankId).map(p => p.bankId));
   let n = 0;
@@ -97,7 +115,7 @@ function reconcile() {
     b.justif = { id: p.fileId, name: p.name, pieceId: pid };
     used.add(best.bid); n++;
   }
-  if (n) { persist(); console.log(`Rapprochement : ${n} facture(s) rattachée(s) à la banque`); }
+  if (n) { persist(st); console.log(`Rapprochement : ${n} facture(s) rattachée(s) à la banque`); }
   return n;
 }
 // ---------- connexion Qonto (API officielle, clé dans les variables d'environnement) ----------
@@ -217,7 +235,8 @@ if (QONTO_AUTH) { setTimeout(() => qontoSync().catch(() => {}), 15000); setInter
 const AI_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 const AI_MODEL = (process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5').trim();
 const CAT_KEYS = 'fourn (petit matériel), marchandises, carbu (carburant), peage, deplac (déplacements), repas, vehic (entretien véhicule), assur, loyer, energie, telecom (téléphone, internet, poste), abo (logiciels et abonnements), frais (frais bancaires), autre';
-async function aiRead(fileId) {
+async function aiRead(fileId, st = stores.main) {
+  const db = st.db;
   if (!AI_KEY) { const e = new Error('IA non configurée'); e.code = 'no_key'; throw e; }
   const f = path.join(UPLOADS, fileId);
   if (!fs.existsSync(f)) throw new Error('fichier introuvable');
@@ -258,8 +277,9 @@ Montants en euros avec un point décimal. Le TTC est le total réellement payé 
 }
 
 let recT = null;
-const scheduleReconcile = () => { clearTimeout(recT); recT = setTimeout(() => { try { reconcile(); } catch (e) { console.error(e); } }, 400); };
-setInterval(() => { try { reconcile(); } catch (e) { console.error(e); } }, 3600e3);
+const recTs = {};
+const scheduleReconcile = st => { clearTimeout(recTs[st.id]); recTs[st.id] = setTimeout(() => { try { reconcile(st); } catch (e) { console.error(e); } }, 400); };
+setInterval(() => { for (const st of Object.values(stores)) { try { reconcile(st); } catch (e) { console.error(e); } } }, 3600e3);
 
 // ---------- lecture des photos et PDF scannés (OCR Tesseract, sur le serveur, sans IA) ----------
 const run = (cmd, args, ms) => new Promise((ok, ko) => execFile(cmd, args, { timeout: ms, maxBuffer: 8 * 1024 * 1024 }, (e, out, err) => e ? ko(Object.assign(e, { stderr: err })) : ok(out)));
@@ -312,14 +332,36 @@ if (!fs.existsSync(SECRET_FILE)) fs.writeFileSync(SECRET_FILE, crypto.randomByte
 const SECRET = fs.readFileSync(SECRET_FILE, 'utf8').trim();
 const SESSION_DAYS = 30;
 const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('hex');
-function makeToken() { const exp = Date.now() + SESSION_DAYS * 864e5; return exp + '.' + sign(String(exp)); }
-function validToken(t) {
-  if (!t) return false;
-  const [exp, sig] = t.split('.');
-  if (!exp || !sig || Number(exp) < Date.now()) return false;
-  const good = Buffer.from(sign(exp)), got = Buffer.from(sig);
-  return good.length === got.length && crypto.timingSafeEqual(good, got);
+// ---------- utilisateurs : l'administrateur voit tout, les autres seulement les sociétés autorisées ----------
+const USERS_FILE = path.join(DATA, 'utilisateurs.json');
+let users = {};
+try { if (fs.existsSync(USERS_FILE)) users = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')); } catch (e) { console.error('utilisateurs.json illisible'); }
+const saveUsers = () => { const t = USERS_FILE + '.tmp'; fs.writeFileSync(t, JSON.stringify(users), { mode: 0o600 }); fs.renameSync(t, USERS_FILE); };
+const LOGIN_RE = /^[a-z0-9][a-z0-9._@-]{2,60}$/;
+const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
+function checkUser(login, pw) {
+  const u = users[login]; if (!u) { hashPw(pw, 'x'.repeat(32)); return null; }
+  const a = Buffer.from(hashPw(pw, u.salt), 'hex'), b = Buffer.from(u.hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b) ? login : null;
 }
+const b64 = v => Buffer.from(v).toString('base64url');
+function makeToken(login = 'admin') { const exp = Date.now() + SESSION_DAYS * 864e5; const body = exp + '.' + b64(login); return body + '.' + sign(body); }
+function tokenUser(t) {
+  if (!t) return null;
+  const parts = t.split('.');
+  let exp, login, body, sig;
+  if (parts.length === 2) { [exp, sig] = parts; body = exp; login = 'admin'; }
+  else if (parts.length === 3) { exp = parts[0]; login = Buffer.from(parts[1], 'base64url').toString(); body = parts[0] + '.' + parts[1]; sig = parts[2]; }
+  else return null;
+  if (!exp || !sig || Number(exp) < Date.now()) return null;
+  const good = Buffer.from(sign(body)), got = Buffer.from(sig);
+  if (!(good.length === got.length && crypto.timingSafeEqual(good, got))) return null;
+  if (login === 'admin') return { login: 'admin', role: 'admin', societes: null, lecture: false };
+  const u = users[login]; if (!u) return null;
+  return { login, role: u.role, societes: u.societes || [], lecture: !!u.lecture };
+}
+const validToken = t => !!tokenUser(t);
+const canSee = (u, id) => u.role === 'admin' || (u.societes || []).includes(id || 'main');
 function cookies(req) { const o = {}; (req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); }); return o; }
 function passwordOk(p) {
   const a = crypto.createHash('sha256').update(String(p)).digest(), b = crypto.createHash('sha256').update(PASSWORD).digest();
@@ -351,7 +393,7 @@ const MIME = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jp
 
 const loginPage = (err) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ma compta · connexion</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#b8f5d0;font:16px/1.5 system-ui,sans-serif;color:#0b0b0b}form{background:#fff;padding:32px;border-radius:10px;width:min(360px,92vw)}h1{margin:0 0 16px;font-size:28px}input{display:block;width:100%;box-sizing:border-box;font-size:16px;padding:10px;margin:6px 0 16px;border:1.5px solid #ccc;border-radius:6px}button{width:100%;font:600 16px system-ui;padding:12px;border:0;border-radius:6px;background:#0b0b0b;color:#fff;cursor:pointer}.e{color:#c4261d;margin:0 0 12px}</style></head>
-<body><form method="post" action="/login"><h1>Ma compta</h1>${err ? `<p class="e">${err}</p>` : ''}<label>Mot de passe<input type="password" name="password" autofocus required autocomplete="current-password"></label><button>Se connecter</button></form></body></html>`;
+<body><form method="post" action="/login"><h1>Ma compta</h1>${err ? `<p class="e">${err}</p>` : ''}<label>Identifiant <small>(laisse vide si tu es l'administrateur)</small><input name="login" autocomplete="username" autocapitalize="none"></label><label>Mot de passe<input type="password" name="password" required autocomplete="current-password"></label><button>Se connecter</button></form></body></html>`;
 
 // ---------- annuaire des entreprises (recherche-entreprises.api.gouv.fr, gratuit, sans clé) ----------
 const FORMES = { '5710': 'SAS', '5720': 'SASU', '5499': 'SARL', '5498': 'EURL', '5599': 'SA', '5505': 'SA', '5485': 'SARL', '6540': 'SCI', '1000': 'Entrepreneur individuel', '5202': 'SNC' };
@@ -394,14 +436,17 @@ const server = http.createServer(async (req, res) => {
     if (p === '/login' && req.method === 'POST') {
       if (tooMany(ip)) return send(res, 429, loginPage('Trop d\'essais. Réessaie dans 15 minutes.'), 'text/html; charset=utf-8');
       const body = new URLSearchParams((await readBody(req, 10000)).toString());
-      if (!passwordOk(body.get('password') || '')) { attempts.get(ip).push(Date.now()); return send(res, 401, loginPage('Mot de passe incorrect.'), 'text/html; charset=utf-8'); }
+      const lg = String(body.get('login') || '').trim().toLowerCase();
+      const who = (!lg || lg === 'admin') ? (passwordOk(body.get('password') || '') ? 'admin' : null) : checkUser(lg, body.get('password') || '');
+      if (!who) { attempts.get(ip).push(Date.now()); return send(res, 401, loginPage('Identifiant ou mot de passe incorrect.'), 'text/html; charset=utf-8'); }
       attempts.delete(ip);
-      res.writeHead(303, Object.assign({ Location: '/', 'Set-Cookie': `compta=${makeToken()}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}` }, SEC_HEADERS));
+      res.writeHead(303, Object.assign({ Location: '/', 'Set-Cookie': `compta=${makeToken(who)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}` }, SEC_HEADERS));
       return res.end();
     }
     if (p === '/logout') { res.writeHead(303, { Location: '/login', 'Set-Cookie': 'compta=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' }); return res.end(); }
 
-    if (!validToken(cookies(req).compta)) {
+    const user = tokenUser(cookies(req).compta);
+    if (!user) {
       if (p.startsWith('/api/') || p.startsWith('/_blob/')) return send(res, 401, { error: 'login' });
       res.writeHead(303, { Location: '/login' }); return res.end();
     }
@@ -409,8 +454,47 @@ const server = http.createServer(async (req, res) => {
     // protection CSRF : toute écriture doit venir de la page elle-même
     if (req.method !== 'GET' && req.headers['x-compta'] !== '1') return send(res, 403, { error: 'forbidden' });
 
+    if ((p === '/' || p === '/index.html') && user.role !== 'admin' && !canSee(user, url.searchParams.get('s') || 'main')) {
+      const first = (user.societes || []).find(id => storeOf(id));
+      if (!first) return send(res, 403, loginPage('Aucune société ne t\'est encore ouverte. Demande l\'accès à l\'administrateur.'), 'text/html; charset=utf-8');
+      res.writeHead(303, { Location: '/?s=' + first }); return res.end();
+    }
     if (p === '/' || p === '/index.html') return send(res, 200, fs.readFileSync(path.join(PUBLIC, 'index.html')), 'text/html; charset=utf-8');
 
+    const sid = req.headers['x-societe'] || url.searchParams.get('s') || 'main';
+    const st = storeOf(sid);
+    if (p === '/api/moi' && req.method === 'GET') return send(res, 200, { login: user.login, role: user.role, lecture: user.lecture });
+    if (p === '/api/societes' && req.method === 'GET') return send(res, 200, socList().filter(x => canSee(user, x.id)));
+    if (p.startsWith('/api/utilisateurs')) {
+      if (user.role !== 'admin') return send(res, 403, { error: 'forbidden', message: 'Réservé à l\'administrateur' });
+      if (req.method === 'GET') return send(res, 200, Object.entries(users).map(([login, u]) => ({ login, role: u.role, societes: u.societes || [], lecture: !!u.lecture })));
+      if (req.method === 'POST') {
+        const b = JSON.parse((await readBody(req, 20000)).toString() || '{}');
+        const login = String(b.login || '').trim().toLowerCase();
+        if (!LOGIN_RE.test(login) || login === 'admin') return send(res, 400, { error: 'invalid', message: 'Identifiant : 3 caractères au moins, lettres minuscules, chiffres, point, tiret ou @' });
+        const old = users[login];
+        if (!old && String(b.password || '').length < 10) return send(res, 400, { error: 'invalid', message: 'Mot de passe : 10 caractères au moins' });
+        if (b.password && String(b.password).length < 10) return send(res, 400, { error: 'invalid', message: 'Mot de passe : 10 caractères au moins' });
+        const u = { role: b.role === 'comptable' ? 'comptable' : 'client', societes: (Array.isArray(b.societes) ? b.societes : []).filter(id => storeOf(id)), lecture: !!b.lecture };
+        if (b.password) { u.salt = crypto.randomBytes(16).toString('hex'); u.hash = hashPw(b.password, u.salt); } else { u.salt = old.salt; u.hash = old.hash; }
+        users[login] = u; saveUsers(); return send(res, 200, { ok: true });
+      }
+      const dm = p.match(/^\/api\/utilisateurs\/([^/]+)$/);
+      if (req.method === 'DELETE' && dm) { delete users[decodeURIComponent(dm[1])]; saveUsers(); return send(res, 200, { ok: true }); }
+      return send(res, 405, { error: 'method' });
+    }
+    if (p === '/api/societes' && req.method === 'POST' && user.role !== 'admin') return send(res, 403, { error: 'forbidden', message: 'Seul l\'administrateur peut ajouter une société' });
+    if (p.startsWith('/api/') && p !== '/api/societes' && p !== '/api/entreprise' && p !== '/api/upload') {
+      if (!st) return send(res, 404, { error: 'societe', message: 'Société introuvable' });
+      if (!canSee(user, st.id)) return send(res, 403, { error: 'forbidden', message: 'Tu n\'as pas accès à cette société' });
+    }
+    if (user.lecture && req.method !== 'GET') return send(res, 403, { error: 'read_only', message: 'Accès en lecture seule' });
+    if (p === '/api/societes' && req.method === 'POST') {
+      const b = JSON.parse((await readBody(req, 10000)).toString() || '{}');
+      if (Object.keys(stores).length >= 50) return send(res, 400, { error: 'limit', message: '50 sociétés au maximum' });
+      return send(res, 200, { id: createSoc(b.nom) });
+    }
+    const db = st && st.db;
     if (p === '/api/all' && req.method === 'GET') return send(res, 200, db);
     let mo = p.match(/^\/api\/ocr\/([a-f0-9]{32}\.[a-z0-9]{1,5})$/);
     if (mo && req.method === 'GET') {
@@ -419,29 +503,29 @@ const server = http.createServer(async (req, res) => {
       try { return send(res, 200, { text: await ocrFile(f) }); }
       catch (e) { return send(res, e.code === 'ENOENT' ? 501 : 500, { error: e.code === 'ENOENT' ? 'no_ocr' : 'ocr', message: e.code === 'ENOENT' ? 'La lecture des photos n\'est pas installée sur le serveur (redéploie avec le nouveau Dockerfile)' : 'Lecture impossible' }); }
     }
-    if (p === '/api/rapprocher' && req.method === 'POST') return send(res, 200, { rattachees: reconcile() });
+    if (p === '/api/rapprocher' && req.method === 'POST') return send(res, 200, { rattachees: reconcile(st) });
     if (p === '/api/ia' && req.method === 'GET') return send(res, 200, { configure: !!AI_KEY, modele: AI_MODEL });
     if (p === '/api/ia/lire' && req.method === 'POST') {
       const b = JSON.parse((await readBody(req, 10000)).toString() || '{}');
       if (!/^[a-f0-9]{32}\.[a-z0-9]{1,5}$/.test(String(b.fileId || ''))) return send(res, 400, { error: 'invalid', message: 'Fichier invalide' });
-      try { return send(res, 200, await aiRead(b.fileId)); }
+      try { return send(res, 200, await aiRead(b.fileId, st)); }
       catch (e) { return send(res, e.code === 'no_key' ? 501 : 502, { error: e.code || 'ia', message: e.message }); }
     }
-    if (p === '/api/qonto' && req.method === 'GET') return send(res, 200, { configure: !!QONTO_AUTH, enCours: qState.running, ...(db.config.qonto || {}) });
-    if (p === '/api/qonto/sync' && req.method === 'POST') return send(res, 200, await qontoSync(url.searchParams.get('full') === '1'));
+    if (p === '/api/qonto' && req.method === 'GET') return send(res, 200, { configure: !!QONTO_AUTH && st.id === 'main', enCours: qState.running, ...(db.config.qonto || {}) });
+    if (p === '/api/qonto/sync' && req.method === 'POST') return send(res, 200, st.id !== 'main' ? { ok: false, error: 'La synchronisation Qonto est réglée pour la société principale' } : await qontoSync(url.searchParams.get('full') === '1'));
 
     let m = p.match(/^\/api\/doc\/([a-z]+)\/([^/]+)$/);
     if (m) {
       const col = m[1], id = decodeURIComponent(m[2]);
       if (!COLLECTIONS.includes(col) || !ID_RE.test(id)) return send(res, 400, { error: 'invalid_argument' });
-      if (req.method === 'DELETE') { delete db[col][id]; persist(); return send(res, 200, { ok: true, version: db.version }); }
+      if (req.method === 'DELETE') { delete db[col][id]; persist(st); return send(res, 200, { ok: true, version: db.version }); }
       const data = JSON.parse((await readBody(req, 512 * 1024)).toString() || '{}');
       if (!data || typeof data !== 'object' || Array.isArray(data)) return send(res, 400, { error: 'invalid_argument' });
       if (req.method === 'PUT') db[col][id] = data;
       else if (req.method === 'PATCH') { if (!db[col][id]) return send(res, 400, { error: 'invalid_argument' }); db[col][id] = merge(db[col][id], data); }
       else return send(res, 405, { error: 'method' });
-      persist();
-      if (col === 'pieces' || col === 'banque') scheduleReconcile();
+      persist(st);
+      if (col === 'pieces' || col === 'banque') scheduleReconcile(st);
       return send(res, 200, { ok: true, version: db.version });
     }
 
