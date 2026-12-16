@@ -179,6 +179,7 @@ body.notadmin #socAdd,body.notadmin #socSel option[value=__new],body:not(.vps) .
     <div class="box"><h3>Ce qui ne concorde pas</h3><ul id="pcChecks" style="margin:0;padding-left:20px"></ul></div>
     <h3 style="margin-top:28px">Dépenses sans facture</h3><div id="pcMiss"></div>
     <h3 style="margin-top:28px">Factures déposées</h3><div id="pcList"></div>
+    <h3 style="margin-top:28px">Factures de vente et encaissements</h3><div id="pcSales"></div>
     <p class="note">Rattachement automatique : même montant TTC, paiement entre 7 jours avant et 60 jours après la date de la facture, et le nom du fournisseur s'il apparaît dans le libellé bancaire. Les salaires, l'URSSAF, les impôts, les frais bancaires et les virements entre tes comptes n'ont pas besoin de facture.</p>
   </section>
 
@@ -374,7 +375,7 @@ function tvaQ(y,q){const o={ventesHT:0,coll:0,ded:0,base:0,auto:0,net:0};for(let
 /* ---------- render ---------- */
 function render(){
   $('#coName').textContent=S.cfg.nom?(S.cfg.nom+(S.cfg.siret?' · SIRET '+S.cfg.siret:'')):"Société à renseigner dans l'onglet Société";
-  renderHome();renderInv();renderBuy();renderBank();renderTva();renderExport();renderDevis();renderClients();renderRelances();renderStock();renderPaie();renderResultat();renderCompta();renderPieces();renderSalaries();renderBilan();renderSocial();
+  renderHome();renderInv();renderBuy();renderBank();renderTva();renderExport();renderDevis();renderClients();renderRelances();renderStock();renderPaie();renderResultat();renderCompta();renderPieces();renderSalaries();renderBilan();renderSocial();renderSalesJustif();scheduleAutoSales();
   const nl=S.inv.filter(f=>!f.payee&&f.echeance&&f.echeance<today()).length;$('#relN').textContent=nl?'('+nl+')':'';
 }
 function renderHome(){
@@ -453,7 +454,7 @@ function suggest(b,c,L){
   if(num(b.montant)>0)return{v:'other|ventes',why:'encaissement'};
   return null;
 }
-function lienLab(l){if(!l)return'';if(l.type==='inv'){const f=S.inv.find(x=>x.id===l.id);return f?'Facture '+f.numero:'Facture supprimée'}if(l.type==='buy'){const a=S.buy.find(x=>x.id===l.id);return a?'Achat · '+a.fournisseur:'Achat supprimé'}return (CATS[l.id]&&CATS[l.id][0])||l.lab||'Autre'}
+function lienLab(l){if(!l)return'';if(l.type==='inv'){const F=(l.ids&&l.ids.length?l.ids:[l.id]).map(id=>S.inv.find(x=>x.id===id)).filter(Boolean);return F.length?(F.length>1?'Factures ':'Facture ')+F.map(f=>f.numero).join(', '):'Facture supprimée'}if(l.type==='buy'){const a=S.buy.find(x=>x.id===l.id);return a?'Achat · '+a.fournisseur:'Achat supprimé'}return (CATS[l.id]&&CATS[l.id][0])||l.lab||'Autre'}
 function renderBank(){
   const L=S.bank.filter(b=>inQ(b.date)).sort((a,b)=>b.date.localeCompare(a.date));
   if(!L.length){$('#bankList').innerHTML=`<div class="empty"><strong>Aucune ligne bancaire ce trimestre</strong>Importe le relevé de ta banque. Les lignes déjà importées ne seront pas ajoutées deux fois.</div>`;return}
@@ -1535,8 +1536,9 @@ async function importDsn(file){
 const confirm2=false;
 /* ---------- tri par colonne et filtres sur toutes les listes ---------- */
 const TBL={};const TBL_SKIP='#bilanBox,#liasseBox,#tvaTable,#ca3,#tTres,#ov,#rTable';
+const rowTxt=r=>[...r.cells].map(c=>{const k=c.cloneNode(true);k.querySelectorAll('select').forEach(e=>{const o=e.options[e.selectedIndex];e.replaceWith(o&&e.value?o.textContent:'')});k.querySelectorAll('button,input,option').forEach(e=>e.remove());return k.textContent}).join(' ');
 const normTxt=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim();
-function cellVal(td){const t=(td.getAttribute('data-sort')||td.textContent||'').trim();
+function cellVal(td){const t=(td.getAttribute('data-sort')||(td.querySelector('select')?rowTxt({cells:[td]}):td.textContent)||'').trim();
   let m=t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);if(m)return{k:'d',v:m[3]+m[2]+m[1]};
   m=t.replace(/[   ]/g,'').match(/^[−-]?\d+(?:,\d+)?(?:€|%)?/);if(m&&/\d/.test(t)&&(t.includes('€')||t.includes('%')||/^[−-]?[\d\s  ]+(,\d+)?$/.test(t)))return{k:'n',v:num(m[0].replace('−','-').replace(/€|%/g,''))};
   return{k:'t',v:normTxt(t)}}
@@ -1555,7 +1557,7 @@ function enhanceTables(){
     const wrap=tb.closest('.scroll')||tb;let bar=wrap.previousElementSibling;if(!bar||!bar.classList.contains('tfilt')){bar=document.createElement('div');bar.className='tfilt';wrap.before(bar)}
     bar.innerHTML=`<input type="search" class="tf-q" placeholder="Rechercher (nom, libellé, n°…)" value="${esc(st.q)}" aria-label="Rechercher dans la liste">${numCols.length?`<select class="tf-c" aria-label="Colonne du montant">${numCols.map(c=>`<option value="${c.i}"${c.i===st.nc?' selected':''}>${esc(c.lab)}</option>`).join('')}</select><input class="tf-min" inputmode="decimal" placeholder="minimum" value="${esc(st.min)}" aria-label="Montant minimum"><input class="tf-max" inputmode="decimal" placeholder="maximum" value="${esc(st.max)}" aria-label="Montant maximum">`:''}<button type="button" class="btn g s tf-x">Effacer</button><span class="tf-n"></span>`;
     const apply=()=>{const q=normTxt(st.q),mn=st.min.trim()===''?null:num(st.min),mx=st.max.trim()===''?null:num(st.max);let n=0;
-      rows.forEach(r=>{let ok=!q||q.split(' ').every(w=>normTxt(r.textContent).includes(w));if(ok&&(mn!=null||mx!=null)&&st.nc>=0){const c=r.cells[st.nc];const v=c?cellVal(c):null;const x=v&&v.k==='n'?v.v:null;ok=x!=null&&(mn==null||x>=mn)&&(mx==null||x<=mx)}r.hidden=!ok;if(ok)n++});
+      rows.forEach(r=>{let ok=!q||(t=>q.split(' ').every(w=>t.includes(w)))(normTxt(rowTxt(r)));if(ok&&(mn!=null||mx!=null)&&st.nc>=0){const c=r.cells[st.nc];const v=c?cellVal(c):null;const x=v&&v.k==='n'?Math.abs(v.v):null;ok=x!=null&&(mn==null||x>=mn)&&(mx==null||x<=mx)}r.hidden=!ok;if(ok)n++});
       bar.querySelector('.tf-n').textContent=n===rows.length?rows.length+' ligne'+(rows.length>1?'s':''):n+' sur '+rows.length+' lignes';
       if(st.col>=0){const tot=[...body.rows].filter(r=>!rows.includes(r));const s=[...rows].sort((a,b)=>{const x=a.cells[st.col]?cellVal(a.cells[st.col]):{k:'t',v:''},y=b.cells[st.col]?cellVal(b.cells[st.col]):{k:'t',v:''};return(x.k==='n'&&y.k==='n'?x.v-y.v:String(x.v).localeCompare(String(y.v),'fr',{numeric:true}))*st.dir});s.forEach(r=>body.appendChild(r));tot.forEach(r=>body.appendChild(r))}
       [...hr.cells].forEach((c,i)=>{c.setAttribute('aria-sort',i===st.col?(st.dir>0?'ascending':'descending'):'none');c.dataset.arrow=i===st.col?(st.dir>0?' ▲':' ▼'):''})};
@@ -1567,6 +1569,38 @@ function enhanceTables(){
   });
 }
 {let t=null;new MutationObserver(()=>{clearTimeout(t);t=setTimeout(enhanceTables,30)}).observe(document.querySelector('main'),{childList:true,subtree:true})}
+/* ---------- encaissements : relier tout seul chaque facture de vente à son virement ---------- */
+let autoSalesT=null,autoSalesBusy=false;
+function salesMatches(){
+  const linkB=S.bank.filter(b=>b.lien&&b.lien.type==='inv');const usedB=new Set(linkB.map(b=>b.id)),linked=new Set(linkB.flatMap(b=>[b.lien.id,...(b.lien.ids||[])]));const out=[];
+  const free=b=>num(b.montant)>0&&!usedB.has(b.id)&&(!b.lien||(b.lien.type==='other'&&(b.lien.id==='ventes'||b.lien.id==='autre')));
+  const inWin=(b,f)=>b.date>=addDays(f.date,-120)&&b.date<=addDays(f.date,180);
+  const nameSc=(b,f)=>normTxt(f.client).split(' ').filter(w=>w.length>2&&!['sas','sarl','sasu','eurl','france','societe','ets'].includes(w)).some(w=>normTxt(b.libelle).includes(w))?1:0;
+  const dist=(b,f)=>Math.abs((Date.parse(b.date)-Date.parse(f.date))/864e5);
+  const tol=t=>Math.max(0.011,Math.min(1,t*0.002));
+  const open=[...S.inv].filter(f=>!linked.has(f.id)&&invT(f).ttc>0).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  const done=new Set();
+  // 1. un virement = une facture (montant TTC, à l'arrondi près)
+  open.forEach(f=>{const t=invT(f).ttc;const C=S.bank.filter(b=>free(b)&&!usedB.has(b.id)&&inWin(b,f)&&Math.abs(num(b.montant)-t)<=tol(t));if(!C.length)return;
+    C.sort((a,b)=>nameSc(b,f)-nameSc(a,f)||dist(a,f)-dist(b,f));const b=C[0];usedB.add(b.id);done.add(f.id);out.push({f,bs:[b]})});
+  // 2. une facture payée en plusieurs virements (acomptes), même client dans le libellé
+  open.filter(f=>!done.has(f.id)).forEach(f=>{const t=invT(f).ttc;const C=S.bank.filter(b=>free(b)&&!usedB.has(b.id)&&inWin(b,f)&&nameSc(b,f)&&num(b.montant)<t).slice(0,12);
+    const find=(k,start,sum,acc)=>{if(acc.length>=2&&Math.abs(sum-t)<=0.011)return acc;if(acc.length>=k)return null;for(let i=start;i<C.length;i++){const r=find(k,i+1,r2(sum+num(C[i].montant)),[...acc,C[i]]);if(r)return r}return null};
+    const r=find(4,0,0,[]);if(r){r.forEach(b=>usedB.add(b.id));done.add(f.id);out.push({f,bs:r})}});
+  // 3. un virement qui paie plusieurs factures du même client
+  S.bank.filter(b=>free(b)&&!usedB.has(b.id)).forEach(b=>{const F=open.filter(f=>!done.has(f.id)&&inWin(b,f)&&nameSc(b,f)).slice(0,10);const t=num(b.montant);
+    const find=(start,sum,acc)=>{if(acc.length>=2&&Math.abs(sum-t)<=0.011)return acc;if(acc.length>=5)return null;for(let i=start;i<F.length;i++){const r=find(i+1,r2(sum+invT(F[i]).ttc),[...acc,F[i]]);if(r)return r}return null};
+    const r=find(0,0,[]);if(r){usedB.add(b.id);r.forEach(f=>done.add(f.id));out.push({f:r[0],fs:r,bs:[b]})}});
+  return out}
+function scheduleAutoSales(){clearTimeout(autoSalesT);autoSalesT=setTimeout(async()=>{if(autoSalesBusy||!db||(typeof ME!=='undefined'&&ME.lecture))return;const M=salesMatches();if(!M.length)return;autoSalesBusy=true;
+  try{for(const m of M){const fs=m.fs||[m.f];for(const b of m.bs)await safe(()=>db.doc('banque/'+b.id).update({lien:{type:'inv',id:fs[0].id,ids:fs.map(f=>f.id),auto:true}}));const last=m.bs.map(b=>b.date).sort().pop();for(const f of fs)await safe(()=>db.doc('factures/'+f.id).update({payee:true,datePaiement:last}))}toast(M.length+' encaissement'+(M.length>1?'s':'')+' relié'+(M.length>1?'s':'')+' à '+(M.length>1?'leurs factures':'sa facture')+' de vente')}finally{autoSalesBusy=false}},1500)}
+function renderSalesJustif(){
+  const box=$('#pcSales');if(!box)return;
+  const L=S.inv.filter(f=>inYear(f.date)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const enc=S.bank.filter(b=>inYear(b.date)&&num(b.montant)>0&&(!b.lien||b.lien.type==='other'&&['ventes','autre'].includes(b.lien.id)));
+  box.innerHTML=(L.length?`<div class="scroll"><table class="stack"><thead><tr><th>N°</th><th>Date</th><th>Client</th><th class="r">TTC</th><th>Encaissement en banque</th><th></th></tr></thead><tbody>${L.map(f=>{const BB=S.bank.filter(x=>x.lien&&x.lien.type==='inv'&&(x.lien.id===f.id||(x.lien.ids||[]).includes(f.id)));const b=BB[BB.length-1];return`<tr><td data-l="N°"><b>${esc(f.numero)}</b></td><td data-l="Date">${esc(frDate(f.date))}</td><td data-l="Client">${esc(f.client)}</td><td class="r" data-l="TTC">${esc(eur(invT(f).ttc))}</td><td data-l="Encaissement">${b?`<span class="tag ok">Reçu le ${esc(BB.map(x=>frDate(x.date)).join(', '))}</span>`:f.payee?'<span class="tag">Payée, virement pas trouvé</span>':'<span class="tag no">Pas encore reçu</span>'}</td><td class="acts">${f.fichier?`<a class="btn g s" href="/_blob/${encodeURIComponent(f.fichier.id)}" target="_blank" rel="noopener">Voir</a>`:`<button class="btn g s" data-pdf="${esc(f.id)}">PDF</button>`}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty"><strong>Aucune facture de vente en '+S.Y+'</strong>Crée ou importe tes factures dans l\'onglet Ventes.</div>')
+  +(enc.length?`<p class="hint bad" style="margin-top:10px">${enc.length} encaissement${enc.length>1?'s':''} en banque sans facture de vente (${esc(eur(enc.reduce((s,b)=>s+num(b.montant),0)))}) : ${enc.slice(0,6).map(b=>esc(frDate(b.date)+' '+b.libelle+' '+eur(num(b.montant)))).join(' · ')}${enc.length>6?'…':''}. Ajoute la facture dans Ventes : elle se reliera toute seule si le montant TTC est le même.</p>`:'');
+}
 /* ---------- plusieurs sociétés (version serveur) ---------- */
 async function loadSocietes(){
   const sel=$('#socSel');if(!window.__VPS||!sel)return;
