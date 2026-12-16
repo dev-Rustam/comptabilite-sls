@@ -497,13 +497,16 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#ov').hidden)cl
 function invForm(f,kind){
   kind=kind||'facture';const isDev=kind==='devis';const col=isDev?'devis':'factures';
   const n=!f;f=f||{date:today(),echeance:addDays(today(),num(S.cfg.delai??30)),validite:addDays(today(),30),taux:20,statut:'envoye',lignes:[{desc:'',qte:1,pu:''}]};
-  const clients=[...new Set([...S.cli.map(c=>c.nom),...S.inv.map(x=>x.client)].filter(Boolean))];
+  const clients=[...new Set([...S.cli.map(c=>c.nom),...S.inv.map(x=>x.client)].filter(c=>c&&c!=='Client à compléter'))].sort((a,b)=>a.localeCompare(b,'fr'));
+  const cliOf=nm=>{const k=normTxt(nm);if(!k)return null;const c=S.cli.find(c=>normTxt(c.nom)===k);if(c)return{nom:c.nom,adresse:c.adresse||'',tva:c.tva||'',siret:c.siret||''};const x=[...S.inv].reverse().find(i=>normTxt(i.client)===k);return x?{nom:x.client,adresse:x.clientAdr||'',tva:x.clientTva||'',siret:x.clientSiret||''}:null};
+  const toFill=!f.client||f.client==='Client à compléter';
   open(`<h2>${n?(isDev?'Nouveau devis':'Nouvelle facture'):(isDev?'Devis ':'Facture ')+esc(f.numero)}</h2><form id="fInv">
   <div class="sir"><label>SIRET ou SIREN du client<input id="i_si" inputmode="numeric" autocomplete="off" value="${esc(f.clientSiret)}"></label><button type="button" class="btn g" id="i_fill">Remplir</button></div><p class="hint sirmsg" id="i_msg"></p>
-  <div class="g2"><label>Client<input id="i_cl" list="dlCl" required autocomplete="off" value="${esc(f.client)}"></label><label>N° TVA du client (si société)<input id="i_tv" value="${esc(f.clientTva)}"></label></div>
+  ${clients.length?`<label>Choisir un client déjà enregistré<select id="i_pick"><option value="">— ${clients.length} client${clients.length>1?'s':''} —</option>${clients.map(c=>`<option${!toFill&&normTxt(c)===normTxt(f.client)?' selected':''}>${esc(c)}</option>`).join('')}</select></label>`:''}
+  <div class="g2"><label>Client${toFill&&f.client?' <span class="bad">(à compléter)</span>':''}<input id="i_cl" list="dlCl" required autocomplete="off" placeholder="nom du client" value="${esc(toFill?'':f.client)}"></label><label>N° TVA du client (si société)<input id="i_tv" value="${esc(f.clientTva)}"></label></div>
   <label>Adresse du client<textarea id="i_ad" rows="2">${esc(f.clientAdr)}</textarea></label>
   ${n&&!isDev?'<label>N° de facture (laisse vide pour la numérotation automatique)<input id="i_num" placeholder="automatique"></label>':''}
-  <div class="g3"><label>Date<input id="i_d" type="date" required value="${esc(f.date)}"></label><label>${isDev?'Valable jusqu\'au':'Échéance'}<input id="i_e" type="date" value="${esc(isDev?f.validite:f.echeance)}"></label><label>TVA<select id="i_t"><option value="20">20 %</option><option value="10"${num(f.taux)===10?' selected':''}>10 %</option><option value="5.5"${num(f.taux)===5.5?' selected':''}>5,5 %</option><option value="0"${num(f.taux)===0?' selected':''}>0 % (export hors UE)</option></select></label></div>
+  <div class="g3"><label>Date<input id="i_d" type="date" required value="${esc(f.date)}"></label><label>${isDev?'Valable jusqu\'au':'Échéance'}<input id="i_e" type="date" value="${esc(isDev?f.validite:f.echeance)}"></label><label>TVA<select id="i_t"><option value="20">20 %</option><option value="10"${num(f.taux)===10?' selected':''}>10 %</option><option value="5.5"${num(f.taux)===5.5?' selected':''}>5,5 %</option><option value="0"${num(f.taux)===0?' selected':''}>0 % (export, autoliquidation, exonéré)</option>${[20,10,5.5,0].includes(num(f.taux??20))?'':`<option value="${esc(num(f.taux))}" selected>${esc(String(num(f.taux)).replace('.',','))} % (lu sur la facture)</option>`}</select></label></div>
   <p class="hint">Tape le nom d'un produit de ton stock dans la désignation : le prix se remplit et le stock se met à jour.</p>
   <div class="lines" id="i_lines"></div>
   <button type="button" class="btn g s" id="i_add">Ajouter une ligne</button>
@@ -520,7 +523,9 @@ function invForm(f,kind){
   $('#i_lines').addEventListener('click',e=>{const i=e.target.dataset.rm;if(i!=null&&lignes.length>1){lignes.splice(i,1);drawL()}});
   $('#i_t').addEventListener('change',tot);
   $('#i_add').onclick=()=>{lignes.push({desc:'',qte:1,pu:''});drawL()};
-  $('#i_cl').addEventListener('change',()=>{const c=S.cli.find(c=>c.nom===$('#i_cl').value.trim());if(!c)return;if(!$('#i_ad').value)$('#i_ad').value=c.adresse||'';if(!$('#i_tv').value)$('#i_tv').value=c.tva||'';if(!$('#i_si').value)$('#i_si').value=c.siret||''});
+  const fillCli=(force)=>{const c=cliOf($('#i_cl').value);if(!c)return;$('#i_cl').value=c.nom;if(force||!$('#i_ad').value)$('#i_ad').value=c.adresse;if(force||!$('#i_tv').value)$('#i_tv').value=c.tva;if(force||!$('#i_si').value)$('#i_si').value=c.siret;if($('#i_pick'))$('#i_pick').value=clients.find(x=>normTxt(x)===normTxt(c.nom))||''};
+  $('#i_cl').addEventListener('change',()=>fillCli(false));$('#i_cl').addEventListener('input',e=>{if(e.inputType==='insertReplacementText'||!e.inputType)fillCli(false)});
+  if($('#i_pick'))$('#i_pick').addEventListener('change',e=>{if(!e.target.value)return;$('#i_cl').value=e.target.value;fillCli(true)});
   $('#i_fill').onclick=()=>lookup($('#i_si').value,$('#i_msg'),$('#i_fill'),e=>{$('#i_si').value=e.siret||e.siren;$('#i_cl').value=e.nom;$('#i_ad').value=e.adresse+'\n'+e.ville;$('#i_tv').value=e.tva});
   $('#i_si').addEventListener('input',e=>{if(e.target.value.replace(/\D/g,'').length===14)$('#i_fill').click()});
   $('#i_si').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#i_fill').click()}});
@@ -532,7 +537,7 @@ function invForm(f,kind){
     else{body.echeance=$('#i_e').value;body.payee=!!f.payee;body.datePaiement=f.datePaiement||'';if(f.relances)body.relances=f.relances;if(f.devisNum)body.devisNum=f.devisNum}
     if(!body.lignes.length){toast('Ajoute au moins une ligne');return}
     if(!isDev){const M=stockAt('9999-12-31');const short=body.lignes.filter(l=>l.pid&&M[l.pid]&&M[l.pid].stock+(n?0:((f.lignes||[]).filter(o=>o.pid===l.pid).reduce((s,o)=>s+num(o.qte),0)))<l.qte);if(short.length)toast('Attention : stock insuffisant pour '+short.map(l=>l.desc).join(', '))}
-    if(f.fichier)body.fichier=f.fichier;if(f.importee)body.importee=true;if(f.totaux&&Math.abs(invT({lignes:body.lignes,taux:body.taux}).ht-r2(f.totaux.ht))<0.01)body.totaux=f.totaux;
+    if(f.fichier)body.fichier=f.fichier;if(f.importee)body.importee=true;if(f.totaux&&Math.abs(invT({lignes:body.lignes,taux:body.taux}).ht-r2(f.totaux.ht))<0.01&&num(body.taux)===num(f.taux))body.totaux=f.totaux;
     const manual=n&&!isDev&&$('#i_num')&&$('#i_num').value.trim();
     if(manual){if(S.inv.some(x=>x.numero===manual)){toast('Ce numéro de facture existe déjà');return}body.numero=manual;if(!await safe(()=>db.collection(col).add(body)))return;toast('Facture '+manual+' enregistrée')}
     else if(n){const nk=isDev?'nextDevis':'next',k=Math.max(1,num(S.cfg[nk]||1));body.numero=(isDev?(S.cfg.prefDevis||'D'):(S.cfg.pref||'F'))+'-'+body.date.slice(0,4)+'-'+String(k).padStart(4,'0');
@@ -823,7 +828,7 @@ function cliForm(c){
   $('#fCli').addEventListener('submit',async e=>{e.preventDefault();const body={nom:$('#k_nom').value.trim(),siret:$('#k_si').value.replace(/\s/g,''),tva:$('#k_tv').value.trim(),email:$('#k_em').value.trim(),tel:$('#k_te').value.trim(),adresse:$('#k_ad').value.trim()};
     if(await safe(()=>n?db.collection('clients').add(body):db.doc('clients/'+c.id).set(body))){close();toast(n?'Client créé':'Client enregistré')}});
 }
-async function upsertClient(b){if(!b.client||S.cli.some(c=>c.nom.toLowerCase()===b.client.toLowerCase()))return;await safe(()=>db.collection('clients').add({nom:b.client,siret:b.clientSiret||'',tva:b.clientTva||'',adresse:b.clientAdr||'',email:'',tel:''}))}
+async function upsertClient(b){if(!b.client||b.client==='Client à compléter'||S.cli.some(c=>String(c.nom||'').toLowerCase()===b.client.toLowerCase()))return;await safe(()=>db.collection('clients').add({nom:b.client,siret:b.clientSiret||'',tva:b.clientTva||'',adresse:b.clientAdr||'',email:'',tel:''}))}
 
 /* ---------- devis ---------- */
 const DST={envoye:'Envoyé',accepte:'Accepté',refuse:'Refusé',facture:'Facturé'};
