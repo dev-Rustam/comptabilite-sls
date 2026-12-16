@@ -118,7 +118,7 @@ body.notadmin #socAdd,body.notadmin #socSel option[value=__new],body:not(.vps) .
     <button role="tab" data-t="paie">Social</button>
     <button role="tab" data-t="tva">TVA</button>
     <button role="tab" data-t="resultat">Résultat</button>
-    <button role="tab" data-t="export">Comptable</button>
+    <button role="tab" data-t="export">Comptabilité</button>
     <button role="tab" data-t="societe">Société</button>
   </nav>
 </div></header>
@@ -221,22 +221,24 @@ body.notadmin #socAdd,body.notadmin #socSel option[value=__new],body:not(.vps) .
   </section>
 
   <section data-v="export" hidden>
-    <h2>Pour le comptable</h2>
+    <h2>Comptabilité</h2>
     <p class="hint" id="expPer"></p>
-    <div style="display:flex;flex-wrap:wrap;gap:10px">
-      <button class="btn" data-x="fec">FEC de l'année (.txt)</button>
-      <button class="btn g" data-x="journal">Journal du trimestre (.csv)</button>
-      <button class="btn g" data-x="gl">Grand livre de l'année (.csv)</button>
-      <button class="btn g" data-x="balance">Balance de l'année (.csv)</button>
-      <button class="btn g" data-x="ventes">Ventes (.csv)</button>
-      <button class="btn g" data-x="achats">Achats (.csv)</button>
-      <button class="btn g" data-x="banque">Banque (.csv)</button>
-      <button class="btn g" data-x="paie">Paie (.csv)</button>
-      <button class="btn g" data-x="stock">Stock (.csv)</button>
+    <div class="box" style="margin-top:0"><h3 style="margin:0 0 10px">Télécharger un document</h3>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        <label style="margin:0;flex:1 1 260px">Document<select id="expDoc">
+          <optgroup label="Comptabilité"><option value="liasse">Liasse fiscale (2033-A et 2033-B)</option><option value="bilan">Bilan au 31 décembre</option><option value="resultat">Compte de résultat</option><option value="balance">Balance de l'année</option><option value="gl">Grand livre de l'année</option><option value="journal">Journal du trimestre</option><option value="fec">FEC de l'année (fichier pour l'administration)</option></optgroup>
+          <optgroup label="TVA"><option value="tva">TVA de l'année, mois par mois</option></optgroup>
+          <optgroup label="Opérations du trimestre"><option value="ventes">Ventes</option><option value="achats">Achats et imports</option><option value="banque">Banque</option></optgroup>
+          <optgroup label="Stock"><option value="stock">Stock au 31 décembre</option></optgroup>
+          <optgroup label="Social"><option value="paie">Paie de l'année</option><option value="registre">Registre du personnel</option></optgroup>
+        </select></label>
+        <label style="margin:0">Format<select id="expFmt"><option value="pdf">PDF</option><option value="csv">CSV (Excel)</option></select></label>
+        <button class="btn" type="button" id="expGo">Télécharger</button>
+      </div><p class="hint" id="expHint" style="margin:8px 0 0"></p>
     </div>
     <div id="expCheck" class="box"></div>
-    <div class="box"><div class="bar-actions"><h3 style="margin:0">Bilan au 31 décembre <span id="bilY"></span></h3><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn g" id="ouvBtn">Bilan d'ouverture</button><button class="btn g" data-x="bilan">Bilan (.csv)</button></div></div><div id="bilanBox"></div></div>
-    <div class="box"><div class="bar-actions"><h3 style="margin:0">Liasse fiscale</h3><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-x="liassepdf">Liasse (PDF)</button><button class="btn g" data-x="liasse">Liasse (.csv)</button></div></div><div id="liasseBox"></div></div>
+    <div class="box"><div class="bar-actions"><h3 style="margin:0">Bilan au 31 décembre <span id="bilY"></span></h3><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn g" id="ouvBtn">Bilan d'ouverture</button><button class="btn g" data-x="bilan" data-f="pdf">PDF</button><button class="btn g" data-x="bilan">CSV</button></div></div><div id="bilanBox"></div></div>
+    <div class="box"><div class="bar-actions"><h3 style="margin:0">Liasse fiscale</h3><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-x="liassepdf">PDF</button><button class="btn g" data-x="liasse">CSV</button></div></div><div id="liasseBox"></div></div>
     <div class="box"><h3>Balance générale <span id="balY"></span></h3><div class="scroll"><table id="balTable"></table></div></div>
     <p class="note">Plan comptable général : 707 ventes, 607 achats de marchandises et droits de douane, 44571 TVA collectée, 44566 TVA déductible, 4452 TVA autoliquidée, 411 clients, 401 fournisseurs, 512 banque, 641 et 645 salaires et charges, 421, 431 et 4421 dettes de paie, 471 attente pour ce qui n'est pas encore classé. Le FEC suit le format de l'article A47 A-1 du livre des procédures fiscales ; le stock de fin d'année reste à passer par ton comptable.</p>
   </section>
@@ -701,20 +703,38 @@ const csvOf=rows=>'﻿'+rows.map(r=>r.map(c=>{c=typeof c==='number'?c.toFixed(2)
 async function save(name,data){if(!downloads){toast('Le téléchargement n\'est pas disponible dans cette vue');return}try{await downloads.save({filename:name,data});}catch(e){if(e&&e.code!=='declined')toast('Téléchargement impossible')}}
 function journal(){return[['Journal','Date','Pièce','Compte','Intitulé du compte','Libellé','Débit','Crédit','Justificatif']].concat(entries(inQ).map(e=>[e.j,frDate(e.d),e.p,e.c,accLab(e.c),e.l,e.de,e.cr,e.ju]))}
 const qn=()=>S.Y+'-T'+S.Q;
-document.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{const x=b.dataset.x;
-  if(x==='bilan'){const B=bilanData(S.Y);if(!B){toast('Pas de bilan pour cette année');return}save('bilan-'+S.Y+'.csv',csvOf([['Côté','Ligne','Rubrique','Brut','Amortissements','Net']].concat(LIB_A.map(([k,l])=>['Actif',k,l,B.A[k]||0,B.A[AMORT[k]]||0,r2((B.A[k]||0)-(B.A[AMORT[k]]||0))]),LIB_P.map(([k,l])=>['Passif',k,l,'','',B.P[k]||0]))))}
-  if(x==='liasse')save('liasse-2033-'+S.Y+'.csv',csvOf(liasseRows()));
-  if(x==='liassepdf')liassePdf();
-  if(x==='journal')save('journal-'+qn()+'.csv',csvOf(journal()));
+let EXP_FMT='csv';
+const csvOut=(name,rows)=>EXP_FMT==='pdf'?rowsPdf(name.replace(/\.csv$/,'.pdf'),rows):save(name,csvOf(rows));
+function rowsPdf(name,rows){
+  if(!window.jspdf){toast('Le générateur PDF n\'a pas chargé, recharge la page');return}
+  const H=rows[0],B=rows.slice(1),land=H.length>5;const P=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:land?'landscape':'portrait'});const PW=land?297:210,PH=land?210:297,X0=10,WW=PW-20;
+  const fmt=v=>typeof v==='number'?r2(v).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[\u202f\u00a0]/g,' '):String(v??'');
+  const len=H.map((h,i)=>Math.min(40,Math.max(String(h).length*0.8,...B.slice(0,300).map(r=>fmt(r[i]).length),4)));const tot=len.reduce((a,b)=>a+b,0);const W=len.map(l=>l/tot*WW);
+  const isN=H.map((h,i)=>B.length&&B.every(r=>typeof r[i]==='number'||r[i]===''||r[i]==null));
+  const c=S.cfg,title=name.replace(/\.pdf$/,'').replace(/-/g,' ');let y=14,page=1;
+  const head=()=>{P.setFont('helvetica','bold');P.setFontSize(12);P.text(title.charAt(0).toUpperCase()+title.slice(1),X0,y);P.setFont('helvetica','normal');P.setFontSize(8);P.text((c.nom||'')+(c.siret?' · SIRET '+c.siret:'')+' · édité le '+frDate(today())+' · page '+page,PW-10,y,{align:'right'});y+=7;P.setFillColor(184,245,208);P.rect(X0,y-4,WW,6,'F');P.setFont('helvetica','bold');P.setFontSize(7.5);let x=X0;H.forEach((h,i)=>{const t=P.splitTextToSize(String(h),W[i]-1.5)[0];isN[i]?P.text(t,x+W[i]-1,y,{align:'right'}):P.text(t,x+0.5,y);x+=W[i]});y+=5;P.setFont('helvetica','normal')};
+  head();B.forEach(r=>{const cells=r.map((v,i)=>P.splitTextToSize(fmt(v),W[i]-1.5).slice(0,3));const h=Math.max(1,...cells.map(c=>c.length))*3.3+1;if(y+h>PH-10){P.addPage();page++;y=14;head()}let x=X0;cells.forEach((cl,i)=>{isN[i]?P.text(cl,x+W[i]-1,y,{align:'right'}):P.text(cl,x+0.5,y);x+=W[i]});y+=h});
+  if(!B.length){P.text('Aucune ligne.',X0,y+4)}
+  save(name,P.output('arraybuffer'));
+}
+function doExport(x,fmt){EXP_FMT=fmt||'csv';
+  if(x==='bilan'){const B=bilanData(S.Y);if(!B){toast('Pas de bilan pour cette année');return}csvOut('bilan-'+S.Y+'.csv',([['Côté','Ligne','Rubrique','Brut','Amortissements','Net']].concat(LIB_A.map(([k,l])=>['Actif',k,l,B.A[k]||0,B.A[AMORT[k]]||0,r2((B.A[k]||0)-(B.A[AMORT[k]]||0))]),LIB_P.map(([k,l])=>['Passif',k,l,'','',B.P[k]||0]))))}
+  if(x==='liassepdf'||x==='liasse'&&EXP_FMT==='pdf')return liassePdf();
+  if(x==='liasse')csvOut('liasse-2033-'+S.Y+'.csv',(liasseRows()));
+  if(x==='registre')return EXP_FMT==='pdf'?regPdf():save('registre-du-personnel.csv',csvOf([REG_H].concat(regRows())));
+  if(x==='resultat'){const L=liasseB(S.Y);return csvOut('compte-de-resultat-'+S.Y+'.csv',[['Ligne','Rubrique','Montant']].concat(LIB_B.map(([k,l])=>[k,l,L.L[k]||0])))}
+  if(x==='tva'){const rows=[['Mois','Ventes HT','TVA collectée','Base import','TVA import due','TVA déductible','TVA import déduite','À payer']];for(let q=1;q<=4;q++){for(let m=q*3-2;m<=q*3;m++){const t=tvaMonth(S.Y,m);rows.push([MOIS[m-1],t.ventesHT,t.coll,t.base,t.auto,t.ded,t.auto,t.net])}const t=tvaQ(S.Y,q);rows.push(['Trimestre '+q,t.ventesHT,t.coll,t.base,t.auto,t.ded,t.auto,t.net])}return csvOut('tva-'+S.Y+'.csv',rows)}
+  if(x==='journal')csvOut('journal-'+qn()+'.csv',(journal()));
   if(x==='fec'){const siren=String(S.cfg.siret||'').replace(/\D/g,'').slice(0,9)||'000000000';save(siren+'FEC'+S.Y+'1231.txt',fec(S.Y))}
-  if(x==='balance')save('balance-'+S.Y+'.csv',csvOf([['Compte','Intitulé','Débit','Crédit','Solde']].concat(balance(entries(d=>inYear(d))).map(b=>[b.c,accLab(b.c),b.de,b.cr,b.solde]))));
-  if(x==='gl'){const E=entries(d=>inYear(d));const rows=[['Compte','Intitulé','Date','Journal','Pièce','Libellé','Débit','Crédit','Solde progressif']];[...new Set(E.map(e=>e.c))].sort().forEach(c=>{let so=0;E.filter(e=>e.c===c).forEach(e=>{so=r2(so+e.de-e.cr);rows.push([c,accLab(c),frDate(e.d),e.j,e.p,e.l,e.de,e.cr,so])})});save('grand-livre-'+S.Y+'.csv',csvOf(rows))}
-  if(x==='paie')save('paie-'+S.Y+'.csv',csvOf([['Mois','Salarié','Brut','Net payé','Impôt (PAS)','Cotisations salariales','Cotisations patronales','Coût total']].concat(S.pay.filter(p=>p.mois&&+p.mois.slice(0,4)===S.Y).sort((a,b)=>a.mois.localeCompare(b.mois)).map(p=>{const t=payT(p);return[p.mois,p.salarie,t.brut,t.net,t.pas,t.cotSal,t.cotPat,t.cout]}))));
-  if(x==='stock'){const M=stockAt(S.Y+'-12-31');save('stock-'+S.Y+'-12-31.csv',csvOf([['Référence','Produit','Quantité','Coût moyen unitaire','Valeur']].concat(Object.values(M).map(m=>[m.p.ref||'',m.p.nom,m.stock,r2(m.cump),m.val]))))}
-  if(x==='ventes')save('ventes-'+qn()+'.csv',csvOf([['N°','Date','Client','N° TVA client','HT','TVA','TTC','Payée le']].concat(S.inv.filter(f=>inQ(f.date)).map(f=>{const t=invT(f);return[f.numero,frDate(f.date),f.client,f.clientTva||'',t.ht,t.tva,t.ttc,frDate(f.datePaiement)]}))));
-  if(x==='achats')save('achats-'+qn()+'.csv',csvOf([['Date','Type','Fournisseur','Description','HT','Droits douane','TVA payée','Base import','TVA autoliquidée','Justificatif']].concat(S.buy.filter(a=>inQ(a.date)).map(a=>{const t=buyT(a);return[frDate(a.date),TYPES[a.type],a.fournisseur,a.libelle||'',t.ht,t.droits,t.tva,t.base,t.auto,a.justif?a.justif.name:'MANQUANT']}))));
-  if(x==='banque')save('banque-'+qn()+'.csv',csvOf([['Date','Libellé','Montant','Relié à']].concat(S.bank.filter(b=>inQ(b.date)).map(b=>[frDate(b.date),b.libelle,num(b.montant),b.lien?lienLab(b.lien):'NON RAPPROCHÉ']))));
-}));
+  if(x==='balance')csvOut('balance-'+S.Y+'.csv',([['Compte','Intitulé','Débit','Crédit','Solde']].concat(balance(entries(d=>inYear(d))).map(b=>[b.c,accLab(b.c),b.de,b.cr,b.solde]))));
+  if(x==='gl'){const E=entries(d=>inYear(d));const rows=[['Compte','Intitulé','Date','Journal','Pièce','Libellé','Débit','Crédit','Solde progressif']];[...new Set(E.map(e=>e.c))].sort().forEach(c=>{let so=0;E.filter(e=>e.c===c).forEach(e=>{so=r2(so+e.de-e.cr);rows.push([c,accLab(c),frDate(e.d),e.j,e.p,e.l,e.de,e.cr,so])})});csvOut('grand-livre-'+S.Y+'.csv',(rows))}
+  if(x==='paie')csvOut('paie-'+S.Y+'.csv',([['Mois','Salarié','Brut','Net payé','Impôt (PAS)','Cotisations salariales','Cotisations patronales','Coût total']].concat(S.pay.filter(p=>p.mois&&+p.mois.slice(0,4)===S.Y).sort((a,b)=>a.mois.localeCompare(b.mois)).map(p=>{const t=payT(p);return[p.mois,p.salarie,t.brut,t.net,t.pas,t.cotSal,t.cotPat,t.cout]}))));
+  if(x==='stock'){const M=stockAt(S.Y+'-12-31');csvOut('stock-'+S.Y+'-12-31.csv',([['Référence','Produit','Quantité','Coût moyen unitaire','Valeur']].concat(Object.values(M).map(m=>[m.p.ref||'',m.p.nom,m.stock,r2(m.cump),m.val]))))}
+  if(x==='ventes')csvOut('ventes-'+qn()+'.csv',([['N°','Date','Client','N° TVA client','HT','TVA','TTC','Payée le']].concat(S.inv.filter(f=>inQ(f.date)).map(f=>{const t=invT(f);return[f.numero,frDate(f.date),f.client,f.clientTva||'',t.ht,t.tva,t.ttc,frDate(f.datePaiement)]}))));
+  if(x==='achats')csvOut('achats-'+qn()+'.csv',([['Date','Type','Fournisseur','Description','HT','Droits douane','TVA payée','Base import','TVA autoliquidée','Justificatif']].concat(S.buy.filter(a=>inQ(a.date)).map(a=>{const t=buyT(a);return[frDate(a.date),TYPES[a.type],a.fournisseur,a.libelle||'',t.ht,t.droits,t.tva,t.base,t.auto,a.justif?a.justif.name:'MANQUANT']}))));
+  if(x==='banque')csvOut('banque-'+qn()+'.csv',([['Date','Libellé','Montant','Relié à']].concat(S.bank.filter(b=>inQ(b.date)).map(b=>[frDate(b.date),b.libelle,num(b.montant),b.lien?lienLab(b.lien):'NON RAPPROCHÉ']))));
+}
+document.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>doExport(b.dataset.x,b.dataset.f)));
 function pdf(f,isDev){
   if(!window.jspdf){toast('Le générateur PDF n\'a pas chargé, recharge la page');return}
   const P=new window.jspdf.jsPDF({unit:'mm',format:'a4'}),c=S.cfg,t=invT(f),E=n=>r2(n).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[  ]/g,' ')+' EUR';
@@ -1563,6 +1583,8 @@ function socAddForm(){
 $('#socSel').addEventListener('change',e=>{const v=e.target.value,cur=window.__societe||'main';if(v==='__new'){e.target.value=cur;socAddForm();return}if(v!==cur){window.open('/?s='+v,'_blank');e.target.value=cur}});
 $('#socAdd').onclick=socAddForm;
 $('#ouvBtn').onclick=ouvForm;
+{const sync=()=>{const fec=$('#expDoc').value==='fec';$('#expFmt').disabled=fec;$('#expHint').textContent=fec?'Le FEC est toujours un fichier texte (.txt), au format demandé par l\'administration fiscale.':({journal:'Journal du trimestre choisi en haut de l\'écran.',ventes:'Ventes du trimestre choisi en haut de l\'écran.',achats:'Achats du trimestre choisi en haut de l\'écran.',banque:'Mouvements du trimestre choisi en haut de l\'écran.'})[$('#expDoc').value]||'Pour l\'année choisie en haut de l\'écran.'};$('#expDoc').addEventListener('change',sync);sync();
+ $('#expGo').onclick=()=>doExport($('#expDoc').value,$('#expDoc').value==='fec'?'csv':$('#expFmt').value)}
 $('#dsnFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(f)try{await importDsn(f)}catch(err){console.error(err);toast('Lecture de la DSN impossible')}});
 $('#socSeg').addEventListener('click',e=>{const v=e.target.dataset.sv;if(v)setSub(v)});
 try{const v=localStorage.getItem('sub');if(v&&document.querySelector('#socSeg [data-sv="'+v+'"]'))setSub(v)}catch(e){}
