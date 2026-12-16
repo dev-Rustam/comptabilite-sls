@@ -105,7 +105,7 @@ body.notadmin #socAdd,body.notadmin #socSel option[value=__new],body:not(.vps) .
   <div class="top">
     <div><h1>Ma compta</h1><div class="co" id="coName">Société à renseigner dans l'onglet Société</div></div>
     <div class="per"><select id="socSel" class="vpsonly" style="width:auto;margin:0 6px 0 0;max-width:220px" aria-label="Société"></select><a href="/logout" class="vpsonly" style="color:var(--mut);margin-right:8px">Se déconnecter</a><label for="perY" style="margin:0">Période</label>
-      <select id="perQ" style="width:auto;margin:0"><option value="1">1er trimestre</option><option value="2">2e trimestre</option><option value="3">3e trimestre</option><option value="4">4e trimestre</option></select>
+      <select id="perQ" style="width:auto;margin:0"><option value="1">1er trimestre</option><option value="2">2e trimestre</option><option value="3">3e trimestre</option><option value="4">4e trimestre</option><option value="0">Année complète</option></select>
       <select id="perY" style="width:auto;margin:0"></select></div>
   </div>
   <nav class="tabs" role="tablist" id="tabs">
@@ -227,9 +227,9 @@ body.notadmin #socAdd,body.notadmin #socSel option[value=__new],body:not(.vps) .
     <div class="box" style="margin-top:0"><h3 style="margin:0 0 10px">Télécharger un document</h3>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
         <label style="margin:0;flex:1 1 260px">Document<select id="expDoc">
-          <optgroup label="Comptabilité"><option value="liasse">Liasse fiscale (2033-A et 2033-B)</option><option value="bilan">Bilan au 31 décembre</option><option value="resultat">Compte de résultat</option><option value="balance">Balance de l'année</option><option value="gl">Grand livre de l'année</option><option value="journal">Journal du trimestre</option><option value="fec">FEC de l'année (fichier pour l'administration)</option></optgroup>
+          <optgroup label="Comptabilité"><option value="liasse">Liasse fiscale (2033-A et 2033-B)</option><option value="bilan">Bilan au 31 décembre</option><option value="resultat">Compte de résultat</option><option value="balance">Balance de l'année</option><option value="gl">Grand livre de l'année</option><option value="journal">Journal de la période</option><option value="fec">FEC de l'année (fichier pour l'administration)</option></optgroup>
           <optgroup label="TVA"><option value="tva">TVA de l'année, mois par mois</option></optgroup>
-          <optgroup label="Opérations du trimestre"><option value="ventes">Ventes</option><option value="achats">Achats et imports</option><option value="banque">Banque</option></optgroup>
+          <optgroup label="Opérations de la période"><option value="ventes">Ventes</option><option value="achats">Achats et imports</option><option value="banque">Banque</option></optgroup>
           <optgroup label="Stock"><option value="stock">Stock au 31 décembre</option></optgroup>
           <optgroup label="Social"><option value="paie">Paie de l'année</option><option value="registre">Registre du personnel</option></optgroup>
         </select></label>
@@ -348,7 +348,8 @@ const S={cfg:{},taux:{},inv:[],buy:[],bank:[],cli:[],dev:[],pay:[],prod:[],piece
 let db=null,assets=null,downloads=null,canWrite=true;
 
 const toast=t=>{const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,3200)};
-const inQ=d=>{if(!d)return false;const[y,m]=d.split('-').map(Number);return y===S.Y&&Math.ceil(m/3)===S.Q};
+const inQ=d=>{if(!d)return false;const[y,m]=d.split('-').map(Number);return y===S.Y&&(!S.Q||Math.ceil(m/3)===S.Q)};
+const perLab=()=>S.Q?S.Q+(S.Q===1?'er':'e')+' trimestre '+S.Y:'année '+S.Y;
 const inM=(d,y,m)=>{if(!d)return false;const[a,b]=d.split('-').map(Number);return a===y&&b===m};
 const invT=f=>{if(f.totaux&&f.totaux.ttc!=null)return{ht:r2(f.totaux.ht),tva:r2(f.totaux.tva),ttc:r2(f.totaux.ttc)};const ht=r2((f.lignes||[]).reduce((s,l)=>s+num(l.qte)*num(l.pu),0));const tva=r2(ht*num(f.taux??20)/100);return{ht,tva,ttc:r2(ht+tva)}};
 const buyT=a=>{const ht=num(a.ht),tva=num(a.tva),droits=num(a.droits),auto=a.type==='import'?r2(num(a.tvaImport)):0;return{ht,tva,droits,auto,base:a.type==='import'?num(a.base):0,paye:r2(ht+tva+droits),cout:r2(ht+droits)}};
@@ -358,7 +359,7 @@ const VAT_SALE=20;const bankSale=b=>{const m=num(b.montant);if(!(m>0)||!b.lien||
 const pieceOf=b=>S.pieces.find(p=>p.bankId===b.id&&p.sens!=='vente')||(b.justif&&b.justif.pieceId?S.pieces.find(p=>p.id===b.justif.pieceId):null);
 const pieceTva=(b,p)=>{p=p||pieceOf(b);const t=p&&!p.achatId?num(p.tva):0;return t>0&&t<=-num(b.montant)*0.2/1.2+0.05?r2(t):0};
 const bankTva=b=>{if(!(num(b.montant)<0)||!b.lien||b.lien.type!=='other'||!CATS[b.lien.id]||!/^6/.test(CATS[b.lien.id][1]))return 0;if(num(b.tva)>0&&b.justif)return r2(num(b.tva));return pieceTva(b)};
-function tvaAttente(y,q){const inQq=d=>!!d&&+d.slice(0,4)===y&&Math.ceil(+d.slice(5,7)/3)===q;let nc=0,nl=0,a=0,c=0;
+function tvaAttente(y,q){const inQq=d=>!!d&&+d.slice(0,4)===y&&(!q||Math.ceil(+d.slice(5,7)/3)===q);let nc=0,nl=0,a=0,c=0;
   S.bank.forEach(b=>{if(!inQq(b.date)||!(num(b.montant)<0)||bankTva(b)||(b.lien&&b.lien.type==='buy'))return;const t=pieceTva(b);if(t&&(!b.lien||b.lien.type==='other'&&(b.lien.id==='autre'||!CATS[b.lien.id]||!/^6/.test(CATS[b.lien.id][1])))){nc+=t;c++}});
   S.pieces.forEach(p=>{if(p.bankId||p.sens==='vente'||p.achatId||!(num(p.tva)>0)||!inQq(p.date))return;if(S.buy.some(x=>x.pieceId===p.id))return;nl+=num(p.tva);a++});
   return{nc:r2(nc),c,nl:r2(nl),a}}
@@ -370,7 +371,7 @@ function tvaMonth(y,m){
   S.bank.forEach(b=>{if(inM(b.date,y,m)){o.ded+=bankTva(b);const v=bankSale(b);if(v){o.ventesHT+=v.ht;o.coll+=v.tva}}});
   for(const k in o)o[k]=r2(o[k]);o.net=r2(o.coll+o.auto-o.ded-o.auto);return o;
 }
-function tvaQ(y,q){const o={ventesHT:0,coll:0,ded:0,base:0,auto:0,net:0};for(let m=q*3-2;m<=q*3;m++){const t=tvaMonth(y,m);for(const k in o)o[k]=r2(o[k]+t[k])}return o}
+function tvaQ(y,q){const o={ventesHT:0,coll:0,ded:0,base:0,auto:0,net:0};for(let m=q?q*3-2:1;m<=(q?q*3:12);m++){const t=tvaMonth(y,m);for(const k in o)o[k]=r2(o[k]+t[k])}return o}
 
 /* ---------- render ---------- */
 function render(){
@@ -380,12 +381,12 @@ function render(){
 }
 function renderHome(){
   const t=tvaQ(S.Y,S.Q);
-  $('#hLab').textContent=(t.net<0?'Crédit de TVA':'TVA à payer')+' · '+S.Q+(S.Q===1?'er':'e')+' trimestre '+S.Y;
+  $('#hLab').textContent=(t.net<0?'Crédit de TVA':'TVA à payer')+' · '+perLab();
   $('#hTva').textContent=eur(Math.abs(t.net));
   $('#hSub').textContent='Collectée '+eur(t.coll)+' − déductible '+eur(t.ded)+'. Import autoliquidé : '+eur(t.auto)+' dû et déduit, donc 0 € à payer.'+(tvaAttenteTxt(S.Y,S.Q)?' En attente : '+tvaAttenteTxt(S.Y,S.Q)+'.':'');
   const nm=S.Q*3+1,ny=nm>12?S.Y+1:S.Y;
-  $('#hDue').textContent='À déclarer et payer en '+MOIS[(nm-1)%12]+' '+ny+', à la date de ton calendrier fiscal.';
-  const ms=[S.Q*3-2,S.Q*3-1,S.Q*3].map(m=>({m,...tvaMonth(S.Y,m)}));
+  $('#hDue').textContent=S.Q?'À déclarer et payer en '+MOIS[(nm-1)%12]+' '+ny+', à la date de ton calendrier fiscal.':'Total de l\'année : la TVA se déclare et se paie chaque trimestre (choisis un trimestre pour voir l\'échéance).';
+  const ms=(S.Q?[S.Q*3-2,S.Q*3-1,S.Q*3]:[1,2,3,4,5,6,7,8,9,10,11,12]).map(m=>({m,...tvaMonth(S.Y,m)}));
   const mx=Math.max(1,...ms.map(x=>Math.max(x.coll,x.ded)));
   $('#hBars').innerHTML=ms.map(x=>`<div class="mrow"><div><b>${MOIS[x.m-1]}</b><div style="font-size:13px;color:var(--mut)">net ${esc(eur(x.net))}</div></div><div class="bars"><div class="bar"><i style="width:${x.coll/mx*100}%"></i><span>${esc(eur(x.coll))}</span></div><div class="bar d"><i style="width:${x.ded/mx*100}%"></i><span>${esc(eur(x.ded))}</span></div></div></div>`).join('');
   const impay=S.inv.filter(f=>!f.payee),aEnc=impay.reduce((s,f)=>s+invT(f).ttc,0);
@@ -394,19 +395,19 @@ function renderHome(){
   const sansJ=S.buy.filter(a=>!a.justif&&inQ(a.date));
   const cout=S.buy.filter(a=>inQ(a.date)).reduce((s,a)=>s+buyT(a).cout,0);
   $('#hTiles').innerHTML=[
-    ['Ventes HT du trimestre',eur(t.ventesHT)],['Achats et droits HT',eur(cout)],
+    ['Ventes HT '+(S.Q?'du trimestre':'de l\'année'),eur(t.ventesHT)],['Achats et droits HT',eur(cout)],
     ['Reste à encaisser',eur(aEnc),late.length?late.length+' en retard':impay.length+' facture'+(impay.length>1?'s':'')],
-    ['Lignes banque à rapprocher',nonRap.length,'ce trimestre'],
+    ['Lignes banque à rapprocher',nonRap.length,S.Q?'ce trimestre':'cette année'],
     ['Résultat estimé '+S.Y,eur(resultat(S.Y).res),'avant impôt']
   ].map(([l,v,s])=>`<div class="tile"><small>${esc(l)}</small><div class="num">${esc(v)}</div>${s?`<small>${esc(s)}</small>`:''}</div>`).join('');
   const todo=[];
   if(!S.cfg.nom)todo.push('Remplis les informations de ta société pour tes factures.');
   if(late.length)todo.push(`<span class="bad">${late.length} facture${late.length>1?'s':''} en retard de paiement</span> : relance tes clients.`);
-  if(sansJ.length)todo.push(`${sansJ.length} achat${sansJ.length>1?'s':''} sans justificatif ce trimestre.`);
+  if(sansJ.length)todo.push(`${sansJ.length} achat${sansJ.length>1?'s':''} sans justificatif ${S.Q?'ce trimestre':'cette année'}.`);
   if(nonRap.length)todo.push(`${nonRap.length} ligne${nonRap.length>1?'s':''} de banque à relier à une facture ou un achat.`);
-  if(!S.bank.some(b=>inQ(b.date)))todo.push('Importe ton relevé bancaire du trimestre.');
+  if(!S.bank.some(b=>inQ(b.date)))todo.push('Importe ton relevé bancaire '+(S.Q?'du trimestre.':'de l\'année.'));
   {const K=checks();if(K.miss.length)todo.push(`<a href="#" data-go="pieces" style="color:inherit">${K.miss.length} dépense${K.miss.length>1?'s':''} de ${S.Y} sans facture</a> : dépose tes factures dans Justificatifs.`)}
-  if(!todo.length)todo.push('Tout est à jour pour ce trimestre. Tu peux envoyer l\'export à ton comptable.');
+  if(!todo.length)todo.push('Tout est à jour pour '+(S.Q?'ce trimestre':'cette année')+'. Tu peux envoyer l\'export à ton comptable.');
   $('#hTodo').innerHTML=todo.map(t=>'<li>'+t+'</li>').join('');
 }
 function renderInv(){
@@ -463,7 +464,7 @@ function renderBank(){
     const opts=`<option value="">À relier…</option>${c.map(x=>`<option value="${esc(x.type+'|'+x.id)}"${s&&s.v===x.type+'|'+x.id?' selected':''}>${esc(x.lab)}</option>`).join('')}${Object.entries(CATS).map(([k,[lab]])=>`<option value="other|${k}"${s&&s.v==='other|'+k?' selected':''}>${esc(lab)}</option>`).join('')}`;
     return`<tr><td data-l="Date">${esc(frDate(b.date))}</td><td data-l="Libellé">${esc(b.libelle)}${(()=>{const j=b.justif||(b.lien&&b.lien.type==='buy'&&(S.buy.find(a=>a.id===b.lien.id)||{}).justif)||(b.lien&&b.lien.type==='inv'&&(S.inv.find(f=>f.id===b.lien.id)||{}).fichier);return j?` <a class="tag ok" href="/_blob/${encodeURIComponent(j.id)}" target="_blank" rel="noopener" title="${esc(j.name||'')}">Voir la facture</a>`:''})()}</td><td class="r" data-l="Montant" style="${m<0?'':'font-weight:600'}">${esc(eur(m))}</td><td data-l="Classement">${b.lien?`<span class="tag ok">${esc(lienLab(b.lien))}</span> <button class="btn g s" data-unl="${esc(b.id)}">Changer</button>`:`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><select data-pick="${esc(b.id)}" style="margin:0;width:auto;min-width:12em;max-width:100%${s?';border-color:var(--ink)':''}">${opts}</select>${s?`<button class="btn s" data-okl="${esc(b.id)}">OK</button><span class="tag">${esc(s.why)}</span>`:''}</div>`}</td></tr>`}).join('');
   const todo=L.filter(b=>!b.lien).length;
-  $('#bankList').innerHTML=`<div class="bar-actions"><div class="hint" style="margin:0">${todo?`${todo} ligne${todo>1?'s':''} à classer · ${nS} proposition${nS>1?'s':''} prête${nS>1?'s':''}`:'Toutes les lignes du trimestre sont classées.'}</div>${nS?`<button class="btn" id="okAll">Valider les ${nS} propositions</button>`:''}</div><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Libellé</th><th class="r">Montant</th><th>Classement</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note">Pour récupérer la TVA d'une dépense (matériel, carburant…), ajoute aussi la facture dans « Achats et imports » et relie la ligne à cet achat.</p>`;
+  $('#bankList').innerHTML=`<div class="bar-actions"><div class="hint" style="margin:0">${todo?`${todo} ligne${todo>1?'s':''} à classer · ${nS} proposition${nS>1?'s':''} prête${nS>1?'s':''}`:'Toutes les lignes '+(S.Q?'du trimestre':'de l\'année')+' sont classées.'}</div>${nS?`<button class="btn" id="okAll">Valider les ${nS} propositions</button>`:''}</div><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Libellé</th><th class="r">Montant</th><th>Classement</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note">Pour récupérer la TVA d'une dépense (matériel, carburant…), ajoute aussi la facture dans « Achats et imports » et relie la ligne à cet achat.</p>`;
   renderBank.sug=sug;
 }
 async function linkBank(id,val){if(!val)return false;const[type,ref]=val.split('|');const b=S.bank.find(x=>x.id===id);if(!b)return false;
@@ -477,15 +478,15 @@ function renderTva(){
   $('#tvaTable').innerHTML=h+'</tbody>';
   {const w=tvaAttenteTxt(S.Y,S.Q);let el=$('#tvaWait');if(!el){el=document.createElement('p');el.id='tvaWait';el.className='hint bad';$('#tvaTable').closest('.scroll').after(el)}el.textContent=w?'TVA pas encore déduite ce trimestre : '+w+'.':''}
   const t=tvaQ(S.Y,S.Q);
-  $('#ca3T').textContent='Ta déclaration CA3 · '+S.Q+(S.Q===1?'er':'e')+' trimestre '+S.Y;
+  $('#ca3T').textContent=S.Q?'Ta déclaration CA3 · '+perLab():'Totaux de l\'année '+S.Y+' (somme de tes 4 déclarations CA3)';
   const rows=[['A1','Ventes, prestations de services (base HT)',t.ventesHT],['A4','Importations (base, préremplie par la douane)',t.base],['08','Taux normal 20 % : base',r2(t.ventesHT+t.base)],['08','Taux normal 20 % : taxe due',r2(t.coll+t.auto)],['20','Autres biens et services : TVA déductible',r2(t.ded+t.auto)],['24','Dont TVA déductible sur importations',t.auto],[t.net>=0?'28':'25',t.net>=0?'TVA nette due':'Crédit de TVA',Math.abs(t.net)]];
   $('#ca3').innerHTML='<tbody>'+rows.map(([c,l,v])=>`<tr><td>${c}</td><td>${l}</td><td class="r"><b>${esc(eur(v))}</b></td></tr>`).join('')+'</tbody>';
 }
 function renderExport(){
-  $('#expPer').textContent='Export du '+S.Q+(S.Q===1?'er':'e')+' trimestre '+S.Y+'. Change la période en haut pour un autre trimestre.';
+  $('#expPer').textContent='Période choisie : '+perLab()+'. Change-la en haut de l\'écran (un trimestre ou l\'année complète).';
   const fi=S.inv.filter(f=>inQ(f.date)).length,ba=S.buy.filter(a=>inQ(a.date)),bk=S.bank.filter(b=>inQ(b.date));
   const sj=ba.filter(a=>!a.justif).length,nr=bk.filter(b=>!b.lien).length;
-  $('#expCheck').innerHTML=`<h3>Avant d'envoyer</h3><ul style="margin:0;padding-left:20px"><li>${fi} facture${fi>1?'s':''} de vente</li><li>${ba.length} achat${ba.length>1?'s':''}${sj?` · <span class="bad">${sj} sans justificatif</span>`:' · justificatifs complets'}</li><li>${bk.length} ligne${bk.length>1?'s':''} de banque${nr?` · <span class="bad">${nr} non reliée${nr>1?'s':''}</span> (en compte d'attente 471)`:' · toutes rapprochées'}</li><li>${S.pay.filter(x=>x.mois&&inQ(x.mois+'-01')).length} bulletin(s) de paie ce trimestre · joins aussi les bulletins PDF du TESE</li><li>Valeur du stock aujourd'hui : ${esc(eur(stockValue('9999-12-31')))}</li></ul>`;
+  $('#expCheck').innerHTML=`<h3>Avant d'envoyer</h3><ul style="margin:0;padding-left:20px"><li>${fi} facture${fi>1?'s':''} de vente</li><li>${ba.length} achat${ba.length>1?'s':''}${sj?` · <span class="bad">${sj} sans justificatif</span>`:' · justificatifs complets'}</li><li>${bk.length} ligne${bk.length>1?'s':''} de banque${nr?` · <span class="bad">${nr} non reliée${nr>1?'s':''}</span> (en compte d'attente 471)`:' · toutes rapprochées'}</li><li>${S.pay.filter(x=>x.mois&&inQ(x.mois+'-01')).length} bulletin(s) de paie ${S.Q?'ce trimestre':'cette année'} · joins aussi les bulletins PDF du TESE</li><li>Valeur du stock aujourd'hui : ${esc(eur(stockValue('9999-12-31')))}</li></ul>`;
 }
 
 /* ---------- panels ---------- */
@@ -708,7 +709,7 @@ $('#c_find').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault
 const csvOf=rows=>'﻿'+rows.map(r=>r.map(c=>{c=typeof c==='number'?c.toFixed(2).replace('.',','):String(c??'');return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')).join('\r\n');
 async function save(name,data){if(!downloads){toast('Le téléchargement n\'est pas disponible dans cette vue');return}try{await downloads.save({filename:name,data});}catch(e){if(e&&e.code!=='declined')toast('Téléchargement impossible')}}
 function journal(){return[['Journal','Date','Pièce','Compte','Intitulé du compte','Libellé','Débit','Crédit','Justificatif']].concat(entries(inQ).map(e=>[e.j,frDate(e.d),e.p,e.c,accLab(e.c),e.l,e.de,e.cr,e.ju]))}
-const qn=()=>S.Y+'-T'+S.Q;
+const qn=()=>S.Q?S.Y+'-T'+S.Q:String(S.Y);
 let EXP_FMT='csv';
 const csvOut=(name,rows)=>EXP_FMT==='pdf'?rowsPdf(name.replace(/\.csv$/,'.pdf'),rows):save(name,csvOf(rows));
 function rowsPdf(name,rows){
@@ -1622,7 +1623,7 @@ function socAddForm(){
 $('#socSel').addEventListener('change',e=>{const v=e.target.value,cur=window.__societe||'main';if(v==='__new'){e.target.value=cur;socAddForm();return}if(v!==cur){window.open('/?s='+v,'_blank');e.target.value=cur}});
 $('#socAdd').onclick=socAddForm;
 $('#ouvBtn').onclick=ouvForm;
-{const sync=()=>{const fec=$('#expDoc').value==='fec';$('#expFmt').disabled=fec;$('#expHint').textContent=fec?'Le FEC est toujours un fichier texte (.txt), au format demandé par l\'administration fiscale.':({journal:'Journal du trimestre choisi en haut de l\'écran.',ventes:'Ventes du trimestre choisi en haut de l\'écran.',achats:'Achats du trimestre choisi en haut de l\'écran.',banque:'Mouvements du trimestre choisi en haut de l\'écran.'})[$('#expDoc').value]||'Pour l\'année choisie en haut de l\'écran.'};$('#expDoc').addEventListener('change',sync);sync();
+{const sync=()=>{const fec=$('#expDoc').value==='fec';$('#expFmt').disabled=fec;$('#expHint').textContent=fec?'Le FEC est toujours un fichier texte (.txt), au format demandé par l\'administration fiscale.':({journal:'Journal de la période choisie en haut de l\'écran (trimestre ou année).',ventes:'Ventes de la période choisie en haut de l\'écran (trimestre ou année).',achats:'Achats de la période choisie en haut de l\'écran (trimestre ou année).',banque:'Mouvements de la période choisie en haut de l\'écran (trimestre ou année).'})[$('#expDoc').value]||'Pour l\'année choisie en haut de l\'écran.'};$('#expDoc').addEventListener('change',sync);sync();
  $('#expGo').onclick=()=>doExport($('#expDoc').value,$('#expDoc').value==='fec'?'csv':$('#expFmt').value)}
 $('#dsnFile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(f)try{await importDsn(f)}catch(err){console.error(err);toast('Lecture de la DSN impossible')}});
 $('#socSeg').addEventListener('click',e=>{const v=e.target.dataset.sv;if(v)setSub(v)});
