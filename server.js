@@ -16,7 +16,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const UPLOADS = path.join(DATA, 'justificatifs');
 const BACKUPS = path.join(DATA, 'sauvegardes');
 const DB_FILE = path.join(DATA, 'db.json');
-const COLLECTIONS = ['factures', 'achats', 'banque', 'config', 'clients', 'devis', 'paie', 'produits', 'pieces', 'salaries', 'documents'];
+const COLLECTIONS = ['factures', 'achats', 'banque', 'config', 'clients', 'devis', 'paie', 'produits', 'pieces', 'salaries', 'documents', 'immos', 'odinv'];
 const MAX_UPLOAD = 20 * 1024 * 1024;
 
 if (PASSWORD.length < 10) {

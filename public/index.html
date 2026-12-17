@@ -235,7 +235,7 @@ body.notadmin #socAdd,body.notadmin #socSel option[value=__new],body:not(.vps) .
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
         <label style="margin:0;flex:1 1 260px">Document<select id="expDoc">
           <optgroup label="Comptes annuels et banque (PDF)"><option value="comptes">Comptes annuels (bilan détaillé, compte de résultat, annexe)</option><option value="plaquette">Plaquette de présentation pour la banque</option></optgroup>
-          <optgroup label="Comptabilité"><option value="liasse">Liasse fiscale (2033-A et 2033-B)</option><option value="bilan">Bilan au 31 décembre</option><option value="resultat">Compte de résultat</option><option value="balance">Balance de l'année</option><option value="gl">Grand livre de l'année</option><option value="journal">Journal de la période</option><option value="fec">FEC de l'année (fichier pour l'administration)</option></optgroup>
+          <optgroup label="Comptabilité"><option value="immos">Tableau des immobilisations et des amortissements</option><option value="liasse">Liasse fiscale (2033-A et 2033-B)</option><option value="bilan">Bilan au 31 décembre</option><option value="resultat">Compte de résultat</option><option value="balance">Balance de l'année</option><option value="gl">Grand livre de l'année</option><option value="journal">Journal de la période</option><option value="fec">FEC de l'année (fichier pour l'administration)</option></optgroup>
           <optgroup label="TVA"><option value="tva">TVA de l'année, mois par mois</option></optgroup>
           <optgroup label="Opérations de la période"><option value="ventes">Ventes</option><option value="achats">Achats et imports</option><option value="banque">Banque</option></optgroup>
           <optgroup label="Stock"><option value="stock">Stock au 31 décembre</option></optgroup>
@@ -246,6 +246,8 @@ body.notadmin #socAdd,body.notadmin #socSel option[value=__new],body:not(.vps) .
       </div><p class="hint" id="expHint" style="margin:8px 0 0"></p>
     </div>
     <div id="expCheck" class="box"></div>
+    <div class="box"><div class="bar-actions"><h3 style="margin:0">Immobilisations et amortissements</h3><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="immoAdd">Ajouter une immobilisation</button><button class="btn g" data-x="immos" data-f="pdf">Tableau d'amortissement (PDF)</button><button class="btn g" data-x="immos">CSV</button></div></div><div id="immoBox"></div></div>
+    <div class="box"><div class="bar-actions"><h3 style="margin:0">Écritures de fin d'année (opérations diverses)</h3><button class="btn" id="odAdd">Ajouter une écriture</button></div><div id="odBox"></div></div>
     <div class="box"><div class="bar-actions"><h3 style="margin:0">Bilan au 31 décembre <span id="bilY"></span></h3><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn g" id="ouvBtn">Bilan d'ouverture</button><button class="btn" data-x="comptes">Comptes annuels (PDF)</button><button class="btn g" data-x="plaquette">Plaquette banque</button><button class="btn g" data-x="bilan" data-f="pdf">PDF</button><button class="btn g" data-x="bilan">CSV</button></div></div><div id="bilanBox"></div></div>
     <div class="box"><div class="bar-actions"><h3 style="margin:0">Liasse fiscale</h3><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" data-x="liassepdf">PDF</button><button class="btn g" data-x="liasse">CSV</button></div></div><div id="liasseBox"></div></div>
     <div class="box"><h3>Balance générale <span id="balY"></span></h3><div class="scroll"><table id="balTable"></table></div></div>
@@ -353,7 +355,7 @@ const addDays=(s,k)=>{const[y,m,d]=s.split('-').map(Number);const t=new Date(y,m
 const frDate=s=>s?s.split('-').reverse().join('/'):'';
 const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const TYPES={import:'Import Chine',france:'Achat France / UE',frais:'Frais (transitaire, transport…)'};
-const S={cfg:{},taux:{},inv:[],buy:[],bank:[],cli:[],dev:[],pay:[],prod:[],pieces:[],sal:[],docs:[],ouv:{},soc:{},tab:'accueil',Y:new Date().getFullYear(),Q:Math.floor(new Date().getMonth()/3)+1};
+const S={cfg:{},taux:{},inv:[],buy:[],bank:[],cli:[],dev:[],pay:[],prod:[],pieces:[],sal:[],docs:[],immos:[],odinv:[],ouv:{},soc:{},tab:'accueil',Y:new Date().getFullYear(),Q:Math.floor(new Date().getMonth()/3)+1};
 let db=null,assets=null,downloads=null,canWrite=true;
 
 const toast=t=>{const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,3200)};
@@ -385,7 +387,7 @@ function tvaQ(y,q){const o={ventesHT:0,coll:0,ded:0,base:0,auto:0,net:0};for(let
 /* ---------- render ---------- */
 function render(){
   $('#coName').textContent=S.cfg.nom?(S.cfg.nom+(S.cfg.siret?' · SIRET '+S.cfg.siret:'')):"Société à renseigner dans l'onglet Société";
-  renderHome();renderInv();renderBuy();renderBank();renderTva();renderExport();renderDevis();renderClients();renderRelances();renderStock();renderPaie();renderResultat();renderCompta();renderPieces();renderSalaries();renderBilan();renderSocial();renderSalesJustif();renderDocs();scheduleAutoSales();
+  renderHome();renderInv();renderBuy();renderBank();renderTva();renderExport();renderDevis();renderClients();renderRelances();renderStock();renderPaie();renderResultat();renderCompta();renderPieces();renderSalaries();renderBilan();renderSocial();renderSalesJustif();renderDocs();renderImmos();scheduleAutoSales();
   const nl=S.inv.filter(f=>!f.payee&&f.echeance&&f.echeance<today()).length;$('#relN').textContent=nl?'('+nl+')':'';
 }
 function renderHome(){
@@ -770,6 +772,7 @@ function rowsPdf(name,rows){
 }
 function doExport(x,fmt){EXP_FMT=fmt||'csv';
   if(x==='comptes')return comptesPdf();
+  if(x==='immos')return csvOut('immobilisations-amortissements-'+S.Y+'.csv',immoRows());
   if(x==='plaquette')return plaquetteForm();
   if(x==='bilan'){const B=bilanData(S.Y);if(!B){toast('Pas de bilan pour cette année');return}csvOut('bilan-'+S.Y+'.csv',([['Côté','Ligne','Rubrique','Brut','Amortissements','Net']].concat(LIB_A.map(([k,l])=>['Actif',k,l,B.A[k]||0,B.A[AMORT[k]]||0,r2((B.A[k]||0)-(B.A[AMORT[k]]||0))]),LIB_P.map(([k,l])=>['Passif',k,l,'','',B.P[k]||0]))))}
   if(x==='liassepdf'||x==='liasse'&&EXP_FMT==='pdf')return liassePdf();
@@ -827,6 +830,7 @@ function entries(f){
   S.bank.filter(b=>f(b.date)).forEach(b=>{const m=num(b.montant),p='BQ-'+b.id.slice(1,9);let c='471',aux='';
     if(b.lien){if(b.lien.type==='inv'){c='411';const x=S.inv.find(i=>i.id===b.lien.id);aux=x?x.client:''}else if(b.lien.type==='buy'){c='401';const x=S.buy.find(i=>i.id===b.lien.id);aux=x?x.fournisseur:''}else c=acc[b.lien.id]||'471'}
     const tv=bankTva(b),sv=bankSale(b);if(sv){P('BQ',b.date,p,'512',b.libelle,m,0);P('BQ',b.date,p,'707',b.libelle,0,sv.ht);P('BQ',b.date,p,'44571',b.libelle+' TVA collectée',0,sv.tva)}else if(m>0){P('BQ',b.date,p,'512',b.libelle,m,0);P('BQ',b.date,p,c,b.libelle,0,m,'',aux)}else{P('BQ',b.date,p,c,b.libelle,-m-tv,0,'',aux);if(tv)P('BQ',b.date,p,/^2/.test(c)?'44562':'44566',b.libelle+' TVA',tv,0);P('BQ',b.date,p,'512',b.libelle,0,-m)}});
+  odEntries(f,P);
   return E.sort((a,b)=>a.d.localeCompare(b.d)||a.p.localeCompare(b.p));
 }
 function balance(E){const B={};E.forEach(e=>{const b=B[e.c]||(B[e.c]={c:e.c,de:0,cr:0});b.de+=e.de;b.cr+=e.cr});return Object.values(B).map(b=>({...b,de:r2(b.de),cr:r2(b.cr),solde:r2(b.de-b.cr)})).sort((a,b)=>a.c.localeCompare(b.c))}
@@ -936,14 +940,14 @@ function resultat(y){
   const E=entries(d=>inYear(d,y));const sum=f=>r2(E.filter(e=>f(e.c)).reduce((s,e)=>s+e.de-e.cr,0));
   const ca=-sum(c=>c.startsWith('70'));const achats=sum(c=>c==='607');
   const sd=stockValue((y-1)+'-12-31'),sf=stockValue(y+'-12-31');const vs=r2(sd-sf);
-  const ext={};E.filter(e=>e.c[0]==='6'&&!['607','641','645'].includes(e.c)).forEach(e=>ext[e.c]=r2((ext[e.c]||0)+e.de-e.cr));
+  const ext={};E.filter(e=>e.c[0]==='6'&&!['607','641','645'].includes(e.c)&&!/^(603|695)/.test(e.c)).forEach(e=>ext[e.c]=r2((ext[e.c]||0)+e.de-e.cr));
   const extT=r2(Object.values(ext).reduce((s,v)=>s+v,0));const sal=sum(c=>c==='641'),soc=sum(c=>c==='645');
   const att=sum(c=>c==='471');
-  const res=r2(ca-achats-vs-extT-sal-soc);
+  const autP=-sum(c=>/^7[1-9]/.test(c));const res=r2(ca+autP-achats-vs-extT-sal-soc);
   const plaf=num(S.cfg.isPlafond||42500),red=S.cfg.isReduit!=='non';
   const is=res<=0?0:r2(red?0.15*Math.min(res,plaf)+0.25*Math.max(0,res-plaf):0.25*res);
-  const months=Array.from({length:12},(_,i)=>{const m=y+'-'+pad(i+1);const Em=E.filter(e=>e.d.startsWith(m));return{ca:r2(-Em.filter(e=>e.c.startsWith('70')).reduce((s,e)=>s+e.de-e.cr,0)),ch:r2(Em.filter(e=>e.c[0]==='6').reduce((s,e)=>s+e.de-e.cr,0))}});
-  return{ca,achats,sd,sf,vs,ext,extT,sal,soc,att,res,is,net:r2(res-is),months};
+  const months=Array.from({length:12},(_,i)=>{const m=y+'-'+pad(i+1);const Em=E.filter(e=>e.d.startsWith(m));return{ca:r2(-Em.filter(e=>e.c.startsWith('70')).reduce((s,e)=>s+e.de-e.cr,0)),ch:r2(Em.filter(e=>e.c[0]==='6'&&!/^(603|695)/.test(e.c)).reduce((s,e)=>s+e.de-e.cr,0))}});
+  return{ca,autP,achats,sd,sf,vs,ext,extT,sal,soc,att,res,is,net:r2(res-is),months};
 }
 function tresorerie(){
   const t=today();let solde=null,base='';
@@ -1382,17 +1386,17 @@ function bilanData(y){
   const sum=re=>r2(Object.entries(bal).filter(([c])=>re.test(c)).reduce((s,[,v])=>s+v,0));
   const R={};let prior=0,isCum=0;for(let k=y0;k<=y;k++){const r=resultat(k);R[k]=r;isCum+=r.is;if(k<y)prior+=r.net}
   const cur=R[y];const sf=stockValue(fin);
-  const grp=[['Personnel et organismes sociaux',/^4[23]/],['État : TVA et impôts',/^44/],['Associés',/^45/],['Compte d\'attente et virements internes',/^(47|58)/]];
+  const grp=[['Personnel et organismes sociaux',/^4[23]/],['État : TVA et impôts',/^44/],['Associés',/^45/],['Compte d\'attente et virements internes',/^(46|47|58)/]];
   const G=grp.map(([l,re])=>{let v=sum(re);if(l.startsWith('État'))v=r2(v-isCum);return{l,v}});
   const banque=r2(num(O.banque)+sum(/^51/));const four=r2(-sum(/^40/)),cli=sum(/^41/);
   const ass=G.find(g=>g.l==='Associés');
   const A={'010':0,'012':0,'014':sum(/^20/),'016':-sum(/^280/),'028':r2(num(O.immoBrut)+sum(/^2[1-3]/)),'030':r2(num(O.immoAmort)-sum(/^28[1-3]/)),'040':r2(num(O.immoFin)+sum(/^2[67]/)),'050':0,'060':sf,'064':Math.max(0,sum(/^409/)),
-    '068':r2(num(O.clients)+Math.max(0,cli)),'072':r2(num(O.autresCreances)+Math.max(0,-four)+G.filter(g=>g.v>0).reduce((s,g)=>s+g.v,0)),'080':0,'084':Math.max(0,banque),'092':0};
-  const P={'120':num(O.capital),'124':0,'126':num(O.reserveLegale),'130':0,'132':num(O.reserves),'134':r2(num(O.ran)+prior),'136':cur.net,'140':0,'154':0,
+    '068':r2(num(O.clients)+Math.max(0,cli)),'072':r2(num(O.autresCreances)+Math.max(0,-four)+G.filter(g=>g.v>0).reduce((s,g)=>s+g.v,0)),'080':0,'084':Math.max(0,banque),'092':Math.max(0,sum(/^486/)),'062':-sum(/^39/),'070':-sum(/^491/)};
+  const P={'120':num(O.capital),'124':0,'126':num(O.reserveLegale),'130':0,'132':num(O.reserves),'134':r2(num(O.ran)+prior),'136':cur.net,'140':0,'154':Math.max(0,-sum(/^15/)),
     '156':r2(num(O.emprunts)-sum(/^16/)+Math.max(0,-banque)),'164':Math.max(0,-cli),'166':r2(num(O.fournisseurs)+Math.max(0,four)),
-    '169':r2(num(O.cca)+Math.max(0,-(ass?ass.v:0))),'172':r2(num(O.cca)+num(O.autresDettes)+G.filter(g=>g.v<0).reduce((s,g)=>s-g.v,0)),'174':0};
-  A['044']=r2(A['014']+A['028']+A['040']);A['048']=r2(A['016']+A['030']);A['096']=r2(A['060']+A['064']+A['068']+A['072']+A['084']);A['098']=0;
-  A['110']=r2(A['044']+A['096']);A['112']=A['048'];A.net=r2(A['110']-A['112']);
+    '169':r2(num(O.cca)+Math.max(0,-(ass?ass.v:0))),'172':r2(num(O.cca)+num(O.autresDettes)+G.filter(g=>g.v<0).reduce((s,g)=>s-g.v,0)),'174':Math.max(0,-sum(/^487/))};
+  A['044']=r2(A['014']+A['028']+A['040']);A['048']=r2(A['016']+A['030']);A['096']=r2(A['060']+A['064']+A['068']+A['072']+A['084']+A['092']);A['098']=r2(A['062']+A['070']);
+  A['110']=r2(A['044']+A['096']);A['112']=r2(A['048']+A['098']);A.net=r2(A['110']-A['112']);
   P['142']=r2(P['120']+P['126']+P['132']+P['134']+P['136']);P['176']=r2(P['156']+P['164']+P['166']+P['172']+P['174']);P['180']=r2(P['142']+P['154']+P['176']);
   return{y,y0,A,P,G,cur,sf,banque,isCum,ecart:r2(A.net-P['180']),attente:sum(/^471/),ouv:ouvTotals()};
 }
@@ -1665,8 +1669,8 @@ function annualData(y){
   if(y<y0-1)return null;
   if(y===y0-1){ // bilan d'ouverture = bilan au 31/12 de l'année précédente
     const st=stockValue(y+'-12-31');
-    return{y,ouverture:true,A:{immoCorpB:num(O.immoBrut),immoCorpA:num(O.immoAmort),immoFin:num(O.immoFin),stock:st,avances:0,clients:num(O.clients),fournDeb:0,personnelD:0,sociauxD:0,etatIsD:0,etatTvaD:0,autresD:num(O.autresCreances),dispo:num(O.banque),cca:0},
-      P:{capital:num(O.capital),resLeg:num(O.reserveLegale),autresRes:num(O.reserves),ran:num(O.ran),resultat:0,emprunts:num(O.emprunts),decouverts:0,associes:num(O.cca),avancesRecues:0,fournisseurs:num(O.fournisseurs),personnel:0,sociaux:0,etatIs:0,etatTva:0,autresImpots:0,autresDettes:num(O.autresDettes),pca:0},CR:null};
+    return{y,ouverture:true,A:{immoIncB:0,immoIncA:0,depStock:0,depCli:0,immoCorpB:num(O.immoBrut),immoCorpA:num(O.immoAmort),immoFin:num(O.immoFin),stock:st,avances:0,clients:num(O.clients),fournDeb:0,personnelD:0,sociauxD:0,etatIsD:0,etatTvaD:0,autresD:num(O.autresCreances),dispo:num(O.banque),cca:0},
+      P:{capital:num(O.capital),resLeg:num(O.reserveLegale),autresRes:num(O.reserves),ran:num(O.ran),resultat:0,emprunts:num(O.emprunts),decouverts:0,associes:num(O.cca),avancesRecues:0,fournisseurs:num(O.fournisseurs),personnel:0,sociaux:0,etatIs:0,etatTva:0,autresImpots:0,autresDettes:num(O.autresDettes),pca:0,provisions:0},CR:null};
   }
   const fin=y+'-12-31';
   const E=entries(d=>!!d&&d>=y0+'-01-01'&&d<=fin);const bal={};E.forEach(e=>{bal[e.c]=r2((bal[e.c]||0)+e.de-e.cr)});
@@ -1674,12 +1678,12 @@ function annualData(y){
   let prior=0,isCum=0;const R={};for(let k=y0;k<=y;k++){const r=resultat(k);R[k]=r;isCum+=r.is;if(k<y)prior+=r.net}
   const pos=v=>Math.max(0,r2(v)),neg=v=>Math.max(0,r2(-v));
   const banque=r2(num(O.banque)+sum(/^5[13]/));
-  const g42=sum(/^42/),g43=sum(/^43/),g44=sum(/^44/),g455=sum(/^45/),g47=sum(/^(47|58)/),g401=sum(/^40(?!9)/),g411=sum(/^41/);
-  const A={immoCorpB:r2(num(O.immoBrut)+sum(/^2[1-3]/)),immoCorpA:r2(num(O.immoAmort)-sum(/^28/)),immoFin:r2(num(O.immoFin)+sum(/^2[67]/)),stock:stockValue(fin),avances:pos(sum(/^409/)),
-    clients:r2(num(O.clients)+pos(g411)),fournDeb:pos(g401),personnelD:pos(g42),sociauxD:pos(g43),etatIsD:0,etatTvaD:pos(g44),autresD:r2(num(O.autresCreances)+pos(g455)+pos(g47)),dispo:pos(banque),cca:0};
+  const g42=sum(/^42/),g43=sum(/^43/),g44=sum(/^44/),g455=sum(/^45/),g47=sum(/^(47|58)/),g401=sum(/^40(?!9)/),g411=sum(/^41(?!9)/)+sum(/^419/);
+  const A={immoIncB:sum(/^20/),immoIncA:-sum(/^280/),immoCorpB:r2(num(O.immoBrut)+sum(/^2[1-3]/)),immoCorpA:r2(num(O.immoAmort)-sum(/^28[1-3]/)),depStock:-sum(/^39/),depCli:-sum(/^491/),immoFin:r2(num(O.immoFin)+sum(/^2[67]/)),stock:stockValue(fin),avances:pos(sum(/^409/)),
+    clients:r2(num(O.clients)+pos(g411)),fournDeb:pos(g401),personnelD:pos(g42),sociauxD:pos(g43),etatIsD:0,etatTvaD:pos(g44),autresD:r2(num(O.autresCreances)+pos(g455)+pos(g47)+pos(sum(/^46/))),dispo:pos(banque),cca:pos(sum(/^486/))};
   const P={capital:num(O.capital),resLeg:num(O.reserveLegale),autresRes:num(O.reserves),ran:r2(num(O.ran)+prior),resultat:R[y].net,
     emprunts:r2(num(O.emprunts)-sum(/^16/)),decouverts:neg(banque),associes:r2(num(O.cca)+neg(g455)),avancesRecues:neg(g411),fournisseurs:r2(num(O.fournisseurs)+neg(g401)),
-    personnel:neg(g42),sociaux:neg(g43),etatIs:r2(isCum),etatTva:neg(g44),autresImpots:0,autresDettes:r2(num(O.autresDettes)+neg(g47)),pca:0};
+    personnel:neg(g42),sociaux:neg(g43),etatIs:r2(isCum),etatTva:neg(g44),autresImpots:0,autresDettes:r2(num(O.autresDettes)+neg(g47)+neg(sum(/^46/))),pca:neg(sum(/^487/)),provisions:neg(sum(/^15/))};
   // compte de résultat
   const Ey=entries(d=>inYear(d,y));const s=re=>r2(Ey.filter(e=>re.test(e.c)).reduce((a,e)=>a+e.de-e.cr,0));
   const ventes=-s(/^707/),prodServ=-s(/^70[1-68]/);
@@ -1696,9 +1700,9 @@ function annualData(y){
   return{y,A,P,CR,eff,R:R[y]};
 }
 function annualTotals(D){if(!D)return null;const A=D.A,P=D.P;
-  const immoNet=r2(A.immoCorpB-A.immoCorpA+A.immoFin),circ=r2(A.stock+A.avances+A.clients+A.fournDeb+A.personnelD+A.sociauxD+A.etatIsD+A.etatTvaD+A.autresD+A.dispo+A.cca);
-  const cp=r2(P.capital+P.resLeg+P.autresRes+P.ran+P.resultat),dettes=r2(P.emprunts+P.decouverts+P.associes+P.avancesRecues+P.fournisseurs+P.personnel+P.sociaux+P.etatIs+P.etatTva+P.autresImpots+P.autresDettes+P.pca);
-  return{immoB:r2(A.immoCorpB+A.immoFin),immoA:A.immoCorpA,immoNet,circ,actif:r2(immoNet+circ),cp,dettes,passif:r2(cp+dettes),ecart:r2(immoNet+circ-cp-dettes)}}
+  const immoNet=r2(A.immoIncB-A.immoIncA+A.immoCorpB-A.immoCorpA+A.immoFin),circB=r2(A.stock+A.avances+A.clients+A.fournDeb+A.personnelD+A.sociauxD+A.etatIsD+A.etatTvaD+A.autresD+A.dispo+A.cca),circ=r2(circB-A.depStock-A.depCli);
+  const cp=r2(P.capital+P.resLeg+P.autresRes+P.ran+P.resultat),prov=r2(P.provisions||0),dettes=r2(P.emprunts+P.decouverts+P.associes+P.avancesRecues+P.fournisseurs+P.personnel+P.sociaux+P.etatIs+P.etatTva+P.autresImpots+P.autresDettes+P.pca);
+  return{immoB:r2(A.immoIncB+A.immoCorpB+A.immoFin),immoA:r2(A.immoIncA+A.immoCorpA),immoNet,circB,circDep:r2(A.depStock+A.depCli),circ,actif:r2(immoNet+circ),cp,prov,dettes,passif:r2(cp+prov+dettes),ecart:r2(immoNet+circ-cp-prov-dettes)}}
 function coInfo(){const c=S.cfg||{};const siren=String(c.siret||'').replace(/\D/g,'').slice(0,9);return{nom:c.nom||'Ma société',forme:c.forme||'',adr:[c.adr,c.ville].filter(Boolean).join(' '),adr1:c.adr||'',ville:c.ville||'',siren:siren?siren.replace(/(\d{3})(\d{3})(\d{3})/,'$1 $2 $3'):'',rcs:c.rcs||'',naf:c.naf||''}}
 
 /* ===== comptes annuels ===== */
@@ -1737,17 +1741,17 @@ function comptesPdf(){
   const hA={title:'ACTIF',groups:[{from:1,to:3,lines:['Exercice clos le','31/12/'+y,'(12 mois)']},{from:4,to:4,lines:['Exercice précédent','31/12/'+(y-1),M?(M.ouverture?'(ouverture)':'(12 mois)'):'']},{from:5,to:5,lines:['','Variation','']}],sub:['Brut','Amort.prov.','Net','Net','']};
   table([70,22,22,22,22,22],hA,[
     {l:'Capital souscrit non appelé',v:[]},{l:'Actif immobilisé',k:'h'},
-    {l:'Frais d\'établissement',v:[]},{l:'Concessions, brevets, droits similaires',v:[]},{l:'Fonds commercial',v:[]},{l:'Autres immobilisations incorporelles',v:[]},
+    {l:'Frais d\'établissement',v:[]},aRow('Concessions, brevets, droits similaires',A.immoIncB,A.immoIncA,Am?r2(Am.immoIncB-Am.immoIncA):''),{l:'Fonds commercial',v:[]},{l:'Autres immobilisations incorporelles',v:[]},
     {l:'Terrains',v:[]},{l:'Constructions',v:[]},{l:'Installations techniques, matériel et outillage industriels',v:[]},aRow('Autres immobilisations corporelles',A.immoCorpB,A.immoCorpA,'immoCorp'),{l:'Immobilisations en cours',v:[]},
     {l:'Participations',v:[]},{l:'Prêts',v:[]},aRow('Autres immobilisations financières',A.immoFin,0,'immoFin'),
-    {l:'TOTAL (I)',k:'t',v:[TN.immoB,A.immoCorpA,TN.immoNet,TM?TM.immoNet:'',TM?r2(TN.immoNet-TM.immoNet):'']},
+    {l:'TOTAL (I)',k:'t',v:[TN.immoB,TN.immoA,TN.immoNet,TM?TM.immoNet:'',TM?r2(TN.immoNet-TM.immoNet):'']},
     {l:'Actif circulant',k:'h'},{l:'Matières premières, approvisionnements',v:[]},{l:'En-cours de production de biens et services',v:[]},{l:'Produits intermédiaires et finis',v:[]},
-    aRow('Marchandises',A.stock,0,'stock'),aRow('Avances et acomptes versés sur commandes',A.avances,0,'avances'),aRow('Clients et comptes rattachés',A.clients,0,'clients'),
+    aRow('Marchandises',A.stock,A.depStock,Am?r2(Am.stock-Am.depStock):''),aRow('Avances et acomptes versés sur commandes',A.avances,0,'avances'),aRow('Clients et comptes rattachés',A.clients,A.depCli,Am?r2(Am.clients-Am.depCli):''),
     {l:'Autres créances',v:[]},aRow('Fournisseurs débiteurs',A.fournDeb,0,'fournDeb',{i:1}),aRow('Personnel',A.personnelD,0,'personnelD',{i:1}),aRow('Organismes sociaux',A.sociauxD,0,'sociauxD',{i:1}),aRow('État, impôts sur les bénéfices',A.etatIsD,0,'etatIsD',{i:1}),aRow('État, taxes sur le chiffre d\'affaires',A.etatTvaD,0,'etatTvaD',{i:1}),aRow('Autres',A.autresD,0,'autresD',{i:1}),
     {l:'Capital souscrit et appelé, non versé',v:[]},{l:'Valeurs mobilières de placement',v:[]},aRow('Disponibilités',A.dispo,0,'dispo'),aRow('Charges constatées d\'avance',A.cca,0,'cca'),
-    {l:'TOTAL (II)',k:'t',v:[TN.circ,'',TN.circ,TM?TM.circ:'',TM?r2(TN.circ-TM.circ):'']},
+    {l:'TOTAL (II)',k:'t',v:[TN.circB,TN.circDep||'',TN.circ,TM?TM.circ:'',TM?r2(TN.circ-TM.circ):'']},
     {l:'Charges à répartir sur plusieurs exercices (III)',v:[]},{l:'Écarts de conversion actif (IV)',v:[]},
-    {l:'TOTAL ACTIF (I à IV)',k:'t',v:[r2(TN.immoB+TN.circ),A.immoCorpA,TN.actif,TM?TM.actif:'',TM?r2(TN.actif-TM.actif):'']}]);
+    {l:'TOTAL ACTIF (I à IV)',k:'t',v:[r2(TN.immoB+TN.circB),r2(TN.immoA+TN.circDep)||'',TN.actif,TM?TM.actif:'',TM?r2(TN.actif-TM.actif):'']}]);
   // ---- bilan passif
   head('Bilan (suite)');const Pp=N.P,Pm=M&&M.P;const pRow=(l,k,o={})=>{const v=Pp[k],m=Pm?Pm[k]:'';return{l,v:[v||'',m===''?'':(m||''),Pm&&(v||m)?(r2(v-m)||''):''],...o}};
   const hP={title:'PASSIF',groups:[{from:1,to:1,lines:['Exercice clos le','31/12/'+y,'(12 mois)']},{from:2,to:2,lines:['Exercice précédent','31/12/'+(y-1),M?(M.ouverture?'(ouverture)':'(12 mois)'):'']},{from:3,to:3,lines:['','Variation','']}],sub:['','','']};
@@ -1756,7 +1760,7 @@ function comptesPdf(){
     {l:'Capitaux propres',k:'h'},pRow('Capital social ou individuel','capital'),{l:'Primes d\'émission, de fusion, d\'apport',v:[]},{l:'Écarts de réévaluation',v:[]},pRow('Réserve légale','resLeg'),{l:'Réserves statutaires ou contractuelles',v:[]},{l:'Réserves réglementées',v:[]},pRow('Autres réserves','autresRes'),pRow('Report à nouveau','ran'),pRow('Résultat de l\'exercice','resultat'),{l:'Subventions d\'investissement',v:[]},{l:'Provisions réglementées',v:[]},
     {l:'TOTAL (I)',k:'t',v:[TN.cp,TM?TM.cp:'',TM?r2(TN.cp-TM.cp):'']},
     {l:'Produits des émissions de titres participatifs',v:[]},{l:'Avances conditionnées',v:[]},{l:'TOTAL (II)',k:'t',v:[]},
-    {l:'Provisions pour risques et charges',k:'h'},{l:'Provisions pour risques',v:[]},{l:'Provisions pour charges',v:[]},{l:'TOTAL (III)',k:'t',v:[]},
+    {l:'Provisions pour risques et charges',k:'h'},pRow('Provisions pour risques et charges','provisions'),{l:'TOTAL (III)',k:'t',v:[TN.prov||'',TM?TM.prov||'':'','']},
     {l:'Emprunts et dettes',k:'h'},{l:'Emprunts obligataires',v:[]},{l:'Emprunts et dettes auprès des établissements de crédit',v:[]},pRow('Emprunts','emprunts',{i:1}),pRow('Découverts, concours bancaires','decouverts',{i:1}),
     {l:'Emprunts et dettes financières diverses',v:[]},pRow('Associés','associes',{i:1}),pRow('Avances et acomptes reçus sur commandes en cours','avancesRecues'),pRow('Dettes fournisseurs et comptes rattachés','fournisseurs'),
     {l:'Dettes fiscales et sociales',v:[]},pRow('Personnel','personnel',{i:1}),pRow('Organismes sociaux','sociaux',{i:1}),pRow('État, impôts sur les bénéfices (estimés)','etatIs',{i:1}),pRow('État, taxes sur le chiffre d\'affaires','etatTva',{i:1}),pRow('Autres impôts, taxes et assimilés','autresImpots',{i:1}),
@@ -2015,6 +2019,118 @@ async function docZip(mode){
   if(!F.length){toast('Les fichiers n\'ont pas pu être lus');return}
   const co=clean(S.cfg.nom||'societe');save((mode==='att'?'Attestations a jour ':'Dossier permanent ')+co+' '+today()+'.zip',makeZip(F).buffer);
 }
+/* ---------- immobilisations, amortissements et écritures d'inventaire de fin d'année ---------- */
+const IMMO_CPT=[['2183','Matériel de bureau et informatique',3],['2182','Matériel de transport',5],['2154','Matériel industriel',5],['2155','Outillage industriel',5],['2181','Installations générales, agencements',10],['2184','Mobilier',10],['2135','Agencements des constructions',10],['205','Logiciels, licences, marques',3],['207','Fonds commercial (non amorti)',0],['211','Terrains (non amortis)',0],['213','Constructions',25],['275','Dépôts et cautionnements versés (non amortis)',0]];
+const immoLab=c=>(IMMO_CPT.find(x=>x[0]===c)||[c,(PCG[c]||c)])[1];
+const amortAcc=c=>c.startsWith('20')?'280'+c.slice(2):'28'+c.slice(1);   // 2183 → 28183, 205 → 2805
+const dotAcc=c=>c.startsWith('20')?'68111':'68112';
+const amortissable=im=>num(im.duree)>0&&!/^(207|211|27)/.test(im.compte);
+const d360=(a,b)=>{const[y1,m1,d1]=a.split('-').map(Number),[y2,m2,d2]=b.split('-').map(Number);return(y2-y1)*360+(m2-m1)*30+(Math.min(d2,30)-Math.min(d1,30))+1};
+const coefDeg=n=>n<=4?1.25:n<=6?1.75:2.25;
+/* plan d'amortissement : une ligne par exercice */
+function plan(im){
+  const base=num(im.valeur),n=num(im.duree);if(!base||!amortissable(im))return[];
+  const start=im.dateService||im.dateAcq,y0=+start.slice(0,4),out=[];let cum=0;
+  const fin=im.sortie&&im.sortie.date?im.sortie.date:null;
+  if(im.mode==='degressif'){const t=coefDeg(n)/n;let vnc=base,k=0;const m0=+start.slice(5,7);
+    for(let y=y0;vnc>0.005&&k<60;y++,k++){const mThis=y===y0?13-m0:12,elapsed=y===y0?0:(13-m0)+(y-y0-1)*12,left=(n*12-elapsed)/12;let dot=vnc*t*mThis/12;const lin=left<=1?vnc:vnc/left*mThis/12;if(lin>dot)dot=lin;dot=Math.min(r2(dot),r2(vnc));
+      if(fin&&+fin.slice(0,4)===y){dot=r2(dot*((+fin.slice(5,7))/12))}cum=r2(cum+dot);vnc=r2(base-cum);out.push({y,base,dot,cum,vnc});if(fin&&+fin.slice(0,4)<=y)break}
+    return out}
+  const ann=base/n;
+  for(let y=y0;cum<base-0.005&&y<y0+n+2;y++){const from=y===y0?start:y+'-01-01',to=fin&&+fin.slice(0,4)===y?fin:y+'-12-31';let dot=r2(ann*d360(from,to)/360);dot=Math.min(dot,r2(base-cum));
+    cum=r2(cum+dot);out.push({y,base,dot,cum,vnc:r2(base-cum)});if(fin&&+fin.slice(0,4)<=y)break}
+  return out}
+/* écritures : acquisition hors banque, dotations, cessions, inventaire */
+function odEntries(f,P){
+  const yN=new Date().getFullYear()+1;
+  S.immos.forEach(im=>{const lib=im.libelle||immoLab(im.compte),pc='IM-'+String(im.id).slice(0,6);
+    if(im.horsBanque&&im.dateAcq&&f(im.dateAcq)){const tv=num(im.tva);P('OD',im.dateAcq,pc,im.compte,'Acquisition '+lib,num(im.valeur),0);if(tv)P('OD',im.dateAcq,pc,'44562','TVA sur immobilisation '+lib,tv,0);P('OD',im.dateAcq,pc,'404','Fournisseur d\'immobilisation '+lib,0,r2(num(im.valeur)+tv))}
+    plan(im).forEach(r=>{const d=r.y+'-12-31';const dd=im.sortie&&im.sortie.date&&+im.sortie.date.slice(0,4)===r.y?im.sortie.date:d;if(f(dd)){P('OD',dd,'DOT-'+r.y,dotAcc(im.compte),'Dotation aux amortissements '+lib,r.dot,0);P('OD',dd,'DOT-'+r.y,amortAcc(im.compte),'Amortissement '+lib,0,r.dot)}});
+    if(im.sortie&&im.sortie.date&&f(im.sortie.date)){const d=im.sortie.date,cum=(plan(im).slice(-1)[0]||{cum:0}).cum,vnc=r2(num(im.valeur)-cum),prix=num(im.sortie.prix),pcs='CES-'+String(im.id).slice(0,6);
+      if(cum)P('OD',d,pcs,amortAcc(im.compte),'Sortie '+lib+' : amortissements',cum,0);if(vnc)P('OD',d,pcs,'657','Valeur nette comptable '+lib,vnc,0);P('OD',d,pcs,im.compte,'Sortie '+lib,0,num(im.valeur));
+      if(prix){P('OD',d,pcs,'462','Prix de cession '+lib,prix,0);P('OD',d,pcs,'757','Prix de cession '+lib,0,prix)}}});
+  // variation de stock de marchandises (stock initial annulé, stock final constaté)
+  const ys=[...new Set([...S.inv,...S.buy,...S.bank].map(x=>+String(x.date||'').slice(0,4)).filter(Boolean))];
+  ys.forEach(y=>{const d=y+'-12-31';if(!f(d))return;const si=stockValue((y-1)+'-12-31'),sf=stockValue(d);
+    if(si){P('OD',d,'STK-'+y,'6037','Annulation du stock initial',si,0);P('OD',d,'STK-'+y,'37','Annulation du stock initial',0,si)}
+    if(sf){P('OD',d,'STK-'+y,'37','Stock final de marchandises',sf,0);P('OD',d,'STK-'+y,'6037','Stock final de marchandises',0,sf)}});
+  // écritures d'inventaire saisies
+  const byKey={};[...S.odinv].sort((a,b)=>(a.annee-b.annee)).forEach(o=>{if(o.cle)(byKey[o.cle]=byKey[o.cle]||[]).push(o)});
+  S.odinv.forEach(o=>{const y=+o.annee,d=y+'-12-31',pc='INV-'+y+'-'+String(o.id).slice(0,4),T=OD_T[o.type];if(!T)return;const m=num(o.montant),tv=num(o.tva),l=o.libelle||T.l;
+    if(T.provision){const prev=(byKey[o.cle]||[]).filter(x=>+x.annee<y).slice(-1)[0];const was=prev?num(prev.montant):0;const diff=r2(m-was);
+      if(o.type==='depclient'&&!prev&&o.ttc&&f(d)){P('OD',d,pc,'416','Créance douteuse '+l,num(o.ttc),0);P('OD',d,pc,'411','Créance douteuse '+l,0,num(o.ttc))}
+      if(diff>0&&f(d)){P('OD',d,pc,T.dot,'Dotation : '+l,diff,0);P('OD',d,pc,T.cpt(o),'Dotation : '+l,0,diff)}
+      if(diff<0&&f(d)){P('OD',d,pc,T.cpt(o),'Reprise : '+l,-diff,0);P('OD',d,pc,T.rep,'Reprise : '+l,0,-diff)}
+      return}
+    const lines=T.lines(o,m,tv);if(f(d))lines.forEach(([c,de,cr])=>P('OD',d,pc,c,l,de,cr));
+    if(T.extourne){const d2=(y+1)+'-01-01';if(f(d2))lines.forEach(([c,de,cr])=>P('OD',d2,'EXT-'+pc,c,'Extourne : '+l,cr,de))}});
+}
+const OD_T={
+  depclient:{l:'Dépréciation d\'une créance client douteuse',provision:true,dot:'68174',rep:'78174',cpt:()=>'491',aide:'Montant HT que tu risques de ne pas récupérer. Chaque année, indique le montant total à la clôture : le logiciel passe la dotation ou la reprise de la différence.'},
+  depstock:{l:'Dépréciation du stock',provision:true,dot:'68173',rep:'78173',cpt:()=>'397',aide:'Perte de valeur du stock (produits abîmés, invendables, prix de revente inférieur au coût).'},
+  provrisque:{l:'Provision pour risques et charges',provision:true,dot:'6815',rep:'7815',cpt:o=>o.compte||'1511',aide:'Litige, garantie donnée aux clients, amende probable… Montant total à la clôture.'},
+  fnp:{l:'Charge à payer (facture fournisseur non parvenue)',extourne:true,lines:(o,m,tv)=>[[o.compte||'6226',m,0],...(tv?[['44586',tv,0]]:[]),['4081',0,r2(m+tv)]],aide:'Service ou marchandise reçu cette année dont la facture arrivera l\'an prochain. Annulée automatiquement le 1er janvier.'},
+  fae:{l:'Produit à recevoir (facture client à établir)',extourne:true,lines:(o,m,tv)=>[['4181',r2(m+tv),0],[o.compte||'707',0,m],...(tv?[['44587',0,tv]]:[])],aide:'Vente livrée cette année mais facturée l\'an prochain. Annulée automatiquement le 1er janvier.'},
+  cca:{l:'Charge constatée d\'avance',extourne:true,lines:(o,m)=>[['486',m,0],[o.compte||'616',0,m]],aide:'Part d\'une charge payée cette année qui concerne l\'an prochain (assurance, loyer, abonnement). Montant HT.'},
+  pca:{l:'Produit constaté d\'avance',extourne:true,lines:(o,m)=>[[o.compte||'707',m,0],['487',0,m]],aide:'Part d\'une vente facturée cette année mais livrée l\'an prochain. Montant HT.'},
+  conges:{l:'Congés payés à payer',extourne:true,lines:(o,m)=>{const ch=r2(m*num(o.taux||42)/100);return[['6412',m,0],['4282',0,m],['6451',ch,0],['4382',0,ch]]},aide:'Congés acquis et pas encore pris au 31 décembre (montant brut). Les charges sociales sont calculées avec le taux indiqué.'},
+  irrecouvrable:{l:'Créance irrécouvrable (perte)',lines:(o,m,tv)=>[['6541',m,0],...(tv?[['44571',tv,0]]:[]),[o.douteuse?'416':'411',0,r2(m+tv)]],aide:'Client définitivement défaillant (liquidation, certificat d\'irrécouvrabilité). La TVA collectée est récupérée.'}};
+function renderImmos(){
+  const box=$('#immoBox');if(!box)return;const y=S.Y;
+  const rows=S.immos.slice().sort((a,b)=>String(a.dateAcq).localeCompare(String(b.dateAcq))).map(im=>{const P0=plan(im),r=P0.find(x=>x.y===y),prev=P0.filter(x=>x.y<y).slice(-1)[0];return{im,dot:r?r.dot:0,cum:r?r.cum:(prev?prev.cum:0),vnc:r?r.vnc:(prev?prev.vnc:num(im.valeur))}});
+  const tot=rows.reduce((s,x)=>({v:s.v+num(x.im.valeur),d:s.d+x.dot,c:s.c+x.cum,n:s.n+x.vnc}),{v:0,d:0,c:0,n:0});
+  const fromBank=S.bank.filter(b=>num(b.montant)<0&&b.lien&&b.lien.type==='other'&&CATS[b.lien.id]&&/^2[0-3]/.test(CATS[b.lien.id][1])&&!S.immos.some(i=>i.bankId===b.id));
+  const noTva=S.immos.map(im=>im.bankId&&S.bank.find(b=>b.id===im.bankId)).filter(b=>b&&num(b.tva)>0&&!bankTva(b));
+  box.innerHTML=(noTva.length?`<p class="hint bad">TVA non déduite sur ${noTva.map(b=>esc(b.libelle)).join(', ')} : il manque la facture. Dépose-la dans Justificatifs pour récupérer la TVA (l'immobilisation est sinon comptée TTC).</p>`:'')+(fromBank.length?`<p class="hint bad">${fromBank.length} paiement${fromBank.length>1?'s':''} classé${fromBank.length>1?'s':''} en immobilisation sans fiche : ${fromBank.slice(0,4).map(b=>`<a href="#" data-imb="${esc(b.id)}">${esc(frDate(b.date)+' '+b.libelle+' '+eur(-num(b.montant)))}</a>`).join(' · ')}. Crée la fiche pour calculer l'amortissement.</p>`:'')+
+  (rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Immobilisation</th><th>Compte</th><th>Mise en service</th><th class="r">Valeur HT</th><th>Durée</th><th class="r">Dotation ${y}</th><th class="r">Amort. cumulés</th><th class="r">Valeur nette</th><th></th></tr></thead><tbody>${rows.map(({im,dot,cum,vnc})=>`<tr><td data-l="Immobilisation"><b>${esc(im.libelle)}</b>${im.sortie&&im.sortie.date?` <span class="tag">cédée le ${esc(frDate(im.sortie.date))}</span>`:''}</td><td data-l="Compte">${esc(im.compte)}</td><td data-l="Mise en service">${esc(frDate(im.dateService||im.dateAcq))}</td><td class="r" data-l="Valeur HT">${esc(eur(num(im.valeur)))}</td><td data-l="Durée">${amortissable(im)?esc(im.duree+' ans '+(im.mode==='degressif'?'dégressif':'linéaire')):'non amortie'}</td><td class="r" data-l="Dotation">${esc(eur(dot))}</td><td class="r" data-l="Cumul">${esc(eur(cum))}</td><td class="r" data-l="Valeur nette">${esc(eur(vnc))}</td><td class="acts"><button class="btn g s" data-imp="${esc(im.id)}">Plan</button><button class="btn g s" data-ime="${esc(im.id)}">Modifier</button></td></tr>`).join('')}<tr class="q"><td>Total</td><td></td><td></td><td class="r">${esc(eur(tot.v))}</td><td></td><td class="r">${esc(eur(tot.d))}</td><td class="r">${esc(eur(tot.c))}</td><td class="r">${esc(eur(tot.n))}</td><td></td></tr></tbody></table></div>`:'<div class="empty"><strong>Aucune immobilisation</strong>Ajoute les biens durables achetés (ordinateur, véhicule, machine, agencements) : la dotation aux amortissements est calculée et passée en écriture au 31 décembre.</div>');
+  // écritures de fin d'année
+  const ob=$('#odBox');if(!ob)return;const E=entries(d=>!!d&&(d===y+'-12-31'||d===y+'-01-01')).filter(e=>e.j==='OD'&&/^(DOT|STK|INV|EXT|CES)-/.test(e.p));
+  const L=S.odinv.filter(o=>+o.annee===y);
+  ob.innerHTML=`<p class="hint">Automatiques : dotations aux amortissements, variation de stock de marchandises, extourne au 1er janvier des régularisations de l'an passé. À saisir : dépréciations, provisions, charges à payer, produits à recevoir, charges et produits constatés d'avance, congés payés, créances irrécouvrables. L'impôt sur les sociétés reste une estimation calculée à part.</p>
+  ${L.length?`<div class="scroll"><table class="stack"><thead><tr><th>Écriture saisie</th><th>Type</th><th class="r">Montant</th><th></th></tr></thead><tbody>${L.map(o=>`<tr><td data-l="Écriture"><b>${esc(o.libelle||OD_T[o.type].l)}</b></td><td data-l="Type">${esc(OD_T[o.type]?OD_T[o.type].l:o.type)}</td><td class="r" data-l="Montant">${esc(eur(num(o.montant)))}</td><td class="acts"><button class="btn g s" data-ode="${esc(o.id)}">Modifier</button></td></tr>`).join('')}</tbody></table></div>`:''}
+  <h4 style="margin:18px 0 6px">Journal des opérations diverses au 31/12/${y}${E.some(e=>e.d===y+'-01-01')?' (et extournes du 01/01)':''}</h4>
+  ${E.length?`<div class="scroll"><table><thead><tr><th>Date</th><th>Pièce</th><th>Compte</th><th>Libellé</th><th class="r">Débit</th><th class="r">Crédit</th></tr></thead><tbody>${E.map(e=>`<tr><td>${esc(frDate(e.d))}</td><td>${esc(e.p)}</td><td>${esc(e.c)}</td><td>${esc(e.l)}</td><td class="r">${e.de?esc(eur(e.de)):''}</td><td class="r">${e.cr?esc(eur(e.cr)):''}</td></tr>`).join('')}<tr class="q"><td colspan="4">Total</td><td class="r">${esc(eur(E.reduce((s,e)=>s+e.de,0)))}</td><td class="r">${esc(eur(E.reduce((s,e)=>s+e.cr,0)))}</td></tr></tbody></table></div>`:'<p class="hint">Aucune écriture de fin d\'année pour '+y+'.</p>'}`;
+}
+function immoForm(id,bankId){const im=S.immos.find(x=>x.id===id),b=bankId&&S.bank.find(x=>x.id===bankId),n=!im;
+  const x=im||{libelle:b?b.libelle:'',compte:b&&CATS[b.lien.id]?CATS[b.lien.id][1]:'2183',dateAcq:b?b.date:today(),dateService:b?b.date:today(),valeur:b?r2(-num(b.montant)-num(b.tva||0)):'',tva:b?num(b.tva||0):'',duree:'',mode:'lineaire',bankId:bankId||'',horsBanque:!b};
+  const cpts=IMMO_CPT.some(c=>c[0]===x.compte)?IMMO_CPT:[[x.compte,PCG[x.compte]||x.compte,3],...IMMO_CPT];
+  open(`<h2>${n?'Ajouter une immobilisation':'Immobilisation'}</h2><form id="fIm"><label>Désignation<input id="im_l" required value="${esc(x.libelle)}" placeholder="Ex. : ordinateur portable, chariot élévateur…"></label>
+  <div class="g2"><label>Compte<select id="im_c">${cpts.map(([c,l])=>`<option value="${c}"${c===x.compte?' selected':''}>${c} · ${esc(l)}</option>`).join('')}</select></label><label>Valeur d'achat HT<input id="im_v" inputmode="decimal" required value="${esc(x.valeur)}"></label>
+  <label>Date d'achat<input id="im_d" type="date" required value="${esc(x.dateAcq)}"></label><label>Date de mise en service<input id="im_s" type="date" value="${esc(x.dateService||'')}"></label>
+  <label>Durée d'amortissement (années)<input id="im_n" inputmode="numeric" value="${esc(x.duree)}"></label><label>Mode<select id="im_m"><option value="lineaire">Linéaire</option><option value="degressif"${x.mode==='degressif'?' selected':''}>Dégressif (biens neufs éligibles)</option></select></label></div>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="im_h" style="width:auto"${x.horsBanque?' checked':''}> Achat à comptabiliser ici (payé hors banque ou à crédit). Décoche si le paiement est déjà classé en immobilisation dans Justificatifs.</label>
+  <div class="g2"><label>TVA sur l'achat<input id="im_t" inputmode="decimal" value="${esc(x.tva||'')}"></label><span></span></div>
+  <details${x.sortie&&x.sortie.date?' open':''}><summary>Vente ou mise au rebut</summary><div class="g2"><label>Date de sortie<input id="im_sd" type="date" value="${esc(x.sortie?x.sortie.date:'')}"></label><label>Prix de vente HT (0 si mis au rebut)<input id="im_sp" inputmode="decimal" value="${esc(x.sortie?x.sortie.prix:'')}"></label></div></details>
+  <p class="hint" id="im_h2"></p><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px"><button class="btn" type="submit">Enregistrer</button><button class="btn g" type="button" id="cx">Annuler</button></div>${n?'':'<button class="btn g" type="button" id="im_del">Supprimer</button>'}</div></form>`);
+  const sug=()=>{const c=IMMO_CPT.find(z=>z[0]===$('#im_c').value);if(c&&!$('#im_n').value&&n)$('#im_n').value=c[2]||'';$('#im_h2').textContent=c&&!c[2]?'Ce bien ne s\'amortit pas.':'Durées d\'usage habituelles : informatique 3 ans, véhicule 4 à 5 ans, matériel 5 à 10 ans, mobilier et agencements 10 ans. L\'amortissement linéaire commence à la mise en service, au prorata des jours.'};
+  $('#im_c').addEventListener('change',()=>{if(n)$('#im_n').value='';sug()});sug();$('#cx').onclick=close;
+  if(!n)$('#im_del').onclick=async()=>{if(await safe(()=>db.doc('immos/'+im.id).delete())){close();toast('Immobilisation supprimée')}};
+  $('#fIm').addEventListener('submit',async e=>{e.preventDefault();const body={libelle:$('#im_l').value.trim(),compte:$('#im_c').value,valeur:num($('#im_v').value),dateAcq:$('#im_d').value,dateService:$('#im_s').value||$('#im_d').value,duree:num($('#im_n').value),mode:$('#im_m').value,horsBanque:$('#im_h').checked,tva:num($('#im_t').value),bankId:x.bankId||'',sortie:$('#im_sd').value?{date:$('#im_sd').value,prix:num($('#im_sp').value)}:null};
+    if(await safe(()=>n?db.collection('immos').add(body):db.doc('immos/'+im.id).set(body))){close();toast('Immobilisation enregistrée')}});
+}
+function odForm(id){const o=S.odinv.find(x=>x.id===id),n=!o;const x=o||{type:'depclient',annee:S.Y,montant:'',tva:'',compte:'',libelle:'',taux:42};
+  const imp=S.inv.filter(f=>!f.payee);
+  open(`<h2>${n?'Écriture de fin d\'année '+x.annee:'Écriture de fin d\'année'}</h2><form id="fOd"><label>Type<select id="od_t">${Object.entries(OD_T).map(([k,t])=>`<option value="${k}"${k===x.type?' selected':''}>${esc(t.l)}</option>`).join('')}</select></label><p class="hint" id="od_h"></p>
+  <div id="od_inv"><label>Facture client concernée<select id="od_f"><option value="">—</option>${imp.map(f=>`<option value="${esc(f.id)}"${x.ref===f.id?' selected':''}>${esc(f.numero+' · '+f.client+' · '+eur(invT(f).ttc)+' TTC')}</option>`).join('')}</select></label><label id="od_pctl">Risque de perte (%)<input id="od_p" inputmode="decimal" value="${esc(x.pct||'')}" placeholder="Ex. : 50"></label></div>
+  <label>Libellé<input id="od_l" value="${esc(x.libelle)}"></label>
+  <div class="g2"><label id="od_ml">Montant HT<input id="od_m" inputmode="decimal" required value="${esc(x.montant)}"></label><label id="od_tvl">TVA<input id="od_tv" inputmode="decimal" value="${esc(x.tva||'')}"></label>
+  <label id="od_cl">Compte de charge ou de produit<input id="od_c" list="dlPcg" value="${esc(x.compte?pickLab(canonAcc(x.compte))||x.compte:'')}" placeholder="Ex. : 6226 · Honoraires"></label><label id="od_txl">Taux des charges sociales (%)<input id="od_tx" inputmode="decimal" value="${esc(x.taux||42)}"></label></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px"><button class="btn" type="submit">Enregistrer</button><button class="btn g" type="button" id="cx">Annuler</button></div>${n?'':'<button class="btn g" type="button" id="od_del">Supprimer</button>'}</div></form>`);
+  const upd=()=>{const t=$('#od_t').value,T=OD_T[t];$('#od_h').textContent=T.aide||'';const inv=t==='depclient'||t==='irrecouvrable';$('#od_inv').hidden=!inv;$('#od_pctl').hidden=t!=='depclient';$('#od_tvl').hidden=!['fnp','fae','irrecouvrable'].includes(t);$('#od_cl').hidden=!['fnp','fae','cca','pca','provrisque'].includes(t);$('#od_txl').hidden=t!=='conges';
+    $('#od_ml').firstChild.textContent=T.provision?'Montant total à la clôture ':t==='conges'?'Montant brut des congés ':'Montant HT ';if(t==='provrisque'&&!$('#od_c').value)$('#od_c').value='1511 · Provisions pour litiges'};
+  const calc=()=>{const f=S.inv.find(z=>z.id===$('#od_f').value);if(!f)return;const t=invT(f);if($('#od_t').value==='depclient'){const p=num($('#od_p').value);if(p)$('#od_m').value=r2(t.ht*p/100)}else{$('#od_m').value=t.ht;$('#od_tv').value=t.tva}if(!$('#od_l').value)$('#od_l').value=f.client+' · facture '+f.numero};
+  $('#od_t').addEventListener('change',upd);$('#od_f').addEventListener('change',calc);$('#od_p').addEventListener('input',calc);upd();$('#cx').onclick=close;
+  if(!n)$('#od_del').onclick=async()=>{if(await safe(()=>db.doc('odinv/'+o.id).delete())){close();toast('Écriture supprimée')}};
+  $('#fOd').addEventListener('submit',async e=>{e.preventDefault();const t=$('#od_t').value,fid=$('#od_f').value,f=S.inv.find(z=>z.id===fid);const cv=pickVal($('#od_c').value);const cpt=cv?CATS[cv.split('|')[1]][1]:($('#od_c').value.match(/^\d{3,6}/)||[''])[0];
+    const body={type:t,annee:+x.annee,libelle:$('#od_l').value.trim(),montant:num($('#od_m').value),tva:num($('#od_tv').value),compte:cpt,taux:num($('#od_tx').value),ref:fid||'',pct:num($('#od_p').value)};
+    if(t==='depclient'){if(!f){toast('Choisis la facture');return}body.cle='depclient-'+fid;body.ttc=invT(f).ttc}
+    if(t==='depstock')body.cle='depstock';if(t==='provrisque')body.cle='prov-'+normTxt(body.libelle||'risque').replace(/\s+/g,'-');
+    if(t==='irrecouvrable'&&fid){body.douteuse=S.odinv.some(z=>z.cle==='depclient-'+fid);if(body.douteuse&&!S.odinv.some(z=>z.cle==='depclient-'+fid&&+z.annee===+x.annee))await safe(()=>db.collection('odinv').add({type:'depclient',annee:+x.annee,cle:'depclient-'+fid,montant:0,libelle:'Solde de la dépréciation '+(f?f.numero:''),ref:fid}))}
+    if(await safe(()=>n?db.collection('odinv').add(body):db.doc('odinv/'+o.id).set(body))){close();toast('Écriture enregistrée')}});
+}
+function immoRows(){const rows=[['Immobilisation','Compte','Mise en service','Mode','Durée (ans)','Exercice','Valeur HT','Dotation','Amortissements cumulés','Valeur nette']];
+  S.immos.forEach(im=>{const P0=plan(im);if(!P0.length)rows.push([im.libelle,im.compte,frDate(im.dateService||im.dateAcq),'non amortie','',String(S.Y),num(im.valeur),0,0,num(im.valeur)]);P0.forEach(r=>rows.push([im.libelle,im.compte,frDate(im.dateService||im.dateAcq),im.mode==='degressif'?'dégressif':'linéaire',String(im.duree),String(r.y),r.base,r.dot,r.cum,r.vnc]))});return rows}
+
 /* ---------- plusieurs sociétés (version serveur) ---------- */
 async function loadSocietes(){
   const sel=$('#socSel');if(!window.__VPS||!sel)return;
@@ -2031,6 +2147,10 @@ function socAddForm(){
 $('#socSel').addEventListener('change',e=>{const v=e.target.value,cur=window.__societe||'main';if(v==='__new'){e.target.value=cur;socAddForm();return}if(v!==cur){window.open('/?s='+v,'_blank');e.target.value=cur}});
 $('#socAdd').onclick=socAddForm;
 $('#ouvBtn').onclick=ouvForm;
+$('#immoAdd').onclick=()=>immoForm();$('#odAdd').onclick=()=>odForm();
+document.querySelector('section[data-v=export]').addEventListener('click',e=>{const t=e.target.closest('[data-imp],[data-ime],[data-imb],[data-ode]');if(!t)return;e.preventDefault();const d=t.dataset;
+  if(d.ime)immoForm(d.ime);if(d.imb)immoForm(null,d.imb);if(d.ode)odForm(d.ode);
+  if(d.imp){const im=S.immos.find(x=>x.id===d.imp);const P0=plan(im);open(`<h2>Plan d'amortissement · ${esc(im.libelle)}</h2><p class="hint">${esc(im.compte+' · '+eur(num(im.valeur))+' HT · '+(amortissable(im)?im.duree+' ans '+(im.mode==='degressif'?'dégressif (coefficient '+String(coefDeg(num(im.duree))).replace('.',',')+')':'linéaire, prorata à partir du '+frDate(im.dateService||im.dateAcq)):'non amortie'))}</p>${P0.length?`<div class="scroll"><table><thead><tr><th>Exercice</th><th class="r">Base</th><th class="r">Dotation</th><th class="r">Cumul</th><th class="r">Valeur nette</th></tr></thead><tbody>${P0.map(r=>`<tr${r.y===S.Y?' class="q"':''}><td>${r.y}</td><td class="r">${esc(eur(r.base))}</td><td class="r">${esc(eur(r.dot))}</td><td class="r">${esc(eur(r.cum))}</td><td class="r">${esc(eur(r.vnc))}</td></tr>`).join('')}</tbody></table></div>`:''}<button class="btn" id="cx">Fermer</button>`);$('#cx').onclick=close}});
 $('#docAdd').onclick=()=>docForm();$('#docZipAtt').onclick=()=>docZip('att');$('#docZipAll').onclick=()=>docZip('tout');
 document.querySelector('section[data-v=docs]').addEventListener('click',e=>{const t=e.target.closest('[data-dnew],[data-dedit],[data-dadd]');if(!t)return;e.preventDefault();if(t.dataset.dnew)docForm({replace:t.dataset.dnew});else if(t.dataset.dedit)docForm({edit:t.dataset.dedit});else docForm({type:t.dataset.dadd})});
 $('#c_naf').addEventListener('input',renderCcn);
@@ -2117,11 +2237,11 @@ setTab(t0&&document.querySelector(`[data-v="${t0}"]`)?t0:'accueil');fillCo();ren
   [db,assets,downloads]=await Promise.all([C.use('db'),C.use('assets').catch(()=>null),C.use('downloads').catch(()=>null)]);
   if(!db){$('#loading').textContent='Tes données ne sont pas accessibles dans cette vue (connecte-toi pour les voir).';return}
   const timer=setTimeout(()=>{$('#loading').textContent='Les données mettent du temps à arriver…'},10000);
-  let pending=12;const ready=s=>{if(!s.metadata||!s.metadata.fromCache){if(--pending<=0){clearTimeout(timer);$('#loading').hidden=true}}};
+  let pending=14;const ready=s=>{if(!s.metadata||!s.metadata.fromCache){if(--pending<=0){clearTimeout(timer);$('#loading').hidden=true}}};
   const err=()=>{clearTimeout(timer);$('#loading').hidden=false;$('#loading').textContent='Connexion aux données perdue. Les chiffres affichés peuvent être anciens.'};
   const sub=(col,key)=>{let first=true;db.collection(col).onSnapshot(s=>{S[key]=s.docs.map(d=>({id:d.id,...d.data()}));render();if(first&&!s.metadata.fromCache){first=false;ready(s)}},err)};
   setTimeout(()=>{if(S.pieces.length)autoReread()},4000);
-  sub('factures','inv');sub('achats','buy');sub('banque','bank');sub('clients','cli');sub('devis','dev');sub('paie','pay');sub('produits','prod');sub('pieces','pieces');sub('salaries','sal');sub('documents','docs');
+  sub('factures','inv');sub('achats','buy');sub('banque','bank');sub('clients','cli');sub('devis','dev');sub('paie','pay');sub('produits','prod');sub('pieces','pieces');sub('salaries','sal');sub('documents','docs');sub('immos','immos');sub('odinv','odinv');
   let ct=true;db.doc('config/taux').onSnapshot(s=>{S.taux=s.exists?{...s.data()}:{};render();if(ct&&!s.metadata.fromCache){ct=false;ready(s)}},err);
   db.doc('config/ouverture').onSnapshot(s=>{S.ouv=s.exists?{...s.data()}:{};render()},()=>{});
   db.doc('config/social').onSnapshot(s=>{S.soc=s.exists?{...s.data()}:{};render()},()=>{});
