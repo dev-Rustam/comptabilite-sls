@@ -16,7 +16,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const UPLOADS = path.join(DATA, 'justificatifs');
 const BACKUPS = path.join(DATA, 'sauvegardes');
 const DB_FILE = path.join(DATA, 'db.json');
-const COLLECTIONS = ['factures', 'achats', 'banque', 'config', 'clients', 'devis', 'paie', 'produits', 'pieces', 'salaries'];
+const COLLECTIONS = ['factures', 'achats', 'banque', 'config', 'clients', 'devis', 'paie', 'produits', 'pieces', 'salaries', 'documents'];
 const MAX_UPLOAD = 20 * 1024 * 1024;
 
 if (PASSWORD.length < 10) {
@@ -416,7 +416,7 @@ async function entreprise(res, q) {
     send(res, 200, {
       nom: e.nom_raison_sociale || e.nom_complet || '', siren: e.siren, siret: et.siret || '',
       adresse: adresse.trim(), ville, tva: String(tva), forme: FORMES[e.nature_juridique] || '',
-      rcs: et.libelle_commune ? et.libelle_commune : '', ferme: et.etat_administratif === 'F' || e.etat_administratif === 'C'
+      rcs: et.libelle_commune ? et.libelle_commune : '', naf: et.activite_principale || e.activite_principale || '', idcc: [...new Set([...(et.liste_idcc || []), ...((e.complements || {}).liste_idcc || [])])], creation: e.date_creation || '', dirigeant: ((e.dirigeants || []).find(d => d.nom && !/NON-DIFFUSIBLE/.test(d.nom)) || {}).nom ? [((e.dirigeants || []).find(d => d.nom && !/NON-DIFFUSIBLE/.test(d.nom))).prenoms, ((e.dirigeants || []).find(d => d.nom && !/NON-DIFFUSIBLE/.test(d.nom))).nom].filter(Boolean).join(' ') : '', ferme: et.etat_administratif === 'F' || e.etat_administratif === 'C'
     });
   } catch (err) {
     send(res, 502, { error: 'upstream', message: 'L\'annuaire des entreprises ne répond pas, réessaie plus tard.' });
