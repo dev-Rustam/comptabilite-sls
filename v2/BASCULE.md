@@ -63,7 +63,7 @@ La v2 a donc **sa propre base PostgreSQL et son propre Redis**. Elle ne partage 
 ### 3. Remplis les variables
 
 Page **Environment Variables**. Coolify y a déjà créé les variables que la v2 attend. Les trois
-premières sont obligatoires : Coolify refuse de déployer tant qu'elles sont vides.
+premières du tableau sont obligatoires : Coolify refuse de déployer tant qu'elles sont vides.
 
 | Nom                               | Valeur                                                                                                                                                         |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -311,7 +311,8 @@ pendant l'opération.
 
    Le rapport doit commencer par `REPRISE RÉUSSIE`, et chaque ligne du contrôle des totaux doit
    finir par « identique ». **Si ce n'est pas le cas, ne bascule pas** : clique sur
-   **Deploy** dans la v1, elle repart comme avant, et rien n'est perdu.
+   **Deploy** dans la v1, elle repart comme avant, et rien n'est perdu. Remets aussi son réglage
+   **Auto deploy** comme il était.
 
 9. **Efface la copie** : recolle le bloc [Efface la copie](#7-efface-la-copie).
 10. **Branche la banque sur la v2**, si tu utilises Qonto : dans les **Environment Variables** de
@@ -502,7 +503,7 @@ elle-même sa base à jour. Tes données, dans les volumes, ne sont pas touchée
 | Ce que tu vois                                                                                        | Ce qu'il faut faire                                                                                                              |
 | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Coolify refuse de déployer, ou le déploiement s'arrête sur « required variable … is missing a value » | `POSTGRES_PASSWORD`, `AUTH_SECRET` ou `COMPTA_PASSWORD` est vide : remplis-la dans **Environment Variables**, puis **Redeploy**. |
-| Page « no available server » ou « Bad Gateway »                                                       | Le site n'a pas démarré, ou le `:3000` manque à la fin de l'adresse du service **web**. Regarde l'onglet **Logs**.               |
+| Page « no available server » ou « Bad Gateway »                                                       | Le site n'a pas démarré, ou le port `3000` manque à l'adresse du service **web** (page **Domains**). Regarde l'onglet **Logs**.  |
 | Le bloc « Retrouve la v2 » n'affiche pas cinq identifiants                                            | La v2 n'est pas complètement démarrée. Regarde son état et ses **Logs** dans Coolify, puis recolle le bloc.                      |
 | Le bloc « Retrouve le volume de la v1 » n'affiche aucun nom, ou plusieurs                             | Recopie le nom complet du volume depuis la page **Persistent Storage** de la v1 : `V1=le-nom-complet`.                           |
 | La reprise répond que le dossier « ne ressemble pas aux données de la v1 »                            | La copie est vide : le volume n'était pas le bon. Reprends au [point 3](#3-retrouve-le-volume-de-la-v1).                         |
