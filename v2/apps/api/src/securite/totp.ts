@@ -6,6 +6,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
  * après, et un code déjà accepté ne ressert pas.
  */
 
+/** Usage de la clé qui chiffre les secrets de double authentification gardés en base (voir `Secrets`). */
+export const USAGE_TOTP = 'secret-totp';
+
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 export function b32enc(octets: Uint8Array): string {

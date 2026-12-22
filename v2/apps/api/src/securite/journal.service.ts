@@ -11,7 +11,9 @@ export type TypeEvenement =
   | 'mot_de_passe'
   | 'compte'
   | 'societe'
-  | 'fichier';
+  | 'fichier'
+  /** Reprise des données de la v1 (`scripts/import-v1.ts`). */
+  | 'reprise';
 
 export interface Evenement {
   type: TypeEvenement;

@@ -49,6 +49,7 @@ const EVENEMENTS: Readonly<Record<string, string>> = {
   sessions: 'déconnexion des autres appareils',
   compte: 'comptes',
   societe: 'sociétés',
+  reprise: 'reprise des données de la version précédente',
 };
 
 const messageDe = (e: unknown, defaut: string): string =>

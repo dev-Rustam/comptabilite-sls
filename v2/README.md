@@ -7,13 +7,16 @@ production.
 
 ## Où en est-on
 
-| Étape | Contenu                                                                    | État    |
-| ----- | -------------------------------------------------------------------------- | ------- |
-| 1     | Fondations : monorepo, base de données, Docker, vérifications automatiques | faite   |
-| 2     | Moteur comptable : tous les calculs de la v1, au centime près              | faite   |
-| 3     | API : comptes, sociétés, fichiers, banque, lecture des justificatifs       | faite   |
-| 4     | Écrans : les 12 onglets, utilisables sur téléphone                         | faite   |
-| 5     | Migration des données de la v1, déploiement et bascule                     | à faire |
+| Étape | Contenu                                                                    | État  |
+| ----- | -------------------------------------------------------------------------- | ----- |
+| 1     | Fondations : monorepo, base de données, Docker, vérifications automatiques | faite |
+| 2     | Moteur comptable : tous les calculs de la v1, au centime près              | faite |
+| 3     | API : comptes, sociétés, fichiers, banque, lecture des justificatifs       | faite |
+| 4     | Écrans : les 12 onglets, utilisables sur téléphone                         | faite |
+| 5     | Migration des données de la v1, déploiement et bascule                     | faite |
+
+Le code des cinq étapes est écrit et vérifié. **La bascule elle-même reste à faire, par toi,
+quand tu le décides** : le guide [BASCULE.md](BASCULE.md) t'y emmène pas à pas.
 
 ## Ce qu'il y a dans ce dossier
 
@@ -23,13 +26,15 @@ v2/
   apps/api/            API : NestJS, Prisma (PostgreSQL), Redis et BullMQ (tâches de fond)
   apps/web/            site : Next.js, Tailwind CSS, shadcn/ui, Auth.js, Recharts
   apps/web/e2e/        parcours de bout en bout, joués dans un vrai navigateur (Playwright)
-  docker-compose.yml   base, Redis, API et site, déployables par Coolify
+  docker-compose.yml   base (et sa copie quotidienne), Redis, API et site, déployables par Coolify
   .env.example         la liste des variables d'environnement
+  BASCULE.md           le guide pas à pas : adresse de test, reprise des données, bascule, retour
 ```
 
 Les vérifications automatiques sont dans `.github/workflows/v2.yml` (à la racine du dépôt).
 Elles tournent à chaque pull request : types, lint, tests, parcours dans un vrai navigateur,
-puis construction et démarrage des images Docker.
+puis construction et démarrage des images Docker, et répétition complète de la bascule depuis
+la v1.
 
 ## Le moteur comptable (`packages/engine`)
 
@@ -334,6 +339,72 @@ schéma PostgreSQL `parcours` et la base Redis n° 13 sont remis à zéro
     total gardent une marge sur téléphone ; les cookies de session sont `Secure`, donc le site
     s'ouvre en HTTPS, ou sur `http://localhost` avec Chrome, Edge ou Firefox.
 
+## La reprise des données de la v1 (`apps/api/src/reprise`)
+
+La commande `import-v1` lit le dossier de données de la v1 et l'écrit dans la base de la v2. Le
+guide [BASCULE.md](BASCULE.md) dit comment s'en servir sur Coolify. Sans conteneur :
+
+```bash
+cd v2/apps/api
+npm run build
+node dist/scripts/import-v1.js --source /dossier/de/la/v1 --essai    # essai à blanc : rien n'est écrit
+node dist/scripts/import-v1.js --source /dossier/de/la/v1            # reprise
+node dist/scripts/import-v1.js --aide                                # toutes les options
+```
+
+### Ce qu'elle lit, et ce qu'elle en fait
+
+| Dans le dossier de la v1                   | Dans la v2                                                                                                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `db.json`, `societes/*.json`               | Les sociétés, avec toutes leurs fiches et leurs réglages. Les identifiants de la v1 sont gardés.                                                            |
+| `utilisateurs.json`                        | Les comptes, leurs droits et leur double authentification. Le mot de passe reste celui de la v1 : il est rangé en argon2id à la première connexion réussie. |
+| `securite.json`                            | La double authentification de l'administrateur principal. Son mot de passe est celui de la variable `COMPTA_PASSWORD` de la v2.                             |
+| `justificatifs/`, `fichiers-societes.json` | Les fichiers déposés, copiés dans le dossier de la v2 et rattachés à leur société. Un fichier sans société connue va à la société principale, comme en v1.  |
+| `connexions.log`                           | Les 12 derniers mois du journal de sécurité.                                                                                                                |
+
+Les copies quotidiennes de la v1 (`sauvegardes/`) et les connexions en cours ne sont pas
+reprises : chacun se reconnecte une fois.
+
+### Ce que la reprise garantit
+
+- **La v1 est seulement lue.** Aucun fichier de son dossier n'est modifié.
+- **Tout ou rien.** Tout est écrit dans une seule transaction, puis relu et comparé à la v1
+  avant d'être validé : fiches une par une, nombre d'éléments, totaux, comptes, fichiers. À la
+  moindre différence, rien n'est gardé.
+- **Rejouable.** La reprise peut être relancée autant de fois qu'on veut : elle ne crée jamais
+  de doublon, et ne récrit pas une société qui n'a changé ni dans la v1 ni dans la v2.
+- **Rien n'est écrasé sans accord.** Si une société ou un compte a été modifié dans la v2
+  depuis la dernière reprise, la reprise s'arrête sans rien écrire. L'option `--remplacer`
+  donne l'accord de remettre les données de la v1 à la place.
+- **Ce qui n'existe que dans la v2 n'est pas touché** (une société ou un compte créés dans la
+  v2).
+
+### Le rapport
+
+La commande affiche un rapport en français (et le garde dans un fichier avec `--rapport`). Pour
+chaque société : le nombre d'éléments de chaque sorte dans la v1 et dans la v2, puis le
+**contrôle des totaux avant et après**, année par année : chiffre d'affaires, TVA collectée, TVA
+déductible, TVA à payer, lignes et mouvements de banque, solde bancaire connu. Viennent ensuite
+les comptes, les fichiers et le journal. Les totaux « avant » sont calculés par le moteur sur
+les données lues dans la v1, les totaux « après » sur ce que la v2 relit dans sa base.
+
+Le code de sortie vaut 0 si tout va bien, 1 en cas d'erreur, 2 si la reprise est refusée (la v2
+a été modifiée), 3 si des différences ont été trouvées ou si des éléments manquaient.
+
+### Comment la reprise est vérifiée
+
+- **`apps/api/test/reprise.spec.ts`** lance le vrai `server.js` de la v1, le remplit par ses
+  propres routes avec des données inventées (quatre sociétés, des comptes de chaque rôle, des
+  fichiers, la double authentification, des codes de secours utilisés, un compte créé par
+  l'inscription publique), puis reprend son dossier. Les tests vérifient ensuite, à travers
+  l'API de la v2 : mêmes fiches, mêmes versions, mêmes droits, mêmes mots de passe, même
+  téléphone pour la double authentification, mêmes fichiers à l'octet près. Ils rejouent la
+  reprise, modifient la v2 puis la v1, abîment la copie, et vérifient à chaque fois le résultat.
+- **GitHub Actions, contrôle « Docker »** : la v1 tourne dans son image de production, la v2
+  dans les siennes, et la bascule est répétée du début à la fin **avec les commandes du guide,
+  telles qu'elles y sont écrites** (`apps/api/scripts/jouer-le-guide.sh`) : copie, reprise,
+  vérification de la v2, sauvegarde puis remise en place de la v2, retour à la v1.
+
 ## Les règles du projet
 
 - **La v1 est la référence.** Chaque calcul de la v2 doit donner le même résultat que la v1, au
@@ -450,4 +521,14 @@ cd v2/apps/web
 COMPTA_PASSWORD="le mot de passe de l'administrateur" node scripts/essai-site.mjs
 ```
 
-Le déploiement sur Coolify et la bascule depuis la v1 seront décrits pas à pas à l'étape 5.
+### Les sauvegardes
+
+Le service `sauvegarde` de `docker-compose.yml` fait une copie de la base par jour dans le
+volume `sauvegardes` (les copies de plus d'un mois sont effacées, sauf celle du 1er de chaque
+mois). [BASCULE.md](BASCULE.md) explique comment faire une copie à la demande, la rapatrier, et
+la remettre en place.
+
+### Sur Coolify
+
+Le déploiement à une adresse de test, la reprise des données de la v1, la bascule et le retour
+arrière sont décrits pas à pas dans [BASCULE.md](BASCULE.md).
