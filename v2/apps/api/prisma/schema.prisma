@@ -1,0 +1,913 @@
+// Base de données de Ma compta (v2).
+//
+// Principes :
+// - une table par type de donnée de la v1, avec les mêmes noms de champs, pour
+//   que la reprise des données et la comparaison des calculs restent simples ;
+// - chaque ligne appartient à une société : la clé est (societeId, id) et les
+//   identifiants de la v1 sont gardés tels quels (les numéros de pièce du
+//   journal en dépendent) ;
+// - les montants, quantités et taux sont des décimaux exacts, jamais des
+//   flottants. Un champ vide reste vide (NULL) : la v1 distingue « pas de
+//   valeur » de « zéro » ;
+// - les dates saisies ou lues sur un document sont du texte AAAA-MM-JJ, comme en
+//   v1 (une date lue par l'OCR peut être incomplète) ; les mois sont AAAA-MM ;
+// - les liens qui peuvent pointer dans le vide en v1 (paiement ↔ facture,
+//   justificatif ↔ paiement…) sont de simples identifiants, sans clé étrangère ;
+// - `extra` garde les champs inconnus d'anciennes versions, pour ne rien perdre.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Comptes et sécurité ─────────────────────────
+
+enum Role {
+  SUPERADMIN
+  CLIENT
+  COMPTABLE
+}
+
+model Utilisateur {
+  id                String    @id @default(cuid())
+  /// Identifiant de connexion en minuscules : l'e-mail, ou `admin` pour l'administrateur principal.
+  identifiant       String    @unique
+  nom               String    @default("")
+  role              Role      @default(CLIENT)
+  /// Administrateur principal, créé au premier démarrage : ni supprimé ni rétrogradé.
+  principal         Boolean   @default(false)
+  /// Lecture seule : aucune écriture n'est acceptée.
+  lecture           Boolean   @default(false)
+  /// Hachage du mot de passe : argon2id, ou `scrypt-v1$sel$hachage` repris de la v1
+  /// (remplacé par argon2id au premier login réussi).
+  motDePasse        String
+  /// Administrateur principal : hachage du mot de passe d'environnement déjà appliqué.
+  motDePasseEnv     String?
+  /// Compteur de révocation : une session ouverte avec une autre valeur est refusée.
+  generation        Int       @default(1)
+  /// Compte créé par la page d'inscription publique.
+  inscrit           Boolean   @default(false)
+  /// Double authentification (TOTP) : secret chiffré, activé ou non, dernier pas accepté.
+  totpActif         Boolean   @default(false)
+  totpSecret        String?
+  totpEnAttente     String?
+  totpDernierPas    Int       @default(0)
+  creeLe            DateTime  @default(now())
+  modifieLe         DateTime  @updatedAt
+  derniereConnexion DateTime?
+
+  codesSecours CodeSecours[]
+  sessions     Session[]
+  acces        AccesSociete[]
+
+  @@map("utilisateurs")
+}
+
+/// Codes de secours de la double authentification (hachés, à usage unique).
+model CodeSecours {
+  id            String    @id @default(cuid())
+  utilisateurId String
+  /// SHA-256 du code sans tiret, comme en v1.
+  hachage       String
+  utiliseLe     DateTime?
+
+  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+
+  @@index([utilisateurId])
+  @@map("codes_secours")
+}
+
+/// Session ouverte. Le jeton n'est jamais stocké, seulement son empreinte.
+model Session {
+  id            String   @id @default(cuid())
+  /// SHA-256 du jeton de session.
+  jeton         String   @unique
+  utilisateurId String
+  /// Valeur de `Utilisateur.generation` à l'ouverture.
+  generation    Int
+  creeLe        DateTime @default(now())
+  vueLe         DateTime @default(now())
+  expireLe      DateTime
+  ip            String?
+  agent         String?
+
+  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+
+  @@index([utilisateurId])
+  @@index([expireLe])
+  @@map("sessions")
+}
+
+/// Sociétés autorisées d'un client ou d'un comptable (un super administrateur les voit toutes).
+model AccesSociete {
+  utilisateurId String
+  societeId     String
+  creeLe        DateTime @default(now())
+
+  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  societe     Societe     @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([utilisateurId, societeId])
+  @@index([societeId])
+  @@map("acces_societes")
+}
+
+/// Journal des connexions et des actions sensibles, lu par les super administrateurs.
+/// Sans clé étrangère : une ligne survit à la suppression du compte ou de la société.
+model JournalSecurite {
+  id            String   @id @default(cuid())
+  date          DateTime @default(now())
+  /// connexion, inscription, mot_de_passe, role, compte, double_auth, sessions, societe…
+  type          String
+  succes        Boolean  @default(true)
+  motif         String?
+  identifiant   String?
+  utilisateurId String?
+  societeId     String?
+  ip            String?
+  agent         String?
+  details       Json?
+
+  @@index([date])
+  @@index([identifiant])
+  @@map("journal_securite")
+}
+
+// ───────────────────────── Société et réglages ─────────────────────────
+
+/// Une société et sa fiche (`config/societe` en v1).
+model Societe {
+  /// `main` pour la société principale de la v1, sinon 12 caractères hexadécimaux.
+  id            String   @id
+  /// Compteur de modifications, augmenté à chaque écriture (comme `version` en v1).
+  version       Int      @default(0)
+  /// Nom donné à la création, avant que la fiche soit remplie.
+  nomProvisoire String?
+  nom           String?
+  forme         String?
+  adr           String?
+  ville         String?
+  siret         String?
+  /// Numéro de TVA intracommunautaire.
+  tvai          String?
+  rcs           String?
+  iban          String?
+  mail          String?
+  /// Préfixe et prochain numéro des factures.
+  pref          String?
+  next          Int?
+  /// Délai de paiement en jours.
+  delai         Int?
+  /// Préfixe et prochain numéro des devis.
+  prefDevis     String?
+  nextDevis     Int?
+  /// Solde bancaire connu et sa date (relevé ou Qonto).
+  soldeBanque   Decimal?
+  soldeDate     String?
+  /// Impôt sur les sociétés : taux réduit (`oui` ou `non`) et plafond du taux réduit.
+  isReduit      String?
+  isPlafond     Decimal?
+  /// Code APE.
+  naf           String?
+  convention    String?
+  idcc          String[]
+  /// Date de création de la société.
+  creation      String?
+  dirigeant     String?
+  /// Textes de la plaquette pour la banque.
+  presentation  String?
+  demande       String?
+  /// Prévoyance de la convention collective, en % du brut : non-cadres et cadres.
+  prevNcSal     Decimal?
+  prevNcPat     Decimal?
+  prevCaSal     Decimal?
+  prevCaPat     Decimal?
+  extra         Json?
+  creeLe        DateTime @default(now())
+  modifieLe     DateTime @updatedAt
+
+  acces        AccesSociete[]
+  ouverture    BilanOuverture?
+  social       ConfigSociale?
+  taux         TauxPaie?
+  qonto        QontoEtat?
+  qontoComptes QontoCompte[]
+  factures     Facture[]
+  devis        Devis[]
+  achats       Achat[]
+  banque       LigneBanque[]
+  clients      Client[]
+  bulletins    Bulletin[]
+  produits     Produit[]
+  pieces       Piece[]
+  salaries     Salarie[]
+  documents    Document[]
+  immos        Immobilisation[]
+  odinv        EcritureInventaire[]
+  fichiers     Fichier[]
+
+  @@map("societes")
+}
+
+/// Bilan d'ouverture : chiffres au 1er janvier du premier exercice suivi (`config/ouverture`).
+model BilanOuverture {
+  societeId      String   @id
+  annee          Int?
+  capital        Decimal?
+  reserveLegale  Decimal?
+  reserves       Decimal?
+  ran            Decimal?
+  immoBrut       Decimal?
+  immoAmort      Decimal?
+  immoFin        Decimal?
+  banque         Decimal?
+  clients        Decimal?
+  autresCreances Decimal?
+  emprunts       Decimal?
+  fournisseurs   Decimal?
+  cca            Decimal?
+  autresDettes   Decimal?
+  extra          Json?
+  modifieLe      DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@map("bilans_ouverture")
+}
+
+/// Organismes sociaux de la société (`config/social`).
+model ConfigSociale {
+  societeId     String   @id
+  retraite      String?
+  retraiteNum   String?
+  prevoyance    String?
+  prevoyanceNum String?
+  mutuelle      String?
+  mutuelleNum   String?
+  sante         String?
+  santeTel      String?
+  /// Salariés sur des chantiers du BTP : `oui` ou `non`.
+  btp           String?
+  extra         Json?
+  modifieLe     DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@map("config_sociale")
+}
+
+/// Taux de paie modifiés par la société (`config/taux`). Un champ vide prend la
+/// valeur par défaut du moteur (taux 2026 de la v1).
+model TauxPaie {
+  societeId     String   @id
+  /// Date de mise à jour des taux, AAAA-MM-JJ.
+  maj           String?
+  smicH         Decimal?
+  smicJanAn     Decimal?
+  pmss          Decimal?
+  heuresMois    Decimal?
+  effectif      Decimal?
+  at            Decimal?
+  malPat        Decimal?
+  vplSal        Decimal?
+  vplPat        Decimal?
+  vdpSal        Decimal?
+  vdpPat        Decimal?
+  afPat         Decimal?
+  chomPat       Decimal?
+  agsPat        Decimal?
+  csaPat        Decimal?
+  fnalPat       Decimal?
+  t1Sal         Decimal?
+  t1Pat         Decimal?
+  ceg1Sal       Decimal?
+  ceg1Pat       Decimal?
+  t2Sal         Decimal?
+  t2Pat         Decimal?
+  ceg2Sal       Decimal?
+  ceg2Pat       Decimal?
+  cetSal        Decimal?
+  cetPat        Decimal?
+  formPat       Decimal?
+  apprPat       Decimal?
+  dialPat       Decimal?
+  csgD          Decimal?
+  csgND         Decimal?
+  crds          Decimal?
+  assietteCsg   Decimal?
+  rgTmin        Decimal?
+  rgTdelta      Decimal?
+  rgP           Decimal?
+  rgSmicCourant Decimal?
+  hsRedSal      Decimal?
+  hsDeducPat    Decimal?
+  cfpBulletin   Decimal?
+  extra         Json?
+  modifieLe     DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@map("taux_paie")
+}
+
+/// État de la synchronisation Qonto (`config/qonto`).
+model QontoEtat {
+  societeId String   @id
+  /// Dernière synchronisation réussie et dernier essai (dates ISO).
+  lastSync  String?
+  lastTry   String?
+  error     String?
+  /// Bilan du dernier passage (nombre d'opérations, de justificatifs…).
+  dernier   Json?
+  modifieLe DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@map("qonto_etat")
+}
+
+/// Comptes Qonto vus à la dernière synchronisation (IBAN masqué).
+model QontoCompte {
+  societeId String
+  rang      Int
+  nom       String?
+  iban      String?
+  solde     Decimal?
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([societeId, rang])
+  @@map("qonto_comptes")
+}
+
+// ───────────────────────── Ventes ─────────────────────────
+
+model Facture {
+  societeId    String
+  id           String
+  numero       String?
+  client       String?
+  clientSiret  String?
+  clientTva    String?
+  clientAdr    String?
+  date         String?
+  echeance     String?
+  /// Taux de TVA en % (vide = 20).
+  taux         Decimal?
+  payee        Boolean  @default(false)
+  datePaiement String?
+  /// Dates des relances envoyées.
+  relances     String[]
+  /// Numéro du devis d'origine.
+  devisNum     String?
+  /// Facture importée (PDF, photo, XML, CSV) : fichier d'origine et totaux lus.
+  importee     Boolean  @default(false)
+  fichierId    String?
+  fichierNom   String?
+  totauxHt     Decimal?
+  totauxTva    Decimal?
+  totauxTtc    Decimal?
+  extra        Json?
+  creeLe       DateTime @default(now())
+  modifieLe    DateTime @updatedAt
+
+  societe Societe        @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  lignes  FactureLigne[]
+
+  @@id([societeId, id])
+  @@index([societeId, date])
+  @@index([societeId, numero])
+  @@map("factures")
+}
+
+model FactureLigne {
+  societeId String
+  factureId String
+  rang      Int
+  desc      String?  @map("designation")
+  qte       Decimal?
+  pu        Decimal?
+  /// Produit du stock, s'il y en a un.
+  pid       String?
+  extra     Json?
+
+  facture Facture @relation(fields: [societeId, factureId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, factureId, rang])
+  @@map("facture_lignes")
+}
+
+model Devis {
+  societeId   String
+  id          String
+  numero      String?
+  client      String?
+  clientSiret String?
+  clientTva   String?
+  clientAdr   String?
+  date        String?
+  validite    String?
+  taux        Decimal?
+  /// envoye, accepte, refuse ou facture.
+  statut      String?
+  /// Numéro de la facture créée à partir du devis.
+  factureNum  String?
+  extra       Json?
+  creeLe      DateTime @default(now())
+  modifieLe   DateTime @updatedAt
+
+  societe Societe      @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  lignes  DevisLigne[]
+
+  @@id([societeId, id])
+  @@index([societeId, date])
+  @@map("devis")
+}
+
+model DevisLigne {
+  societeId String
+  devisId   String
+  rang      Int
+  desc      String?  @map("designation")
+  qte       Decimal?
+  pu        Decimal?
+  pid       String?
+  extra     Json?
+
+  devis Devis @relation(fields: [societeId, devisId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, devisId, rang])
+  @@map("devis_lignes")
+}
+
+model Client {
+  societeId String
+  id        String
+  nom       String?
+  siret     String?
+  tva       String?
+  email     String?
+  tel       String?
+  adresse   String?
+  extra     Json?
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([societeId, id])
+  @@map("clients")
+}
+
+// ───────────────────────── Achats, imports et stock ─────────────────────────
+
+model Achat {
+  societeId   String
+  id          String
+  /// import (hors UE), france (France et UE) ou frais (transitaire, transport…).
+  type        String?
+  date        String?
+  fournisseur String?
+  libelle     String?
+  ht          Decimal?
+  tva         Decimal?
+  /// Import : droits de douane, base de la TVA et TVA autoliquidée.
+  droits      Decimal?
+  base        Decimal?
+  tvaImport   Decimal?
+  /// Catégorie comptable choisie (sinon 607 ou 6241 selon le type).
+  cat         String?
+  /// Fichier joint.
+  justifId    String?
+  justifNom   String?
+  extra       Json?
+  creeLe      DateTime @default(now())
+  modifieLe   DateTime @updatedAt
+
+  societe  Societe        @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  produits AchatProduit[]
+
+  @@id([societeId, id])
+  @@index([societeId, date])
+  @@map("achats")
+}
+
+/// Produits entrés en stock par un achat.
+model AchatProduit {
+  societeId String
+  achatId   String
+  rang      Int
+  pid       String?
+  qte       Decimal?
+  montant   Decimal?
+  extra     Json?
+
+  achat Achat @relation(fields: [societeId, achatId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, achatId, rang])
+  @@map("achat_produits")
+}
+
+model Produit {
+  societeId String
+  id        String
+  nom       String?
+  ref       String?
+  prixVente Decimal?
+  /// Seuil d'alerte de stock.
+  seuil     Decimal?
+  /// Stock de départ et son coût unitaire.
+  stockInit Decimal?
+  coutInit  Decimal?
+  extra     Json?
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([societeId, id])
+  @@map("produits")
+}
+
+// ───────────────────────── Banque et justificatifs ─────────────────────────
+
+/// Une opération bancaire (`banque` en v1).
+model LigneBanque {
+  societeId     String
+  id            String
+  date          String?
+  libelle       String?
+  /// Positif pour un encaissement, négatif pour une dépense.
+  montant       Decimal?
+  /// Classement : `inv` (facture), `buy` (achat) ou `other` (catégorie ou compte).
+  lienType      String?
+  lienId        String?
+  /// Un virement pour plusieurs factures.
+  lienIds       String[]
+  /// Rapprochement fait automatiquement.
+  lienAuto      Boolean?
+  lienLab       String?
+  /// Justificatif rattaché : fichier, nom et pièce.
+  justifId      String?
+  justifNom     String?
+  justifPieceId String?
+  qontoId       String?
+  /// TVA de l'opération (donnée par Qonto ou lue sur le justificatif).
+  tva           Decimal?
+  operation     String?
+  note          String?
+  extra         Json?
+  creeLe        DateTime @default(now())
+  modifieLe     DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([societeId, id])
+  @@index([societeId, date])
+  @@index([societeId, qontoId])
+  @@map("banque")
+}
+
+/// Un justificatif déposé et ce qui a été lu dessus (`pieces` en v1).
+model Piece {
+  societeId         String
+  id                String
+  fileId            String?
+  name              String?
+  mime              String?
+  /// Date de dépôt, AAAA-MM-JJ.
+  ajoute            String?
+  /// a_lire, lue, a_saisir ou erreur.
+  status            String?
+  err               String?
+  /// achat, vente, avoir ou autre.
+  sens              String?
+  fournisseur       String?
+  numero            String?
+  date              String?
+  echeance          String?
+  ht                Decimal?
+  tva               Decimal?
+  ttc               Decimal?
+  /// Montant deviné quand le total n'a pas été trouvé.
+  ttcGuess          Decimal?
+  devise            String?
+  description       String?
+  categorie         String?
+  /// Lecture sûre (facture électronique, saisie) ou non (OCR). Vide = inconnu.
+  fiable            Boolean?
+  /// Qui a lu : le texte du PDF, l'OCR, l'IA, Qonto, toi…
+  par               String?
+  /// Texte lu. Vide (NULL) = jamais lu avec la lecture actuelle.
+  texte             String?
+  /// Montants repérés sur le document.
+  montants          Decimal[]
+  /// Paiement rattaché et achat créé à partir de la pièce.
+  bankId            String?
+  achatId           String?
+  qontoAttachmentId String?
+  qontoInvoiceId    String?
+  /// Paiement proposé par l'IA.
+  iaPaiement        String?
+  extra             Json?
+  creeLe            DateTime  @default(now())
+  modifieLe         DateTime  @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([societeId, id])
+  @@index([societeId, bankId])
+  @@index([societeId, fileId])
+  @@map("pieces")
+}
+
+/// Un fichier déposé. Le contenu est sur disque, hors du dossier web ; cette
+/// ligne dit à quelle société il appartient, et sert au contrôle d'accès.
+model Fichier {
+  /// 32 caractères hexadécimaux + extension, comme en v1.
+  id        String   @id
+  societeId String
+  mime      String
+  taille    Int
+  /// SHA-256 du contenu.
+  empreinte String?
+  /// Compte qui a déposé le fichier (sans clé étrangère).
+  deposePar String?
+  creeLe    DateTime @default(now())
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@index([societeId])
+  @@map("fichiers")
+}
+
+// ───────────────────────── Social ─────────────────────────
+
+model Salarie {
+  societeId       String
+  id              String
+  nom             String?
+  emploi          String?
+  classification  String?
+  entree          String?
+  sortie          String?
+  contrat         String?
+  /// noncadre ou cadre.
+  statut          String?
+  sexe            String?
+  naissance       String?
+  nationalite     String?
+  titreType       String?
+  titreNum        String?
+  /// Suivi médical : vip, vipa ou sir.
+  suivi           String?
+  secu            String?
+  salaireBase     Decimal?
+  heures          Decimal?
+  tauxHoraire     Decimal?
+  /// Taux d'impôt à la source, en %.
+  pas             Decimal?
+  /// Taux accident du travail propre au salarié, en % (sinon celui de la société).
+  at              Decimal?
+  mutuelleSal     Decimal?
+  mutuellePat     Decimal?
+  /// Prévoyance en % du brut, puis en euros par mois.
+  prevSalPct      Decimal?
+  prevPatPct      Decimal?
+  prevSal         Decimal?
+  prevPat         Decimal?
+  /// Carte BTP.
+  carteNumero     String?
+  carteDemande    String?
+  carteRecue      String?
+  carteExpiration String?
+  carteDesactivee Boolean?
+  extra           Json?
+  creeLe          DateTime @default(now())
+  modifieLe       DateTime @updatedAt
+
+  societe Societe          @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  visites VisiteMedicale[]
+
+  @@id([societeId, id])
+  @@map("salaries")
+}
+
+model VisiteMedicale {
+  societeId String
+  salarieId String
+  /// Clé de la visite dans la fiche du salarié (`k` en v1).
+  k         String
+  rang      Int
+  date      String?
+  type      String?
+  avis      String?
+  prochaine String?
+  extra     Json?
+
+  salarie Salarie @relation(fields: [societeId, salarieId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, salarieId, rang])
+  @@map("visites_medicales")
+}
+
+/// Un bulletin de paie (`paie` en v1) : saisi à la main, calculé, ou repris d'une DSN.
+model Bulletin {
+  societeId   String
+  id          String
+  /// AAAA-MM.
+  mois        String?
+  salarie     String?
+  salId       String?
+  brut        Decimal?
+  net         Decimal?
+  /// Impôt prélevé à la source.
+  pas         Decimal?
+  /// Cotisations salariales. Vide = la v1 les déduit (brut − net − impôt).
+  cotSal      Decimal?
+  cotPat      Decimal?
+  /// Bulletin calculé par le logiciel.
+  genere      Boolean  @default(false)
+  datePaie    String?
+  /// Date des taux utilisés.
+  tauxMaj     String?
+  /// Variables du mois saisies pour le calcul.
+  varMois     String?
+  varHs25     Decimal?
+  varHs50     Decimal?
+  varPrime    Decimal?
+  varAbsence  Decimal?
+  varDatePaie String?
+  /// Reprise d'une DSN : fichier et montants déclarés (net, impôt, net fiscal, brut).
+  dsnFichier  String?
+  dsnNet      Decimal?
+  dsnPas      Decimal?
+  dsnRnf      Decimal?
+  dsnBrut     Decimal?
+  extra       Json?
+  creeLe      DateTime @default(now())
+  modifieLe   DateTime @updatedAt
+
+  societe Societe         @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  detail  BulletinDetail?
+  lignes  BulletinLigne[]
+
+  @@id([societeId, id])
+  @@index([societeId, mois])
+  @@map("bulletins")
+}
+
+/// Résultat du calcul gardé avec le bulletin, pour le réimprimer à l'identique.
+model BulletinDetail {
+  societeId  String
+  bulletinId String
+  brut       Decimal?
+  base       Decimal?
+  hs25       Decimal?
+  hs50       Decimal?
+  prime      Decimal?
+  abs        Decimal?
+  heures     Decimal?
+  tauxH      Decimal?
+  cotSal     Decimal?
+  cotPat     Decimal?
+  netAvant   Decimal?
+  netImp     Decimal?
+  /// Taux et montant de l'impôt à la source.
+  pasT       Decimal?
+  pas        Decimal?
+  net        Decimal?
+  netSocial  Decimal?
+  cout       Decimal?
+  pmss       Decimal?
+  extra      Json?
+
+  bulletin Bulletin @relation(fields: [societeId, bulletinId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, bulletinId])
+  @@map("bulletin_details")
+}
+
+/// Une ligne de cotisation du bulletin.
+model BulletinLigne {
+  societeId  String
+  bulletinId String
+  rang       Int
+  /// Groupe (Santé, Retraite, Famille…) et libellé.
+  g          String?
+  lab        String?
+  base       Decimal?
+  /// Taux salarié et employeur en %, puis montants.
+  ts         Decimal?
+  tp         Decimal?
+  s          Decimal?
+  p          Decimal?
+  extra      Json?
+
+  bulletin Bulletin @relation(fields: [societeId, bulletinId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, bulletinId, rang])
+  @@map("bulletin_lignes")
+}
+
+// ───────────────────────── Documents ─────────────────────────
+
+/// Dossier permanent et attestations, avec leurs anciennes versions.
+model Document {
+  societeId     String
+  id            String
+  type          String?
+  nom           String?
+  dateDoc       String?
+  /// Date de fin de validité.
+  expire        String?
+  note          String?
+  fichierId     String?
+  fichierNom    String?
+  fichierType   String?
+  fichierTaille Int?
+  /// Date de dépôt (date ISO complète).
+  ajoute        String?
+  /// Ancienne version gardée : identifiant de la lignée et date de remplacement.
+  archive       Boolean  @default(false)
+  lignee        String?
+  remplaceLe    String?
+  extra         Json?
+  creeLe        DateTime @default(now())
+  modifieLe     DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([societeId, id])
+  @@map("documents")
+}
+
+// ───────────────────────── Comptabilité ─────────────────────────
+
+model Immobilisation {
+  societeId   String
+  id          String
+  libelle     String?
+  compte      String?
+  /// Valeur d'achat hors taxes.
+  valeur      Decimal?
+  dateAcq     String?
+  dateService String?
+  /// Durée en années.
+  duree       Decimal?
+  /// lineaire ou degressif.
+  mode        String?
+  /// Payée hors banque : l'écriture d'achat est passée par le logiciel.
+  horsBanque  Boolean  @default(false)
+  tva         Decimal?
+  bankId      String?
+  /// Vente ou mise au rebut.
+  sortieDate  String?
+  sortiePrix  Decimal?
+  extra       Json?
+  creeLe      DateTime @default(now())
+  modifieLe   DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([societeId, id])
+  @@map("immobilisations")
+}
+
+/// Écriture d'inventaire saisie (`odinv` en v1) : dépréciation, provision,
+/// charge à payer, produit à recevoir, charge ou produit constaté d'avance,
+/// congés payés, créance irrécouvrable.
+model EcritureInventaire {
+  societeId String
+  id        String
+  type      String?
+  annee     Int?
+  libelle   String?
+  montant   Decimal?
+  tva       Decimal?
+  compte    String?
+  /// Taux de charges sociales des congés payés, en %.
+  taux      Decimal?
+  /// Facture concernée.
+  ref       String?
+  /// Part dépréciée, en %.
+  pct       Decimal?
+  /// Clé qui relie une provision d'une année à l'autre.
+  cle       String?
+  ttc       Decimal?
+  douteuse  Boolean?
+  extra     Json?
+  creeLe    DateTime @default(now())
+  modifieLe DateTime @updatedAt
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([societeId, id])
+  @@index([societeId, annee])
+  @@map("ecritures_inventaire")
+}
