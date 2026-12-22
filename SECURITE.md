@@ -2,7 +2,8 @@
 
 ## Ce que fait le logiciel
 
-- **Rien n'est servi sans connexion.** Le code de l'application, les données et les fichiers ne sont envoyés qu'après la connexion. Un visiteur non connecté ne voit que la page de connexion.
+- **Rien n'est servi sans connexion.** Le code de l'application est réparti en 14 fichiers (une page HTML sans code, une feuille de style, 12 fichiers de programme). Ces fichiers, les données et les justificatifs ne sont envoyés qu'après la connexion. Un visiteur non connecté ne voit que la page de connexion.
+- **Aucun code dans la page.** La politique de sécurité du navigateur n'autorise que les fichiers de programme du serveur, plus les bibliothèques PDF de cdnjs. Un code malveillant glissé dans une facture, un libellé bancaire ou un nom de client ne peut pas s'exécuter.
 - **Double authentification (TOTP).** Elle s'active dans Société, puis « Sécurité de mon compte ». Ensuite, il faut le mot de passe et le code à 6 chiffres du téléphone (Google Authenticator, Microsoft Authenticator, Authy). 10 codes de secours, à usage unique, sont fournis.
 - **Attaques de mots de passe.**
   - Au bout de 10 échecs en 15 minutes, l'adresse IP est bloquée.
