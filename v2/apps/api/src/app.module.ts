@@ -1,10 +1,37 @@
 import { Module } from '@nestjs/common';
+import { AnnuaireModule } from './annuaire/annuaire.module';
+import { AuthModule } from './auth/auth.module';
+import { CalculsModule } from './calculs/calculs.module';
+import { CommunModule } from './commun/commun.module';
 import { ConfigurationModule } from './config/configuration';
+import { DossierModule } from './dossier/dossier.module';
+import { FichiersModule } from './fichiers/fichiers.module';
+import { LectureModule } from './lecture/lecture.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { QontoModule } from './qonto/qonto.module';
+import { RapprochementModule } from './rapprochement/rapprochement.module';
 import { RedisModule } from './redis/redis.module';
 import { SanteModule } from './sante/sante.module';
+import { SecuriteModule } from './securite/securite.module';
+import { TachesModule } from './taches/taches.module';
 
 @Module({
-  imports: [ConfigurationModule, PrismaModule, RedisModule, SanteModule],
+  imports: [
+    ConfigurationModule,
+    CommunModule,
+    PrismaModule,
+    RedisModule,
+    TachesModule,
+    SecuriteModule,
+    SanteModule,
+    AuthModule,
+    DossierModule,
+    FichiersModule,
+    CalculsModule,
+    AnnuaireModule,
+    LectureModule,
+    RapprochementModule,
+    QontoModule,
+  ],
 })
 export class AppModule {}
