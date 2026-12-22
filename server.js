@@ -404,7 +404,7 @@ setInterval(() => hits.clear(), 60e3).unref();
 
 // ---------- utilitaires HTTP ----------
 const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Permitted-Cross-Domain-Policies': 'none' };
-const CSP_PAGE = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://recherche-entreprises.api.gouv.fr https://cdnjs.cloudflare.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-src 'self' blob:; object-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP_PAGE = "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://recherche-entreprises.api.gouv.fr https://cdnjs.cloudflare.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-src 'self' blob:; object-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const CSP_LOGIN = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 function send(res, code, body, type = 'application/json; charset=utf-8', extra = {}) {
   const h = Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-store' }, SEC_HEADERS, extra);
@@ -535,6 +535,13 @@ const server = http.createServer(async (req, res) => {
       const first = (user.societes || []).find(id => storeOf(id));
       if (!first) return send(res, 403, loginPage('Aucune société ne t\'est encore ouverte. Demande l\'accès à l\'administrateur.'), 'text/html; charset=utf-8');
       res.writeHead(303, { Location: '/?s=' + first }); return res.end();
+    }
+    // fichiers de l'application (code et styles), envoyés seulement après la connexion
+    const ma = p.match(/^\/assets\/([0-9a-z-]+\.[0-9a-f]{10}\.(js|css))$/);
+    if (ma && req.method === 'GET') {
+      const f = path.join(PUBLIC, 'assets', ma[1]);
+      if (!fs.existsSync(f)) return send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
+      return send(res, 200, fs.readFileSync(f), ma[2] === 'js' ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8', { 'Cache-Control': 'private, max-age=31536000, immutable' });
     }
     if (p === '/' || p === '/index.html') return send(res, 200, fs.readFileSync(path.join(PUBLIC, 'index.html')), 'text/html; charset=utf-8', { 'Content-Security-Policy': CSP_PAGE });
 
