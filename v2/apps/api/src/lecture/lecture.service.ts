@@ -157,6 +157,22 @@ export class LectureService {
   }
 
   /**
+   * Lit un fichier déjà envoyé comme un justificatif et rend ce qui a été lu,
+   * sans rien enregistrer. Sert à l'import des factures de vente : l'écran
+   * décide ensuite de la facture à créer.
+   */
+  async lireFichier(
+    societeId: string,
+    fichier: { id: string; nom: string; type: string },
+  ): Promise<LecturePiece> {
+    // le fichier doit être celui de cette société
+    await this.fichiers.cheminDe(societeId, fichier.id);
+    const { dossier: d } = await this.dossiers.lire(societeId);
+    const p: Piece = { id: '', ...nouvellePiece(fichier, this.horloge.aujourdhui(), null) };
+    return readPiece(d, p, this.outils(societeId, d, fichier.id));
+  }
+
+  /**
    * Range un fichier déposé parmi les justificatifs : crée sa fiche, « à lire ».
    *
    * @param fichier le fichier déjà envoyé (`POST …/fichiers`)

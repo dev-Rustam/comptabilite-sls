@@ -1,47 +1,33 @@
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
+/** Encadré de la v1 (`.box`). */
 function Card({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="card"
-      className={cn(
-        'border-border bg-card text-card-foreground flex flex-col gap-4 rounded-2xl border p-6',
-        className,
-      )}
+      className={cn('border-border bg-card text-card-foreground mt-5 border p-5', className)}
       {...props}
     />
   );
 }
 
-function CardHeader({ className, ...props }: ComponentProps<'div'>) {
-  return (
-    <div data-slot="card-header" className={cn('flex flex-col gap-1', className)} {...props} />
-  );
-}
-
-function CardTitle({ className, ...props }: ComponentProps<'h2'>) {
-  return (
-    <h2
-      data-slot="card-title"
-      className={cn('font-display text-xl leading-tight font-semibold', className)}
-      {...props}
-    />
-  );
+function CardTitle({ className, ...props }: ComponentProps<'h3'>) {
+  return <h3 data-slot="card-title" className={cn(className)} {...props} />;
 }
 
 function CardDescription({ className, ...props }: ComponentProps<'p'>) {
+  return <p data-slot="card-description" className={cn('aide', className)} {...props} />;
+}
+
+/** Zone vide en pointillés : un titre et une phrase qui dit quoi faire. */
+function Vide({ titre, children }: { titre: string; children?: React.ReactNode }) {
   return (
-    <p
-      data-slot="card-description"
-      className={cn('text-muted-foreground text-sm', className)}
-      {...props}
-    />
+    <div className="border-border text-muted-foreground border-[1.5px] border-dashed px-5 py-9 text-center">
+      <strong className="text-foreground mb-1.5 block text-lg">{titre}</strong>
+      {children}
+    </div>
   );
 }
 
-function CardContent({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="card-content" className={cn('text-sm', className)} {...props} />;
-}
-
-export { Card, CardContent, CardDescription, CardHeader, CardTitle };
+export { Card, CardDescription, CardTitle, Vide };

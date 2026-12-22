@@ -1,3 +1,4 @@
+import type { LecturePiece } from '@compta/engine';
 import { Logger } from '@nestjs/common';
 import { Processor } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
@@ -10,7 +11,8 @@ import { Ouvrier } from '../taches/ouvrier';
 export type TacheLecture =
   | { societeId: string; pieceId: string; mode: ModeLecture; bankId: string | null }
   | { societeId: string; pieceIds: string[] }
-  | { societeId: string; fileId: string };
+  | { societeId: string; fileId: string }
+  | { societeId: string; fichier: { id: string; nom: string; type: string } };
 
 /**
  * Ce que rend une tâche : son résultat, ou l'erreur à montrer (une erreur
@@ -59,7 +61,9 @@ export class LectureProcessor extends Ouvrier {
 
   async process(
     job: Job<TacheLecture>,
-  ): Promise<Rendu<ResultatLecture | null> | Rendu<{ text: string }> | Rendu<LectureIa>> {
+  ): Promise<
+    Rendu<ResultatLecture | null> | Rendu<{ text: string }> | Rendu<LectureIa> | Rendu<LecturePiece>
+  > {
     const d = job.data;
     switch (job.name) {
       case 'justificatif': {
@@ -88,6 +92,10 @@ export class LectureProcessor extends Ouvrier {
       case 'ia': {
         const t = d as Extract<TacheLecture, { fileId: string }>;
         return rendre(() => this.lecture.ia(t.societeId, t.fileId));
+      }
+      case 'fichier': {
+        const t = d as Extract<TacheLecture, { fichier: object }>;
+        return rendre(() => this.lecture.lireFichier(t.societeId, t.fichier));
       }
       default:
         throw new Error(`Tâche de lecture inconnue : ${job.name}`);

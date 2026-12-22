@@ -1,4 +1,4 @@
-import { type OperationPdf, messagesImport, parsePdf } from '@compta/engine';
+import { type LecturePiece, type OperationPdf, messagesImport, parsePdf } from '@compta/engine';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -20,14 +20,16 @@ import { pagesPdf } from './pdf';
 const ATTENTE_MS = 240_000;
 
 const schemaFichier = z.object({ fileId: z.string().regex(ID_FICHIER) });
+const schemaFichierNomme = z.object({
+  id: z.string().regex(ID_FICHIER),
+  nom: z.string().min(1).max(300),
+  type: z.string().max(200).default(''),
+});
 const schemaDepot = z.object({
-  fichier: z.object({
-    id: z.string().regex(ID_FICHIER),
-    nom: z.string().min(1).max(300),
-    type: z.string().max(200).default(''),
-  }),
+  fichier: schemaFichierNomme,
   bankId: z.string().regex(ID_FICHE).nullish(),
 });
+const schemaLecture = z.object({ fichier: schemaFichierNomme });
 
 /** Rend le résultat d'une tâche, ou l'erreur qu'elle a prévue. */
 function resultat<T>(r: Rendu<T>): T {
@@ -86,6 +88,25 @@ export class LectureController {
         'lecture',
         'ocr',
         { societeId, fileId },
+        ATTENTE_MS,
+      ),
+    );
+  }
+
+  /**
+   * Lit un fichier déjà envoyé comme un justificatif (facture électronique,
+   * texte du PDF, OCR, IA) et rend ce qui a été lu, sans rien enregistrer.
+   * Sert à l'import des factures de vente.
+   */
+  @Post('lecture')
+  @HttpCode(200)
+  async lire(@Param('societeId') societeId: string, @Body() corps: unknown): Promise<LecturePiece> {
+    const { fichier } = valider(schemaLecture, corps, 'invalid_argument');
+    return resultat(
+      await this.taches.executer<Rendu<LecturePiece>>(
+        'lecture',
+        'fichier',
+        { societeId, fichier },
         ATTENTE_MS,
       ),
     );

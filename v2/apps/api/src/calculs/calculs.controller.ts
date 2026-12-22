@@ -5,6 +5,8 @@ import {
   type Salarie,
   type TypeExport,
   calcBulletin,
+  fichePlaquette,
+  preparerPlaquette,
 } from '@compta/engine';
 import {
   Body,
@@ -36,7 +38,18 @@ const schemaPeriode = z.object({
   trimestre: entier(0, 4).optional(),
 });
 
-const schemaExport = schemaPeriode.extend({ format: z.enum(['pdf', 'csv', 'json']).optional() });
+/**
+ * `?format=` et, pour la plaquette seulement, la présentation tapée juste avant
+ * de la créer : elle sert à ce tirage sans rien enregistrer, ce qui permet à un
+ * compte en lecture seule de faire sa plaquette, comme en v1.
+ */
+const schemaExport = schemaPeriode.extend({
+  format: z.enum(['pdf', 'csv', 'json']).optional(),
+  presentation: z.string().max(4000).optional(),
+  dirigeant: z.string().max(300).optional(),
+  creation: z.string().max(40).optional(),
+  demande: z.string().max(1000).optional(),
+});
 
 const schemaArchive = z.object({ mode: z.enum(['att', 'cur', 'tout']).optional() });
 
@@ -135,9 +148,28 @@ export class CalculsController {
     @Res({ passthrough: true }) reponse: Response,
   ): Promise<StreamableFile | { nom: string; lignes: unknown[][] }> {
     if (!(DOCUMENTS as readonly string[]).includes(document)) throw introuvable();
-    const { format } = valider(schemaExport, requete, 'invalid_argument');
-    const p = this.periode({ ...(requete as object), format: undefined });
-    const { dossier } = await this.dossier.lire(societeId);
+    const { format, ...saisie } = valider(schemaExport, requete, 'invalid_argument');
+    const p = this.periode({ annee: saisie.annee, trimestre: saisie.trimestre });
+    const lu = await this.dossier.lire(societeId);
+    const { presentation, dirigeant, creation, demande } = saisie;
+    const tapee = [presentation, dirigeant, creation, demande].some((v) => v !== undefined);
+    const connue = fichePlaquette(lu.dossier.cfg);
+    const dossier =
+      document === 'plaquette' && tapee
+        ? {
+            ...lu.dossier,
+            cfg: preparerPlaquette(
+              lu.dossier.cfg,
+              {
+                presentation: presentation ?? connue.presentation,
+                dirigeant: dirigeant ?? connue.dirigeant,
+                creation: creation ?? connue.creation,
+                demande: demande ?? connue.demande,
+              },
+              true,
+            ).cfg,
+          }
+        : lu.dossier;
     if (format === 'json') {
       if (['comptes', 'plaquette', 'fec'].includes(document)) throw introuvable();
       return this.exports.tableau(dossier, document as TypeExport, p.annee, p.trimestre);

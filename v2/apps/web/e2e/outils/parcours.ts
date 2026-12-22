@@ -1,0 +1,343 @@
+import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import {
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  test as base,
+  expect,
+} from '@playwright/test';
+import { ADRESSE_SITE, MOT_DE_PASSE_ADMIN } from './environnement';
+
+/**
+ * Une adresse réservée à la documentation (RFC 3849), différente à chaque fois :
+ * les limites par adresse (connexions, inscriptions) d'un test ne gênent pas les autres.
+ * Sans proxy devant lui, le site prend l'adresse annoncée par le navigateur.
+ */
+export const adresseAuHasard = (): string => {
+  const h = randomBytes(8).toString('hex');
+  return `2001:db8:${h.slice(0, 4)}:${h.slice(4, 8)}:${h.slice(8, 12)}:${h.slice(12, 16)}::1`;
+};
+
+/** Un petit texte au hasard, pour des noms et des e-mails qui ne servent qu'une fois. */
+export const hasard = (): string => randomBytes(5).toString('hex');
+
+/** Relève les erreurs de script et les violations de la politique de sécurité d'une page. */
+function surveiller(page: Page, erreurs: string[]): void {
+  page.on('pageerror', (e) => erreurs.push('erreur de script : ' + e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) erreurs.push(m.text());
+  });
+}
+
+interface Outils {
+  /** Erreurs de script et violations de la politique de sécurité relevées pendant le test. */
+  erreursPage: string[];
+}
+
+export const test = base.extend<Outils>({
+  // eslint-disable-next-line no-empty-pattern
+  extraHTTPHeaders: async ({}, fournir) => {
+    await fournir({ 'X-Forwarded-For': adresseAuHasard() });
+  },
+  erreursPage: [
+    async ({ page }, fournir) => {
+      const erreurs: string[] = [];
+      surveiller(page, erreurs);
+      await fournir(erreurs);
+      expect(
+        erreurs,
+        'la page ne doit produire ni erreur de script ni violation de sa politique de sécurité',
+      ).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };
+
+/** La date du jour en France (AAAA-MM-JJ), comme la calculent le site et l'API. */
+export const aujourdhui = (): string =>
+  new Intl.DateTimeFormat('fr-CA', {
+    timeZone: 'Europe/Paris',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+
+/** La même date, écrite comme sur un relevé de banque (JJ/MM/AAAA). */
+export const aujourdhuiFr = (): string => aujourdhui().split('-').reverse().join('/');
+
+/** Attend que les données de la société soient affichées. */
+export async function pret(page: Page): Promise<void> {
+  await expect(page.getByTestId('chargement')).toHaveCount(0);
+}
+
+/** Se connecte par la page de connexion. Sans identifiant : l'administrateur principal. */
+export async function connecter(
+  page: Page,
+  identifiant = '',
+  motDePasse = MOT_DE_PASSE_ADMIN,
+): Promise<void> {
+  await page.goto('/connexion');
+  if (identifiant) await page.getByLabel(/E-mail ou identifiant/).fill(identifiant);
+  await page.getByLabel('Mot de passe').fill(motDePasse);
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+  await page.waitForURL(/\/s\/[a-z0-9]+$/);
+  await pret(page);
+}
+
+export interface NouveauCompte {
+  nom: string;
+  mail: string;
+  motDePasse: string;
+  societe: string;
+}
+
+/** Un compte inventé, avec un e-mail qui ne sert qu'une fois. */
+export const compteInvente = (societe: string): NouveauCompte => ({
+  nom: 'Sacha Parcours',
+  mail: `sacha-${hasard()}@essai.example`,
+  motDePasse: 'Parapluie-Orange-3391',
+  societe,
+});
+
+/** Remplit la page « Créer un compte » et l'envoie. */
+export async function remplirInscription(
+  page: Page,
+  compte: NouveauCompte,
+  confirmation = compte.motDePasse,
+): Promise<void> {
+  await page.getByLabel('Ton nom').fill(compte.nom);
+  await page.getByLabel('E-mail (ce sera ton identifiant)').fill(compte.mail);
+  await page.getByLabel(/^Mot de passe/).fill(compte.motDePasse);
+  await page.getByLabel('Confirme le mot de passe').fill(confirmation);
+  await page.getByLabel('Nom de ta société').fill(compte.societe);
+  await page.getByRole('button', { name: 'Créer mon compte' }).click();
+}
+
+/** Crée un compte par la page publique : le compte et sa société sont créés ensemble. */
+export async function inscrire(page: Page, compte: NouveauCompte): Promise<string> {
+  await page.goto('/inscription');
+  await remplirInscription(page, compte);
+  await page.waitForURL(/\/s\/[a-z0-9]+$/);
+  await pret(page);
+  return societeOuverte(page);
+}
+
+/** Dépose un fichier pour une société, comme le font les écrans, et rend son identifiant. */
+export async function deposerFichier(
+  page: Page,
+  societe: string,
+  nom: string,
+  type: string,
+  octets: Buffer,
+): Promise<string> {
+  const r = await page.evaluate(
+    async ({ societe, nom, type, base64 }) => {
+      const binaire = atob(base64);
+      const contenu = Uint8Array.from(binaire, (c) => c.charCodeAt(0));
+      const reponse = await fetch(`/api/compta/societes/${societe}/fichiers`, {
+        method: 'POST',
+        headers: {
+          'X-Compta': '1',
+          'X-Filename': encodeURIComponent(nom),
+          'Content-Type': type,
+        },
+        body: contenu,
+      });
+      return { statut: reponse.status, corps: (await reponse.json()) as { id?: string } };
+    },
+    { societe, nom, type, base64: octets.toString('base64') },
+  );
+  expect(r.statut, JSON.stringify(r.corps)).toBe(200);
+  return r.corps.id ?? '';
+}
+
+/** Un autre navigateur (une autre personne), avec sa propre adresse. */
+export async function autreNavigateur(
+  browser: Browser,
+): Promise<{ contexte: BrowserContext; page: Page; erreurs: string[] }> {
+  const contexte = await browser.newContext({
+    baseURL: ADRESSE_SITE,
+    locale: 'fr-FR',
+    timezoneId: 'Europe/Paris',
+    extraHTTPHeaders: { 'X-Forwarded-For': adresseAuHasard() },
+  });
+  const page = await contexte.newPage();
+  const erreurs: string[] = [];
+  surveiller(page, erreurs);
+  return { contexte, page, erreurs };
+}
+
+export interface Reponse {
+  statut: number;
+  /** Le corps lu comme du JSON quand c'en est, sinon le texte. */
+  corps: unknown;
+  entetes: Record<string, string>;
+}
+
+/**
+ * Appelle le site depuis la page, comme le feraient ses propres scripts
+ * (même session, mêmes en-têtes du navigateur).
+ */
+export async function appeler(
+  page: Page,
+  chemin: string,
+  options: { methode?: string; corps?: unknown; entetes?: Record<string, string> } = {},
+): Promise<Reponse> {
+  return page.evaluate(
+    async ({ chemin, options }) => {
+      const ecriture = options.methode != null && options.methode !== 'GET';
+      const r = await fetch(chemin, {
+        method: options.methode ?? 'GET',
+        headers: {
+          ...(ecriture ? { 'X-Compta': '1' } : {}),
+          ...(options.corps === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...options.entetes,
+        },
+        body: options.corps === undefined ? undefined : JSON.stringify(options.corps),
+      });
+      const texte = await r.text();
+      let corps: unknown = texte;
+      try {
+        corps = JSON.parse(texte);
+      } catch {
+        // pas du JSON : on garde le texte
+      }
+      return { statut: r.status, corps, entetes: Object.fromEntries(r.headers.entries()) };
+    },
+    { chemin, options },
+  );
+}
+
+/**
+ * Crée une société neuve pour ce test et l'ouvre (il faut être connecté en
+ * super administrateur). Chaque parcours a ainsi ses propres données.
+ */
+export async function nouvelleSociete(page: Page, nom: string): Promise<string> {
+  const r = await appeler(page, '/api/compta/societes', { methode: 'POST', corps: { nom } });
+  expect(r.statut, JSON.stringify(r.corps)).toBeLessThan(300);
+  const { id } = r.corps as { id: string };
+  await page.goto(`/s/${id}`);
+  await pret(page);
+  return id;
+}
+
+/** Le choix de la société, en haut de l'écran. */
+export const choixSociete = (page: Page): Locator =>
+  page.getByRole('banner').getByRole('combobox', { name: 'Société', exact: true });
+
+/** L'identifiant de la société ouverte, lu dans l'adresse de la page. */
+export const societeOuverte = (page: Page): string =>
+  /\/s\/([a-z0-9]+)/.exec(new URL(page.url()).pathname)?.[1] ?? '';
+
+/** Ouvre un onglet de la société par son nom, comme le ferait l'utilisateur. */
+export async function ouvrirOnglet(page: Page, nom: string): Promise<void> {
+  const lien = page.getByRole('navigation', { name: 'Onglets' }).getByRole('link', {
+    name: nom,
+    exact: true,
+  });
+  await lien.click();
+  await expect(lien).toHaveAttribute('aria-current', 'page');
+}
+
+/** Le refus affiché en rouge dans un formulaire. */
+export const refus = (cadre: Page | Locator): Locator => cadre.locator('p[role="alert"]');
+
+/** Le message affiché en bas de l'écran après une action. */
+export const message = (page: Page): Locator => page.getByTestId('message');
+
+/** Attend qu'un message contenant ce texte s'affiche. */
+export async function dit(page: Page, texte: string | RegExp): Promise<void> {
+  await expect(message(page)).toContainText(texte);
+}
+
+/** Attend que le message précédent se soit effacé (deux actions de suite peuvent dire la même chose). */
+export async function silence(page: Page): Promise<void> {
+  await expect(message(page)).toBeEmpty({ timeout: 10_000 });
+}
+
+/** L'année en cours en France : celle des numéros de factures et de la période affichée. */
+export const annee = (): string => aujourdhui().slice(0, 4);
+
+/** Crée une facture d'une ligne depuis l'onglet Ventes (déjà ouvert). */
+export async function creerFacture(
+  page: Page,
+  facture: { client: string; designation: string; quantite?: string; prix: string },
+): Promise<void> {
+  await page.getByRole('button', { name: 'Nouvelle facture' }).click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.getByPlaceholder('nom du client').fill(facture.client);
+  await fenetre.getByLabel('Désignation').fill(facture.designation);
+  if (facture.quantite) await fenetre.getByLabel('Qté').fill(facture.quantite);
+  await fenetre.getByLabel('Prix unit. HT').fill(facture.prix);
+  await fenetre.getByRole('button', { name: 'Créer la facture' }).click();
+  await expect(fenetre).toHaveCount(0);
+  await expect(
+    page.getByTestId('liste-factures').locator('tbody tr', { hasText: facture.client }).first(),
+  ).toBeVisible();
+}
+
+/** Un relevé de banque au format « Date ; Libellé ; Montant », daté d'aujourd'hui. */
+export const releve = (lignes: readonly (readonly [libelle: string, montant: string])[]): Buffer =>
+  Buffer.from(
+    'Date;Libellé;Montant\n' +
+      lignes.map(([libelle, montant]) => `${aujourdhuiFr()};${libelle};${montant}\n`).join(''),
+    'utf8',
+  );
+
+export interface Fichier {
+  nom: string;
+  octets: Buffer;
+}
+
+/** Lance un téléchargement et rend le fichier reçu. */
+export async function telecharger(page: Page, clic: () => Promise<unknown>): Promise<Fichier> {
+  const [recu] = await Promise.all([page.waitForEvent('download'), clic()]);
+  return { nom: recu.suggestedFilename(), octets: await readFile(await recu.path()) };
+}
+
+/** Vrai si ces octets commencent comme un PDF. */
+export const estPdf = (octets: Buffer): boolean => octets.subarray(0, 5).toString() === '%PDF-';
+
+/** Un petit PDF d'une page avec ces lignes de texte (une facture inventée, par exemple). */
+export function pdf(lignes: readonly string[]): Buffer {
+  const texte = (l: string): string => l.replace(/[\\()]/g, '\\$&').replace(/€/g, '\\200');
+  const contenu =
+    'BT /F1 14 Tf 50 780 Td 20 TL ' + lignes.map((l) => `(${texte(l)}) Tj T*`).join(' ') + ' ET';
+  const objets = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${Buffer.byteLength(contenu, 'latin1')} >>\nstream\n${contenu}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+  ];
+  let document = '%PDF-1.4\n';
+  const positions: number[] = [];
+  objets.forEach((objet, i) => {
+    positions.push(Buffer.byteLength(document, 'latin1'));
+    document += `${i + 1} 0 obj\n${objet}\nendobj\n`;
+  });
+  const table = Buffer.byteLength(document, 'latin1');
+  document +=
+    `xref\n0 ${objets.length + 1}\n0000000000 65535 f \n` +
+    positions.map((p) => String(p).padStart(10, '0') + ' 00000 n \n').join('') +
+    `trailer\n<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`;
+  return Buffer.from(document, 'latin1');
+}
+
+/** Dépose un fichier dans un champ de fichier caché derrière un bouton. */
+export async function deposer(
+  champ: Locator,
+  nom: string,
+  type: string,
+  octets: Buffer,
+): Promise<void> {
+  await champ.setInputFiles({ name: nom, mimeType: type, buffer: octets });
+}
+
+/** De combien de pixels la page dépasse en largeur (0 : rien ne déborde). */
+export const debordement = (page: Page): Promise<number> =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

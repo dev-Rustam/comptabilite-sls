@@ -310,6 +310,28 @@ describe('calculs et téléchargements', () => {
     expect((await admin.get(`/societes/${a}/exports/tva?format=xls`)).status).toBe(400);
   }, 120_000);
 
+  it('la plaquette prend la présentation tapée, sans rien enregistrer', async () => {
+    const version = async (): Promise<number> =>
+      ((await admin.get(`/societes/${a}/version`)).body as { version: number }).version;
+    const avant = await version();
+    const marque = 'PRESENTATIONTAPEE';
+    const adresse = `/societes/${a}/exports/plaquette?annee=2026&format=pdf`;
+    // un compte en lecture seule fait sa plaquette avec ce qu'il vient de taper
+    const tapee = await octets(
+      lecteur.get(`${adresse}&presentation=${marque}&dirigeant=Camille%20Exemple`),
+    );
+    expect(tapee.status).toBe(200);
+    expect((tapee.body as Buffer).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect((tapee.body as Buffer).toString('latin1')).toContain(marque);
+    // rien n'est gardé : la plaquette suivante ne porte plus ce texte
+    const simple = await octets(lecteur.get(adresse));
+    expect(simple.status).toBe(200);
+    expect((simple.body as Buffer).toString('latin1')).not.toContain(marque);
+    expect(await version()).toBe(avant);
+    // un texte démesuré est refusé
+    expect((await lecteur.get(`${adresse}&presentation=${'x'.repeat(4001)}`)).status).toBe(400);
+  });
+
   it('factures, devis et bulletins en PDF', async () => {
     const d = dossiers.get(a) as Dossier;
     const f = d.factures[0];

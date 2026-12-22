@@ -1,23 +1,29 @@
 @import 'tailwindcss';
 
 /*
- * Couleurs et polices de Ma compta, reprises de la v1 : blanc et noir,
- * grand aplat vert menthe (#b8f5d0), rouge pour ce qui manque.
+ * Couleurs et polices de Ma compta, reprises telles quelles de la v1
+ * (public/assets/app.*.css) : blanc et noir, grand aplat vert menthe (#b8f5d0),
+ * rouge pour ce qui manque, Space Grotesk pour les chiffres et les titres,
+ * Inter pour le reste. Le thème sombre suit le réglage de l'appareil.
  */
 :root {
-  --background: #ffffff;
-  --foreground: #0a0a0a;
-  --card: #ffffff;
-  --card-foreground: #0a0a0a;
-  --primary: #0a0a0a;
-  --primary-foreground: #ffffff;
+  color-scheme: light dark;
+  --background: light-dark(#ffffff, #0b0b0b);
+  --foreground: light-dark(#0b0b0b, #f3f3f3);
+  --card: light-dark(#ffffff, #0b0b0b);
+  --card-foreground: light-dark(#0b0b0b, #f3f3f3);
+  --primary: light-dark(#0b0b0b, #f3f3f3);
+  --primary-foreground: light-dark(#ffffff, #0b0b0b);
   --accent: #b8f5d0;
-  --accent-foreground: #0a0a0a;
-  --muted: #f4f4f2;
-  --muted-foreground: #5c5c58;
-  --destructive: #d92d20;
-  --border: #e3e3df;
-  --ring: #0a0a0a;
+  --accent-foreground: #0b0b0b;
+  --muted: light-dark(#f5f5f5, #161616);
+  --muted-foreground: light-dark(#5d5d5d, #a4a4a4);
+  --destructive: light-dark(#c4261d, #ff7a70);
+  --border: light-dark(#e2e2e2, #2a2a2a);
+  --input: light-dark(#ffffff, #111111);
+  --ring: #b8f5d0;
+  /* barres « déductible » et « charges » des graphiques : l'encre à 28 % */
+  --encre-pale: color-mix(in srgb, var(--foreground) 28%, transparent);
 }
 
 @theme inline {
@@ -33,16 +39,129 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
+  --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-encre-pale: var(--encre-pale);
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Space Grotesk Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  /* sous cette largeur (téléphone), les listes s'empilent, comme en v1 */
+  --breakpoint-tel: 600px;
 }
 
 @layer base {
+  * {
+    min-width: 0;
+  }
   body {
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3,
+  .num {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  h1 {
+    font-size: clamp(26px, 3.4vw, 36px);
+    font-weight: 700;
+  }
+  h2 {
+    font-size: 24px;
+    font-weight: 700;
+    margin-bottom: 14px;
+  }
+  h3 {
+    font-size: 17px;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  button:not(:disabled),
+  summary,
+  label:has(input[type='file']) {
+    cursor: pointer;
+  }
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer components {
+  /* marges latérales et largeur de page de la v1 */
+  .bande {
+    padding-left: max(5vw, 16px, env(safe-area-inset-left, 0px));
+    padding-right: max(5vw, 16px, env(safe-area-inset-right, 0px));
+  }
+  .page {
+    max-width: 1240px;
+    margin-inline: auto;
+  }
+  .aide {
+    font-size: 14px;
+    color: var(--muted-foreground);
+    margin: -4px 0 12px;
+  }
+  .note {
+    font-size: 14px;
+    color: var(--muted-foreground);
+    margin-top: 14px;
+    max-width: 70ch;
+  }
+  .alerte {
+    color: var(--destructive);
+  }
+  /* onglets qui défilent sur téléphone, sans barre de défilement */
+  .sans-barre {
+    scrollbar-width: none;
+  }
+  .sans-barre::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Listes empilées sur téléphone, comme les tableaux `.stack` de la v1. */
+@media (width < 600px) {
+  table.empile thead {
+    display: none;
+  }
+  table.empile tr {
+    display: grid;
+    padding-block: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  table.empile td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    border: 0;
+    padding: 3px 0;
+    text-align: right;
+  }
+  table.empile td::before {
+    content: attr(data-l);
+    color: var(--muted-foreground);
+    text-align: left;
+  }
+  /* une ligne de total garde un peu d'air sur son fond vert */
+  table.empile tr.total td {
+    padding-inline: 8px;
+  }
+  table.empile td.actions {
+    justify-content: flex-end;
+  }
+  table.empile td.actions::before {
+    content: none;
   }
 }

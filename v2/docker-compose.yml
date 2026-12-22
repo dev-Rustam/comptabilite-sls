@@ -78,6 +78,12 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    environment:
+      # le même secret que l'API : il protège le cookie de session et signe
+      # l'adresse du visiteur que le site transmet à l'API
+      AUTH_SECRET: ${AUTH_SECRET:?Crée le secret de l'application dans AUTH_SECRET (openssl rand -base64 32)}
+      # l'API n'est jamais publiée : seul le site lui parle, sur le réseau interne
+      API_URL: http://api:3001
     expose:
       - '3000'
 

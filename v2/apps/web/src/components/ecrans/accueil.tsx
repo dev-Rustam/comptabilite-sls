@@ -1,0 +1,55 @@
+'use client';
+
+import { accueil, eur } from '@compta/engine';
+import { useMemo } from 'react';
+import { BarresMois } from '@/components/graphiques/barres-mois';
+import { Phrase, Tuiles } from '@/components/phrase';
+import { useDossier } from '@/lib/client/dossier';
+
+/** Accueil : la TVA de la période dans le grand aplat menthe, la TVA mois par mois, les chiffres clés, et ce qui reste à faire. */
+export function EcranAccueil() {
+  const { d, y, q, aujourdhui } = useDossier();
+  const a = useMemo(() => accueil(d, y, q, aujourdhui), [d, y, q, aujourdhui]);
+  const mois = useMemo(
+    () => a.mois.map((m) => ({ nom: m.nom, note: 'net ' + eur(m.net), a: m.coll, b: m.ded })),
+    [a],
+  );
+
+  return (
+    <section aria-label="Accueil">
+      <div className="border-border grid grid-cols-2 border max-[760px]:grid-cols-1">
+        <div className="bg-accent text-accent-foreground p-7">
+          <div className="font-semibold" data-testid="tva-titre">
+            {a.titre}
+          </div>
+          <div
+            className="num text-[clamp(44px,6vw,76px)] font-bold whitespace-nowrap"
+            data-testid="tva-montant"
+          >
+            {eur(a.tva)}
+          </div>
+          <p className="mt-1.5 text-[15px]">{a.detail}</p>
+          <p className="mt-1.5 text-[15px]">{a.echeance}</p>
+        </div>
+        <div className="px-7 py-6">
+          <h3>TVA mois par mois</h3>
+          <BarresMois
+            mois={mois}
+            noms={['Collectée sur tes ventes', 'Déductible sur tes achats']}
+          />
+        </div>
+      </div>
+      <Tuiles tuiles={a.tuiles} />
+      <div className="mt-7">
+        <h3>À faire</h3>
+        <ul className="list-disc pl-5">
+          {a.aFaire.map((ligne, i) => (
+            <li key={i} className="my-1.5">
+              <Phrase morceaux={ligne} />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
