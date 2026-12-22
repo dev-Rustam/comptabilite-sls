@@ -351,6 +351,7 @@ let sec = { admin: { gen: 1 } };
 try { if (fs.existsSync(SEC_FILE)) sec = JSON.parse(fs.readFileSync(SEC_FILE, 'utf8')); } catch (e) { console.error('securite.json illisible'); }
 const saveSec = () => { const t = SEC_FILE + '.tmp'; fs.writeFileSync(t, JSON.stringify(sec), { mode: 0o600 }); fs.renameSync(t, SEC_FILE); };
 const acct = login => login === 'admin' ? (sec.admin = sec.admin || { gen: 1 }) : users[login];
+const TOTP_ON = process.env.COMPTA_2FA === '1';   // double authentification : désactivée pour l'instant, réactivable
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const b32enc = buf => { let bits = 0, val = 0, out = ''; for (const x of buf) { val = (val << 8) | x; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; };
 const b32dec = str => { let bits = 0, val = 0; const out = []; for (const ch of String(str).replace(/=+$/, '').toUpperCase()) { const i = B32.indexOf(ch); if (i < 0) continue; val = (val << 5) | i; bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return Buffer.from(out); };
@@ -382,10 +383,11 @@ function tokenUser(t) {
   const a0 = acct(login); if (!a0 || (a0.gen || 1) !== gen) return null;
   if (login === 'admin') return { login: 'admin', role: 'admin', societes: null, lecture: false };
   const u = users[login]; if (!u) return null;
-  return { login, role: u.role, societes: u.societes || [], lecture: !!u.lecture };
+  return { login, role: u.role, societes: u.role === 'superadmin' ? null : (u.societes || []), lecture: u.role === 'superadmin' ? false : !!u.lecture };
 }
 const validToken = t => !!tokenUser(t);
-const canSee = (u, id) => u.role === 'admin' || (u.societes || []).includes(id || 'main');
+const isSuper = u => !!u && (u.role === 'admin' || u.role === 'superadmin');
+const canSee = (u, id) => isSuper(u) || (u.societes || []).includes(id || 'main');
 function cookies(req) { const o = {}; (req.headers.cookie || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); }); return o; }
 function passwordOk(p) {
   const a = crypto.createHash('sha256').update(String(p)).digest(), b = crypto.createHash('sha256').update(PASSWORD).digest();
@@ -448,9 +450,21 @@ const saveOwners = () => { const t = OWN_FILE + '.tmp'; fs.writeFileSync(t, JSON
 const codePage = (err) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ma compta · code de sécurité</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#b8f5d0;font:16px/1.5 system-ui,sans-serif;color:#0b0b0b}form{background:#fff;padding:32px;border-radius:10px;width:min(360px,92vw)}h1{margin:0 0 8px;font-size:26px}input{display:block;width:100%;box-sizing:border-box;font-size:22px;letter-spacing:4px;text-align:center;padding:10px;margin:6px 0 16px;border:1.5px solid #ccc;border-radius:6px}button{width:100%;font:600 16px system-ui;padding:12px;border:0;border-radius:6px;background:#0b0b0b;color:#fff;cursor:pointer}.e{color:#c4261d;margin:0 0 12px}p{color:#444;font-size:14px}a{color:#0b0b0b}</style></head>
 <body><form method="post" action="/login/code"><h1>Code de sécurité</h1><p>Ouvre ton application d'authentification (Google Authenticator, Microsoft Authenticator…) et tape le code à 6 chiffres. Tu peux aussi utiliser un code de secours.</p>${err ? `<p class="e">${err}</p>` : ''}<input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus required maxlength="14"><button>Valider</button><p><a href="/login">Recommencer</a></p></form></body></html>`;
+const SIGNUP_ON = process.env.COMPTA_INSCRIPTION !== '0';
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const signupPage = (err, v = {}) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ma compta · créer un compte</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#b8f5d0;font:16px/1.5 system-ui,sans-serif;color:#0b0b0b}form{background:#fff;padding:32px;border-radius:10px;width:min(420px,92vw);margin:24px 0}h1{margin:0 0 6px;font-size:28px}input{display:block;width:100%;box-sizing:border-box;font-size:16px;padding:10px;margin:6px 0 14px;border:1.5px solid #ccc;border-radius:6px}button{width:100%;font:600 16px system-ui;padding:12px;border:0;border-radius:6px;background:#0b0b0b;color:#fff;cursor:pointer}.e{color:#c4261d;margin:0 0 12px}p{color:#444;font-size:14px}a{color:#0b0b0b}small{color:#666}</style></head>
+<body><form method="post" action="/inscription"><h1>Créer un compte</h1><p>Ton compte et ta société sont créés tout de suite. Ta comptabilité n'est visible que par toi et par les super administrateurs.</p>${err ? `<p class="e">${esc(err)}</p>` : ''}
+<label>Ton nom<input name="nom" required maxlength="120" autocomplete="name" value="${esc(v.nom)}"></label>
+<label>E-mail (ce sera ton identifiant)<input name="email" type="email" required maxlength="120" autocomplete="email" autocapitalize="none" value="${esc(v.email)}"></label>
+<label>Mot de passe <small>(10 caractères au moins)</small><input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
+<label>Confirme le mot de passe<input name="password2" type="password" required minlength="10" autocomplete="new-password"></label>
+<label>Nom de ta société<input name="societe" required maxlength="120" value="${esc(v.societe)}"></label>
+<label>SIRET <small>(facultatif)</small><input name="siret" inputmode="numeric" maxlength="17" value="${esc(v.siret)}"></label>
+<button>Créer mon compte</button><p><a href="/login">J'ai déjà un compte</a></p></form></body></html>`;
 const loginPage = (err) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ma compta · connexion</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#b8f5d0;font:16px/1.5 system-ui,sans-serif;color:#0b0b0b}form{background:#fff;padding:32px;border-radius:10px;width:min(360px,92vw)}h1{margin:0 0 16px;font-size:28px}input{display:block;width:100%;box-sizing:border-box;font-size:16px;padding:10px;margin:6px 0 16px;border:1.5px solid #ccc;border-radius:6px}button{width:100%;font:600 16px system-ui;padding:12px;border:0;border-radius:6px;background:#0b0b0b;color:#fff;cursor:pointer}.e{color:#c4261d;margin:0 0 12px}</style></head>
-<body><form method="post" action="/login"><h1>Ma compta</h1>${err ? `<p class="e">${err}</p>` : ''}<label>Identifiant <small>(laisse vide si tu es l'administrateur)</small><input name="login" autocomplete="username" autocapitalize="none"></label><label>Mot de passe<input type="password" name="password" required autocomplete="current-password"></label><button>Se connecter</button></form></body></html>`;
+<body><form method="post" action="/login"><h1>Ma compta</h1>${err ? `<p class="e">${err}</p>` : ''}<label>E-mail ou identifiant <small>(vide pour l'administrateur principal)</small><input name="login" autocomplete="username" autocapitalize="none"></label><label>Mot de passe<input type="password" name="password" required autocomplete="current-password"></label><button>Se connecter</button>${SIGNUP_ON ? '<p style="text-align:center;margin:16px 0 0"><a href="/inscription" style="color:#0b0b0b">Créer un compte</a></p>' : ''}</form></body></html>`;
 
 // ---------- annuaire des entreprises (recherche-entreprises.api.gouv.fr, gratuit, sans clé) ----------
 const FORMES = { '5710': 'SAS', '5720': 'SASU', '5499': 'SARL', '5498': 'EURL', '5599': 'SA', '5505': 'SA', '5485': 'SARL', '6540': 'SCI', '1000': 'Entrepreneur individuel', '5202': 'SNC' };
@@ -494,7 +508,7 @@ const server = http.createServer(async (req, res) => {
     if (hn > 900) return send(res, 429, { error: 'rate', message: 'Trop de requêtes, réessaie dans une minute.' }, 'application/json; charset=utf-8', { 'Retry-After': '60' });
     const ua = String(req.headers['user-agent'] || '').slice(0, 160);
     const cookieOpts = `; HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`;
-    const openSession = who => { logLogin({ ip, login: who, ok: true, ua }); res.writeHead(303, Object.assign({ Location: '/', 'Set-Cookie': [`compta=${makeToken(who)}${cookieOpts}; Max-Age=${SESSION_DAYS * 86400}`, `pre=${cookieOpts}; Max-Age=0`] }, SEC_HEADERS)); return res.end(); };
+    const openSession = who => { logLogin({ ip, login: who, ok: true, ua }); if (users[who]) { users[who].derniere = new Date().toISOString(); saveUsers(); } res.writeHead(303, Object.assign({ Location: '/', 'Set-Cookie': [`compta=${makeToken(who)}${cookieOpts}; Max-Age=${SESSION_DAYS * 86400}`, `pre=${cookieOpts}; Max-Age=0`] }, SEC_HEADERS)); return res.end(); };
 
     if (p === '/health') return send(res, 200, { ok: true });
     if (p === '/login' && req.method === 'GET') return send(res, 200, loginPage(''), 'text/html; charset=utf-8');
@@ -505,8 +519,33 @@ const server = http.createServer(async (req, res) => {
       const who = lg === 'admin' ? (passwordOk(body.get('password') || '') ? 'admin' : null) : checkUser(lg, body.get('password') || '');
       if (!who) { fail(ip); fail('compte:' + lg); logLogin({ ip, login: lg, ok: false, motif: 'mot de passe', ua }); await pause(600); return send(res, 401, loginPage('Identifiant ou mot de passe incorrect.'), 'text/html; charset=utf-8'); }
       const a = acct(who);
-      if (a && a.totp && a.totp.enabled) { res.writeHead(303, Object.assign({ Location: '/login/code', 'Set-Cookie': `pre=${makePre(who)}${cookieOpts}; Max-Age=300` }, SEC_HEADERS)); return res.end(); }
+      if (TOTP_ON && a && a.totp && a.totp.enabled) { res.writeHead(303, Object.assign({ Location: '/login/code', 'Set-Cookie': `pre=${makePre(who)}${cookieOpts}; Max-Age=300` }, SEC_HEADERS)); return res.end(); }
       attempts.delete(ip); return openSession(who);
+    }
+    if (p === '/inscription') {
+      if (!SIGNUP_ON) { res.writeHead(303, { Location: '/login' }); return res.end(); }
+      if (req.method === 'GET') return send(res, 200, signupPage(''), 'text/html; charset=utf-8');
+      if (req.method !== 'POST') return send(res, 405, 'Méthode', 'text/plain; charset=utf-8');
+      if (tooMany('inscription:' + ip, 5) || tooMany('inscription:tous', 60)) return send(res, 429, signupPage('Trop de comptes créés depuis cette connexion. Réessaie plus tard.'), 'text/html; charset=utf-8');
+      const b = new URLSearchParams((await readBody(req, 10000)).toString());
+      const v = { nom: String(b.get('nom') || '').trim().slice(0, 120), email: String(b.get('email') || '').trim().toLowerCase(), societe: String(b.get('societe') || '').trim().slice(0, 120), siret: String(b.get('siret') || '').replace(/\D/g, '').slice(0, 14) };
+      const pw = String(b.get('password') || '');
+      let err = '';
+      if (!v.nom || !v.societe) err = 'Indique ton nom et le nom de ta société.';
+      else if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(v.email) || !LOGIN_RE.test(v.email)) err = 'Adresse e-mail invalide.';
+      else if (users[v.email] || v.email === 'admin') err = 'Un compte existe déjà avec cet e-mail.';
+      else if (pw.length < 10) err = 'Le mot de passe doit faire 10 caractères au moins.';
+      else if (pw !== String(b.get('password2') || '')) err = 'Les deux mots de passe ne sont pas identiques.';
+      else if (pw.toLowerCase().includes(v.email.split('@')[0]) || /^(.)\1+$/.test(pw) || /^(0123456789|1234567890|azertyuiop|motdepasse)/i.test(pw)) err = 'Mot de passe trop facile à deviner.';
+      if (err) { fail('inscription:' + ip); return send(res, 400, signupPage(err, v), 'text/html; charset=utf-8'); }
+      const sidN = createSoc(v.societe); const st = storeOf(sidN);
+      st.db.config.societe = { nom: v.societe, siret: v.siret }; persist(st);
+      const salt = crypto.randomBytes(16).toString('hex');
+      users[v.email] = { role: 'client', nom: v.nom, societes: [sidN], lecture: false, salt, hash: hashPw(pw, salt), gen: 1, cree: new Date().toISOString(), derniere: '', inscrit: true };
+      saveUsers(); fail('inscription:' + ip); fail('inscription:tous');
+      logLogin({ ip, login: v.email, ok: true, motif: 'compte créé (' + v.societe + ')', ua });
+      logLogin({ ip, login: v.email, ok: true, ua }); users[v.email].derniere = new Date().toISOString(); saveUsers();
+      res.writeHead(303, Object.assign({ Location: '/?s=' + sidN, 'Set-Cookie': `compta=${makeToken(v.email)}${cookieOpts}; Max-Age=${SESSION_DAYS * 86400}` }, SEC_HEADERS)); return res.end();
     }
     if (p === '/login/code') {
       const who = preUser(cookies(req).pre);
@@ -531,7 +570,7 @@ const server = http.createServer(async (req, res) => {
     // protection CSRF : toute écriture doit venir de la page elle-même
     if (req.method !== 'GET' && req.headers['x-compta'] !== '1') return send(res, 403, { error: 'forbidden' });
 
-    if ((p === '/' || p === '/index.html') && user.role !== 'admin' && !canSee(user, url.searchParams.get('s') || 'main')) {
+    if ((p === '/' || p === '/index.html') && !isSuper(user) && !canSee(user, url.searchParams.get('s') || 'main')) {
       const first = (user.societes || []).find(id => storeOf(id));
       if (!first) return send(res, 403, loginPage('Aucune société ne t\'est encore ouverte. Demande l\'accès à l\'administrateur.'), 'text/html; charset=utf-8');
       res.writeHead(303, { Location: '/?s=' + first }); return res.end();
@@ -549,8 +588,9 @@ const server = http.createServer(async (req, res) => {
     const st = storeOf(sid);
     if (p.startsWith('/api/securite')) {
       const a = acct(user.login);
-      if (p === '/api/securite' && req.method === 'GET') return send(res, 200, { login: user.login, totp: !!(a.totp && a.totp.enabled), secours: ((a.totp && a.totp.recovery) || []).length });
+      if (p === '/api/securite' && req.method === 'GET') return send(res, 200, { login: user.login, totpDispo: TOTP_ON, totp: TOTP_ON && !!(a.totp && a.totp.enabled), secours: ((a.totp && a.totp.recovery) || []).length });
       const b = req.method === 'POST' ? JSON.parse((await readBody(req, 4000)).toString() || '{}') : {};
+      if (p.startsWith('/api/securite/totp') && !TOTP_ON) return send(res, 400, { error: 'off', message: 'La double authentification est désactivée pour l\'instant.' });
       if (p === '/api/securite/totp/start' && req.method === 'POST') {
         if (a.totp && a.totp.enabled) return send(res, 400, { error: 'deja', message: 'La double authentification est déjà active.' });
         a.totpPending = b32enc(crypto.randomBytes(20)); persistAcct(user.login);
@@ -576,7 +616,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
       if (p === '/api/securite/journal' && req.method === 'GET') {
-        if (user.role !== 'admin') return send(res, 403, { error: 'forbidden' });
+        if (!isSuper(user)) return send(res, 403, { error: 'forbidden' });
         let L = []; try { L = fs.readFileSync(LOG_FILE, 'utf8').trim().split('\n').slice(-300).reverse().map(l => JSON.parse(l)); } catch (e) {}
         return send(res, 200, L);
       }
@@ -585,8 +625,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/moi' && req.method === 'GET') return send(res, 200, { login: user.login, role: user.role, lecture: user.lecture });
     if (p === '/api/societes' && req.method === 'GET') return send(res, 200, socList().filter(x => canSee(user, x.id)));
     if (p.startsWith('/api/utilisateurs')) {
-      if (user.role !== 'admin') return send(res, 403, { error: 'forbidden', message: 'Réservé à l\'administrateur' });
-      if (req.method === 'GET') return send(res, 200, Object.entries(users).map(([login, u]) => ({ login, role: u.role, societes: u.societes || [], lecture: !!u.lecture })));
+      if (!isSuper(user)) return send(res, 403, { error: 'forbidden', message: 'Réservé aux super administrateurs' });
+      if (req.method === 'GET') return send(res, 200, Object.entries(users).map(([login, u]) => ({ login, nom: u.nom || '', role: u.role, societes: u.societes || [], lecture: !!u.lecture, cree: u.cree || '', derniere: u.derniere || '', inscrit: !!u.inscrit })));
       if (req.method === 'POST') {
         const b = JSON.parse((await readBody(req, 20000)).toString() || '{}');
         const login = String(b.login || '').trim().toLowerCase();
@@ -594,16 +634,17 @@ const server = http.createServer(async (req, res) => {
         const old = users[login];
         if (!old && String(b.password || '').length < 10) return send(res, 400, { error: 'invalid', message: 'Mot de passe : 10 caractères au moins' });
         if (b.password && String(b.password).length < 10) return send(res, 400, { error: 'invalid', message: 'Mot de passe : 10 caractères au moins' });
-        const u = { role: b.role === 'comptable' ? 'comptable' : 'client', societes: (Array.isArray(b.societes) ? b.societes : []).filter(id => storeOf(id)), lecture: !!b.lecture };
-        if (b.password) { u.salt = crypto.randomBytes(16).toString('hex'); u.hash = hashPw(b.password, u.salt); u.gen = ((old && old.gen) || 1) + 1; } else { u.salt = old.salt; u.hash = old.hash; u.gen = old.gen || 1; }
+        const u = { role: ['comptable', 'superadmin'].includes(b.role) ? b.role : 'client', nom: String(b.nom ?? (old && old.nom) ?? '').slice(0, 120), societes: (Array.isArray(b.societes) ? b.societes : []).filter(id => storeOf(id)), lecture: b.role === 'superadmin' ? false : !!b.lecture, cree: (old && old.cree) || new Date().toISOString(), derniere: (old && old.derniere) || '', inscrit: !!(old && old.inscrit) };
+        if (old && old.role !== u.role) u.gen = (old.gen || 1) + 1;
+        if (b.password) { u.salt = crypto.randomBytes(16).toString('hex'); u.hash = hashPw(b.password, u.salt); u.gen = ((old && old.gen) || 1) + 1; } else { u.salt = old.salt; u.hash = old.hash; u.gen = u.gen || old.gen || 1; }
         if (old && old.totp) u.totp = old.totp;
         users[login] = u; saveUsers(); return send(res, 200, { ok: true });
       }
       const dm = p.match(/^\/api\/utilisateurs\/([^/]+)$/);
-      if (req.method === 'DELETE' && dm) { delete users[decodeURIComponent(dm[1])]; saveUsers(); return send(res, 200, { ok: true }); }
+      if (req.method === 'DELETE' && dm) { const lgd = decodeURIComponent(dm[1]); if (lgd === user.login) return send(res, 400, { error: 'self', message: 'Tu ne peux pas supprimer ton propre compte.' }); delete users[lgd]; saveUsers(); return send(res, 200, { ok: true }); }
       return send(res, 405, { error: 'method' });
     }
-    if (p === '/api/societes' && req.method === 'POST' && user.role !== 'admin') return send(res, 403, { error: 'forbidden', message: 'Seul l\'administrateur peut ajouter une société' });
+    if (p === '/api/societes' && req.method === 'POST' && !isSuper(user)) return send(res, 403, { error: 'forbidden', message: 'Seul un super administrateur peut ajouter une société' });
     if (p.startsWith('/api/') && p !== '/api/societes' && p !== '/api/entreprise' && p !== '/api/upload') {
       if (!st) return send(res, 404, { error: 'societe', message: 'Société introuvable' });
       if (!canSee(user, st.id)) return send(res, 403, { error: 'forbidden', message: 'Tu n\'as pas accès à cette société' });
@@ -671,7 +712,7 @@ const server = http.createServer(async (req, res) => {
       const f = path.join(UPLOADS, m[1]);
       if (!fs.existsSync(f)) return send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
       const own = owners[m[1]];
-      if (user.role !== 'admin' && !(own ? canSee(user, own) : canSee(user, 'main'))) return send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
+      if (!isSuper(user) && !(own ? canSee(user, own) : canSee(user, 'main'))) return send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
       const ext = path.extname(f), extra = { 'Content-Disposition': ATTACH.has(ext) ? 'attachment' : 'inline', 'Cache-Control': 'private, max-age=86400' };
       if (ext !== '.pdf') extra['Content-Security-Policy'] = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
       return send(res, 200, fs.readFileSync(f), MIME[ext] || 'application/octet-stream', extra);
