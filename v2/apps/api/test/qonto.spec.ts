@@ -1,10 +1,22 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { type Dossier, type LigneBanque, type Modification, type Piece, dossierVide } from '@compta/engine';
+import {
+  type Dossier,
+  type LigneBanque,
+  type Modification,
+  type Piece,
+  dossierVide,
+} from '@compta/engine';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DossierService } from '../src/dossier/dossier.service';
-import { type CompteQonto, type FactureQonto, MESSAGES_QONTO, type OperationQonto, extensionQonto } from '../src/qonto/qonto';
+import {
+  type CompteQonto,
+  type FactureQonto,
+  MESSAGES_QONTO,
+  type OperationQonto,
+  extensionQonto,
+} from '../src/qonto/qonto';
 import { QontoClient, TAILLE_PIECE_JOINTE_MAX } from '../src/qonto/qonto.client';
 import { QontoService, extensionVerifiee } from '../src/qonto/qonto.service';
 import { RapprochementService } from '../src/rapprochement/rapprochement.service';
@@ -14,7 +26,10 @@ import { chargerV1 } from './v1-serveur';
 
 // ───────────── tout est inventé : identifiants, comptes, IBAN, fournisseurs ─────────────
 
-const IDENTIFIANTS = { QONTO_LOGIN: 'organisation-inventee', QONTO_SECRET_KEY: 'cle-inventee-0123456789' };
+const IDENTIFIANTS = {
+  QONTO_LOGIN: 'organisation-inventee',
+  QONTO_SECRET_KEY: 'cle-inventee-0123456789',
+};
 const CLE = `${IDENTIFIANTS.QONTO_LOGIN}:${IDENTIFIANTS.QONTO_SECRET_KEY}`;
 /** L'instant des essais : un dimanche matin de mars. */
 const MAINTENANT = new Date('2026-03-15T10:30:00.000Z');
@@ -33,9 +48,15 @@ class DateFixe extends Date {
 }
 
 const PDF = (marque: string): Buffer => Buffer.from(`%PDF-1.4\n% ${marque}\n%%EOF`);
-const JPEG = (marque: string): Buffer => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(marque)]);
-const PNG = (marque: string): Buffer => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(marque)]);
-const XML = (marque: string): Buffer => Buffer.from(`<?xml version="1.0"?><Invoice>${marque}</Invoice>`);
+const JPEG = (marque: string): Buffer =>
+  Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(marque)]);
+const PNG = (marque: string): Buffer =>
+  Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from(marque),
+  ]);
+const XML = (marque: string): Buffer =>
+  Buffer.from(`<?xml version="1.0"?><Invoice>${marque}</Invoice>`);
 
 // ───────────── un faux Qonto ─────────────
 
@@ -71,39 +92,64 @@ function fauxQonto(
   const ralentis = new Set(s.ralentis ?? []);
   const taille = o.taillePage ?? 3;
   const json = (corps: unknown, status = 200): Response =>
-    new Response(JSON.stringify(corps), { status, headers: { 'content-type': 'application/json' } });
+    new Response(JSON.stringify(corps), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
   const pages = (liste: unknown[], cle: string, url: URL): Response => {
-    if (url.searchParams.get('per_page') !== '100') return json({ errors: ['per_page attendu : 100'] }, 400);
+    if (url.searchParams.get('per_page') !== '100')
+      return json({ errors: ['per_page attendu : 100'] }, 400);
     const page = Number(url.searchParams.get('page'));
     const debut = (page - 1) * taille;
     return json({
       [cle]: liste.slice(debut, debut + taille),
-      meta: { current_page: page, next_page: debut + taille < liste.length ? page + 1 : null, total_count: liste.length },
+      meta: {
+        current_page: page,
+        next_page: debut + taille < liste.length ? page + 1 : null,
+        total_count: liste.length,
+      },
     });
   };
-  const recuperer = async (adresse: string | URL | Request, options?: RequestInit): Promise<Response> => {
+  const recuperer = async (
+    adresse: string | URL | Request,
+    options?: RequestInit,
+  ): Promise<Response> => {
     const url = new URL(adresse instanceof Request ? adresse.url : String(adresse));
-    appels.push({ url: url.toString(), autorisation: new Headers(options?.headers).get('authorization') });
+    appels.push({
+      url: url.toString(),
+      autorisation: new Headers(options?.headers).get('authorization'),
+    });
     await o.avant?.(url);
     if (url.host === HOTE_FICHIERS) {
       const p = s.pieces[decodeURIComponent(url.pathname.slice(1))];
       if (!p || p.panne === 'telechargement') return new Response('indisponible', { status: 500 });
-      if (p.panne === 'enorme') return new Response(new Uint8Array(p.contenu), { status: 200, headers: { 'content-length': String(TAILLE_PIECE_JOINTE_MAX + 1) } });
+      if (p.panne === 'enorme')
+        return new Response(new Uint8Array(p.contenu), {
+          status: 200,
+          headers: { 'content-length': String(TAILLE_PIECE_JOINTE_MAX + 1) },
+        });
       return new Response(new Uint8Array(p.contenu), { status: 200 });
     }
     if (url.host !== 'thirdparty.qonto.com') throw new Error(`hôte inattendu : ${url.host}`);
     const chemin = url.pathname;
-    if (ralentis.delete(chemin)) return new Response('', { status: 429, headers: { 'retry-after': '2' } });
+    if (ralentis.delete(chemin))
+      return new Response('', { status: 429, headers: { 'retry-after': '2' } });
     if (chemin === '/v2/bank_accounts') {
-      return s.pannes?.comptes ? json({ errors: [{ code: 'refus' }] }, s.pannes.comptes) : json({ bank_accounts: s.comptes });
+      return s.pannes?.comptes
+        ? json({ errors: [{ code: 'refus' }] }, s.pannes.comptes)
+        : json({ bank_accounts: s.comptes });
     }
     if (chemin === '/v2/transactions') {
       const compte = url.searchParams.get('bank_account_id') ?? '';
       const panne = s.pannes?.operations?.[compte];
-      return panne ? json({ message: 'indisponible' }, panne) : pages(s.operations[compte] ?? [], 'transactions', url);
+      return panne
+        ? json({ message: 'indisponible' }, panne)
+        : pages(s.operations[compte] ?? [], 'transactions', url);
     }
     if (chemin === '/v2/supplier_invoices') {
-      return s.pannes?.factures ? new Response('', { status: s.pannes.factures }) : pages(s.factures, 'supplier_invoices', url);
+      return s.pannes?.factures
+        ? new Response('', { status: s.pannes.factures })
+        : pages(s.factures, 'supplier_invoices', url);
     }
     const m = /^\/v2\/attachments\/(.+)$/.exec(chemin);
     if (m) {
@@ -112,12 +158,17 @@ function fauxQonto(
       if (!p || p.panne === 'fiche') return json({ errors: [{ code: 'not_found' }] }, 404);
       const lien = `${p.panne === 'http' ? 'http' : 'https'}://${HOTE_FICHIERS}/${encodeURIComponent(id)}`;
       return json({
-        attachment: { id, file_name: p.file_name, file_content_type: p.file_content_type, ...(p.panne === 'lien' ? {} : { url: lien }) },
+        attachment: {
+          id,
+          file_name: p.file_name,
+          file_content_type: p.file_content_type,
+          ...(p.panne === 'lien' ? {} : { url: lien }),
+        },
       });
     }
     return new Response('inconnu', { status: 404 });
   };
-  return { recuperer: recuperer as typeof fetch, appels };
+  return { recuperer: recuperer, appels };
 }
 
 // ───────────── la v1 ─────────────
@@ -131,7 +182,11 @@ interface BaseV1 {
 const baseV1 = (d: Dossier, qonto?: Record<string, unknown>): BaseV1 => {
   const sansId = (liste: { id: string }[]): Record<string, Record<string, unknown>> =>
     Object.fromEntries(liste.map(({ id, ...fiche }) => [id, copieJson(fiche)]));
-  return { config: { societe: copieJson(d.cfg) as Record<string, unknown>, ...(qonto ? { qonto } : {}) }, banque: sansId(d.banque), pieces: sansId(d.pieces) };
+  return {
+    config: { societe: copieJson(d.cfg) as Record<string, unknown>, ...(qonto ? { qonto } : {}) },
+    banque: sansId(d.banque),
+    pieces: sansId(d.pieces),
+  };
 };
 
 /** Lance le vrai `qontoSync` de la v1 sur une base en mémoire, face au faux Qonto. */
@@ -140,8 +195,22 @@ async function synchroV1(db: BaseV1, s: Scenario, full: boolean) {
   const ecrits = new Map<string, Buffer>();
   let tirages = 0;
   let rapprochements = 0;
-  const { qontoSync } = chargerV1<{ qontoSync: (full: boolean) => Promise<Record<string, unknown>> }>(
-    ['QONTO_BASE', 'QONTO_AUTH', 'parisDate', 'r2', 'amt', 'qget', 'qpages', 'EXT', 'qdownload', 'qState', 'qontoSync'],
+  const { qontoSync } = chargerV1<{
+    qontoSync: (full: boolean) => Promise<Record<string, unknown>>;
+  }>(
+    [
+      'QONTO_BASE',
+      'QONTO_AUTH',
+      'parisDate',
+      'r2',
+      'amt',
+      'qget',
+      'qpages',
+      'EXT',
+      'qdownload',
+      'qState',
+      'qontoSync',
+    ],
     {
       process: { env: { ...IDENTIFIANTS } },
       fetch: faux.recuperer,
@@ -150,8 +219,14 @@ async function synchroV1(db: BaseV1, s: Scenario, full: boolean) {
       setTimeout: (f: () => void) => setTimeout(f, 0),
       Date: DateFixe,
       path,
-      crypto: { randomBytes: (taille: number) => createHash('sha256').update(`v1-${tirages++}`).digest().subarray(0, taille) },
-      fs: { writeFileSync: (chemin: string, contenu: Buffer) => ecrits.set(path.basename(chemin), Buffer.from(contenu)) },
+      crypto: {
+        randomBytes: (taille: number) =>
+          createHash('sha256').update(`v1-${tirages++}`).digest().subarray(0, taille),
+      },
+      fs: {
+        writeFileSync: (chemin: string, contenu: Buffer) =>
+          ecrits.set(path.basename(chemin), Buffer.from(contenu)),
+      },
       UPLOADS: '/donnees/justificatifs',
       db,
       persist: () => undefined,
@@ -168,7 +243,12 @@ function dossierV1(db: BaseV1, modele: Dossier): Dossier {
   const propre = enJson(db);
   const avecId = <T>(fiches: Record<string, Record<string, unknown>>): T[] =>
     Object.entries(fiches).map(([id, f]) => ({ id, ...f }) as T);
-  return { ...copieJson(modele), cfg: propre.config.societe, banque: avecId<LigneBanque>(propre.banque), pieces: avecId<Piece>(propre.pieces) };
+  return {
+    ...copieJson(modele),
+    cfg: propre.config.societe,
+    banque: avecId<LigneBanque>(propre.banque),
+    pieces: avecId<Piece>(propre.pieces),
+  };
 }
 
 /**
@@ -176,7 +256,10 @@ function dossierV1(db: BaseV1, modele: Dossier): Dossier {
  * tirés au hasard, et leurs fichiers aussi : pour comparer la v1 et la v2, on
  * les renomme d'après la pièce jointe et la facture Qonto dont ils viennent.
  */
-function renomme(d: Dossier, connus: ReadonlySet<string>): { dossier: Dossier; fichiers: Map<string, string> } {
+function renomme(
+  d: Dossier,
+  connus: ReadonlySet<string>,
+): { dossier: Dossier; fichiers: Map<string, string> } {
   const c = copieJson(d);
   const pieces = new Map<string, string>();
   const fichiers = new Map<string, string>();
@@ -186,22 +269,25 @@ function renomme(d: Dossier, connus: ReadonlySet<string>): { dossier: Dossier; f
     fichiers.set(p.fileId as string, nom);
     pieces.set(p.id, `pq~${p.qontoAttachmentId}~${p.qontoInvoiceId ?? ''}`);
   }
-  expect(new Set(pieces.values()).size, 'deux justificatifs créés pour la même pièce jointe').toBe(pieces.size);
+  expect(new Set(pieces.values()).size, 'deux justificatifs créés pour la même pièce jointe').toBe(
+    pieces.size,
+  );
   for (const p of c.pieces) {
     const id = pieces.get(p.id);
     if (!id) continue;
-    p.fileId = fichiers.get(p.fileId as string) as string;
+    p.fileId = fichiers.get(p.fileId as string);
     p.id = id;
   }
   for (const b of c.banque) {
     if (!b.justif) continue;
     b.justif = {
       ...b.justif,
-      id: fichiers.get(b.justif.id as string) ?? b.justif.id,
+      id: fichiers.get(b.justif.id) ?? b.justif.id,
       ...(b.justif.pieceId ? { pieceId: pieces.get(b.justif.pieceId) ?? b.justif.pieceId } : {}),
     };
   }
-  const parId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const parId = (a: { id: string }, b: { id: string }): number =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   c.banque.sort(parId);
   c.pieces.sort(parId);
   return { dossier: c, fichiers };
@@ -209,8 +295,23 @@ function renomme(d: Dossier, connus: ReadonlySet<string>): { dossier: Dossier; f
 
 // ───────────── un jeu d'essai ─────────────
 
-const NOMS = ['Bricomat', 'Telecom Azur', 'Energie Plus', 'Garage du Centre', 'Assurances Exemple', 'Client Dupont', '', null];
-const INSTANTS = ['2026-03-02T10:00:00.000Z', '2026-03-02T23:30:00.000Z', '2026-03-05T22:59:59.000Z', '2026-02-27T08:15:00.000Z', '2026-03-12T00:10:00+01:00'];
+const NOMS = [
+  'Bricomat',
+  'Telecom Azur',
+  'Energie Plus',
+  'Garage du Centre',
+  'Assurances Exemple',
+  'Client Dupont',
+  '',
+  null,
+];
+const INSTANTS = [
+  '2026-03-02T10:00:00.000Z',
+  '2026-03-02T23:30:00.000Z',
+  '2026-03-05T22:59:59.000Z',
+  '2026-02-27T08:15:00.000Z',
+  '2026-03-12T00:10:00+01:00',
+];
 const MONTANTS = [12.5, 48, 99.9, 120, 240, 359.88, 1200, 17.345, 64.2];
 
 interface Jeu {
@@ -224,21 +325,61 @@ interface Jeu {
 function jeuQonto(graine: number): Jeu {
   const h = hasard(graine);
   const d = dossierVide();
-  d.cfg = { nom: 'Société Exemple', ...(h.chance(0.5) ? { soldeBanque: 10, soldeDate: '2026-01-01' } : {}) };
+  d.cfg = {
+    nom: 'Société Exemple',
+    ...(h.chance(0.5) ? { soldeBanque: 10, soldeDate: '2026-01-01' } : {}),
+  };
   const s: Scenario = { comptes: [], operations: {}, factures: [], pieces: {} };
   let rang = 0;
   const jointe = (panneProbable = 0.15): string => {
     const id = `att-${graine}-${rang++}`;
-    const forme = h.choix(['pdf', 'pdf', 'jpeg', 'png', 'xml', 'nom-pdf', 'nom-jpeg', 'rien', 'sans-extension']);
+    const forme = h.choix([
+      'pdf',
+      'pdf',
+      'jpeg',
+      'png',
+      'xml',
+      'nom-pdf',
+      'nom-jpeg',
+      'rien',
+      'sans-extension',
+    ]);
     const p: PieceJointeFausse =
-      forme === 'pdf' ? { file_name: `facture ${rang}.pdf`, file_content_type: 'application/pdf', contenu: PDF(id) }
-      : forme === 'jpeg' ? { file_name: `photo ${rang}.jpg`, file_content_type: h.choix(['image/jpeg', 'IMAGE/JPG']), contenu: JPEG(id) }
-      : forme === 'png' ? { file_content_type: 'image/png', contenu: PNG(id) }
-      : forme === 'xml' ? { file_name: `facture ${rang}.xml`, file_content_type: h.choix(['text/xml', 'application/xml']), contenu: XML(id) }
-      : forme === 'nom-pdf' ? { file_name: `Scan ${rang}.PDF`, file_content_type: 'application/octet-stream', contenu: PDF(id) }
-      : forme === 'nom-jpeg' ? { file_name: `photo.${rang}.jpeg`, contenu: JPEG(id) }
-      : forme === 'rien' ? { contenu: PDF(id) }
-      : { file_name: 'sans extension', file_content_type: 'application/x-inconnu', contenu: PDF(id) };
+      forme === 'pdf'
+        ? {
+            file_name: `facture ${rang}.pdf`,
+            file_content_type: 'application/pdf',
+            contenu: PDF(id),
+          }
+        : forme === 'jpeg'
+          ? {
+              file_name: `photo ${rang}.jpg`,
+              file_content_type: h.choix(['image/jpeg', 'IMAGE/JPG']),
+              contenu: JPEG(id),
+            }
+          : forme === 'png'
+            ? { file_content_type: 'image/png', contenu: PNG(id) }
+            : forme === 'xml'
+              ? {
+                  file_name: `facture ${rang}.xml`,
+                  file_content_type: h.choix(['text/xml', 'application/xml']),
+                  contenu: XML(id),
+                }
+              : forme === 'nom-pdf'
+                ? {
+                    file_name: `Scan ${rang}.PDF`,
+                    file_content_type: 'application/octet-stream',
+                    contenu: PDF(id),
+                  }
+                : forme === 'nom-jpeg'
+                  ? { file_name: `photo.${rang}.jpeg`, contenu: JPEG(id) }
+                  : forme === 'rien'
+                    ? { contenu: PDF(id) }
+                    : {
+                        file_name: 'sans extension',
+                        file_content_type: 'application/x-inconnu',
+                        contenu: PDF(id),
+                      };
     if (h.chance(panneProbable)) p.panne = h.choix(['fiche', 'lien', 'telechargement']);
     s.pieces[id] = p;
     return id;
@@ -281,7 +422,9 @@ function jeuQonto(graine: number): Jeu {
         t.attachment_ids = Array.from({ length: h.entier(1, 2) }, () =>
           // parfois la même pièce jointe sur deux opérations
           h.chance(0.12) && toutes.some((x) => x.attachment_ids?.length)
-            ? ((h.choix(toutes.filter((x) => x.attachment_ids?.length)).attachment_ids as string[])[0] as string)
+            ? ((
+                h.choix(toutes.filter((x) => x.attachment_ids?.length)).attachment_ids as string[]
+              )[0] as string)
             : jointe(),
         );
       } else if (h.chance(0.3)) t.attachment_ids = h.choix([[], null]);
@@ -290,39 +433,82 @@ function jeuQonto(graine: number): Jeu {
     }
     s.operations[compte.id as string] = liste;
   }
-  const actives = s.comptes.filter((c) => c.status !== 'closed' && !c.is_external_account).flatMap((c) => s.operations[c.id as string] ?? []);
+  const actives = s.comptes
+    .filter((c) => c.status !== 'closed' && !c.is_external_account)
+    .flatMap((c) => s.operations[c.id as string] ?? []);
 
   // ce que le dossier contient déjà
-  const idBanque = (t: OperationQonto): string => 'q' + t.id.replace(/[^A-Za-z0-9-]/g, '').slice(0, 60);
-  const jour = (t: OperationQonto): string => new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris' }).format(new Date((t.settled_at || t.emitted_at) as string));
-  const signe = (t: OperationQonto): number => Math.round((t.side === 'debit' ? -1 : 1) * Math.abs(Number(t.amount)) * 100) / 100;
+  const idBanque = (t: OperationQonto): string =>
+    'q' + t.id.replace(/[^A-Za-z0-9-]/g, '').slice(0, 60);
+  const jour = (t: OperationQonto): string =>
+    new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris' }).format(
+      new Date((t.settled_at || t.emitted_at) as string),
+    );
+  const signe = (t: OperationQonto): number =>
+    Math.round((t.side === 'debit' ? -1 : 1) * Math.abs(Number(t.amount)) * 100) / 100;
   for (const t of toutes) {
     if (h.chance(0.25)) {
       // déjà venue de Qonto : classée, parfois avec son justificatif
-      const b: LigneBanque = { id: idBanque(t), qontoId: t.id, date: jour(t), montant: signe(t), libelle: 'ancien libellé', tva: 1 };
+      const b: LigneBanque = {
+        id: idBanque(t),
+        qontoId: t.id,
+        date: jour(t),
+        montant: signe(t),
+        libelle: 'ancien libellé',
+        tva: 1,
+      };
       if (h.chance(0.5)) b.lien = { type: 'buy', id: 'a' + h.hex(8) };
       if (h.chance(0.3)) b.justif = { id: h.hex(32) + '.pdf', name: 'déjà là.pdf' };
       if (!d.banque.some((x) => x.id === b.id)) d.banque.push(b);
     } else if (h.chance(0.3)) {
       // importée du relevé CSV : même jour, même montant, pas d'identifiant Qonto
       for (let i = 0; i < (h.chance(0.25) ? 2 : 1); i++) {
-        d.banque.push({ id: 'b' + h.hex(12), date: jour(t), montant: h.chance(0.2) ? String(signe(t)) : signe(t), libelle: 'LIGNE DU RELEVE', ...(h.chance(0.3) ? { lien: { type: 'buy', id: 'a' + h.hex(8) } } : {}) });
+        d.banque.push({
+          id: 'b' + h.hex(12),
+          date: jour(t),
+          montant: h.chance(0.2) ? String(signe(t)) : signe(t),
+          libelle: 'LIGNE DU RELEVE',
+          ...(h.chance(0.3) ? { lien: { type: 'buy', id: 'a' + h.hex(8) } } : {}),
+        });
       }
     }
   }
-  for (let i = 0; i < h.entier(0, 3); i++) d.banque.push({ id: 'b' + h.hex(12), date: '2026-01-15', montant: -h.choix(MONTANTS), libelle: 'SANS RAPPORT' });
+  for (let i = 0; i < h.entier(0, 3); i++)
+    d.banque.push({
+      id: 'b' + h.hex(12),
+      date: '2026-01-15',
+      montant: -h.choix(MONTANTS),
+      libelle: 'SANS RAPPORT',
+    });
   // justificatifs déjà connus
   for (const t of toutes) {
     for (const att of t.attachment_ids ?? []) {
       if (h.chance(0.15) && !d.pieces.some((p) => p.qontoAttachmentId === att)) {
-        d.pieces.push({ id: 'pq' + h.hex(16), fileId: h.hex(32) + '.pdf', name: 'déjà téléchargé.pdf', qontoAttachmentId: att, status: 'lue', ttc: 1, bankId: h.chance(0.5) ? idBanque(t) : null });
+        d.pieces.push({
+          id: 'pq' + h.hex(16),
+          fileId: h.hex(32) + '.pdf',
+          name: 'déjà téléchargé.pdf',
+          qontoAttachmentId: att,
+          status: 'lue',
+          ttc: 1,
+          bankId: h.chance(0.5) ? idBanque(t) : null,
+        });
       }
     }
   }
-  for (let i = 0; i < h.entier(0, 2); i++) d.pieces.push({ id: 'p' + h.hex(12), fileId: h.hex(32) + '.pdf', name: 'déposé à la main.pdf', status: 'lue', ttc: h.choix(MONTANTS), sens: 'achat' });
+  for (let i = 0; i < h.entier(0, 2); i++)
+    d.pieces.push({
+      id: 'p' + h.hex(12),
+      fileId: h.hex(32) + '.pdf',
+      name: 'déposé à la main.pdf',
+      status: 'lue',
+      ttc: h.choix(MONTANTS),
+      sens: 'achat',
+    });
 
   // factures fournisseurs
-  const montant = (): FactureQonto['total_amount'] => h.choix([{ value: '120.00' }, { value: 59.9 }, 240, '36.6', null, undefined]);
+  const montant = (): FactureQonto['total_amount'] =>
+    h.choix([{ value: '120.00' }, { value: 59.9 }, 240, '36.6', null, undefined]);
   for (let k = 0; k < h.entier(0, 6); k++) {
     const f: FactureQonto = {
       id: `inv-${graine}-${k}`,
@@ -342,7 +528,8 @@ function jeuQonto(graine: number): Jeu {
     const partagee = toutes.find((x) => x.attachment_ids?.length);
     const choix = h.choix(['nouvelle', 'nouvelle', 'partagee', 'affichage', 'aucune']);
     if (choix === 'nouvelle') f.attachment_id = jointe();
-    else if (choix === 'partagee' && partagee) f.attachment_id = (partagee.attachment_ids as string[])[0] as string;
+    else if (choix === 'partagee' && partagee)
+      f.attachment_id = (partagee.attachment_ids as string[])[0];
     else if (choix === 'affichage') f.display_attachment_id = jointe();
     if (h.chance(0.5) && toutes.length) {
       f.matched_transactions = Array.from({ length: h.entier(1, 2) }, () =>
@@ -351,7 +538,17 @@ function jeuQonto(graine: number): Jeu {
     }
     // déjà connue d'une synchronisation précédente
     if (h.chance(0.2)) {
-      d.pieces.push({ id: 'pq' + h.hex(16), fileId: h.hex(32) + '.pdf', name: 'facture connue.pdf', qontoInvoiceId: f.id, qontoAttachmentId: `ancienne-${k}`, status: 'lue', ttc: 5, fournisseur: 'corrigé à la main', bankId: h.chance(0.3) && d.banque.length ? h.choix(d.banque).id : null });
+      d.pieces.push({
+        id: 'pq' + h.hex(16),
+        fileId: h.hex(32) + '.pdf',
+        name: 'facture connue.pdf',
+        qontoInvoiceId: f.id,
+        qontoAttachmentId: `ancienne-${k}`,
+        status: 'lue',
+        ttc: 5,
+        fournisseur: 'corrigé à la main',
+        bankId: h.chance(0.3) && d.banque.length ? h.choix(d.banque).id : null,
+      });
     }
     s.factures.push(f);
   }
@@ -361,18 +558,26 @@ function jeuQonto(graine: number): Jeu {
   else {
     const pannes: NonNullable<Scenario['pannes']> = {};
     const vus = s.comptes.filter((c) => c.status !== 'closed' && !c.is_external_account);
-    if (h.chance(0.12) && vus.length) pannes.operations = { [h.choix(vus).id as string]: h.choix([500, 401, 422]) };
+    if (h.chance(0.12) && vus.length)
+      pannes.operations = { [h.choix(vus).id as string]: h.choix([500, 401, 422]) };
     if (h.chance(0.15)) pannes.factures = h.choix([403, 500]);
     s.pannes = pannes;
   }
-  if (h.chance(0.3)) s.ralentis = [h.choix(['/v2/bank_accounts', '/v2/transactions', '/v2/supplier_invoices'])];
+  if (h.chance(0.3))
+    s.ralentis = [h.choix(['/v2/bank_accounts', '/v2/transactions', '/v2/supplier_invoices'])];
 
-  const parId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const parId = (a: { id: string }, b: { id: string }): number =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   d.banque.sort(parId);
   d.pieces.sort(parId);
   void actives;
   const avant = h.chance(0.6)
-    ? { lastSync: ANCIENNE_SYNCHRO, comptes: [{ nom: 'Ancien compte', iban: 'FR76…0001', solde: 10 }], dernier: { nouvelles: 1, misesAJour: 0, justificatifs: 0, factures: 0, erreurs: [] }, error: '' }
+    ? {
+        lastSync: ANCIENNE_SYNCHRO,
+        comptes: [{ nom: 'Ancien compte', iban: 'FR76…0001', solde: 10 }],
+        dernier: { nouvelles: 1, misesAJour: 0, justificatifs: 0, factures: 0, erreurs: [] },
+        error: '',
+      }
     : undefined;
   return { d, s, full: h.chance(0.3), ...(avant ? { avant } : {}) };
 }
@@ -384,12 +589,46 @@ describe('petites fonctions de Qonto', () => {
     const v1 = chargerV1<{ EXT: Record<string, string> }>(['EXT'], {});
     const ancienne = (a: { file_content_type?: string; file_name?: string }): string =>
       v1.EXT[(a.file_content_type || '').toLowerCase()] ||
-      ((path.extname(a.file_name || '').toLowerCase().match(/^\.[a-z0-9]{1,5}$/) || ['.pdf'])[0] as string);
-    const types = [undefined, '', 'application/pdf', 'IMAGE/JPEG', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'text/xml', 'application/xml', 'application/zip', 'text/plain'];
-    const noms = [undefined, '', 'a.pdf', 'A.PDF', 'photo.jpeg', 'archive.tar.gz', '.cache', 'sans', 'trop.longue-extension', 'a.b c', 'x.', '..b', 'dossier/fichier.png', 'é.tiff'];
+      (path
+        .extname(a.file_name || '')
+        .toLowerCase()
+        .match(/^\.[a-z0-9]{1,5}$/) || ['.pdf'])[0];
+    const types = [
+      undefined,
+      '',
+      'application/pdf',
+      'IMAGE/JPEG',
+      'image/jpg',
+      'image/png',
+      'image/webp',
+      'image/heic',
+      'text/xml',
+      'application/xml',
+      'application/zip',
+      'text/plain',
+    ];
+    const noms = [
+      undefined,
+      '',
+      'a.pdf',
+      'A.PDF',
+      'photo.jpeg',
+      'archive.tar.gz',
+      '.cache',
+      'sans',
+      'trop.longue-extension',
+      'a.b c',
+      'x.',
+      '..b',
+      'dossier/fichier.png',
+      'é.tiff',
+    ];
     for (const file_content_type of types) {
       for (const file_name of noms) {
-        const a = { ...(file_content_type === undefined ? {} : { file_content_type }), ...(file_name === undefined ? {} : { file_name }) };
+        const a = {
+          ...(file_content_type === undefined ? {} : { file_content_type }),
+          ...(file_name === undefined ? {} : { file_name }),
+        };
         expect(extensionQonto(a), JSON.stringify(a)).toBe(ancienne(a));
       }
     }
@@ -403,8 +642,12 @@ describe('petites fonctions de Qonto', () => {
     expect(extensionVerifiee('.pdf', JPEG('a'))).toBe('.jpg');
     expect(extensionVerifiee('.zip', XML('a'))).toBe('.xml');
     // ni annoncé, ni reconnu : refusé
-    expect(() => extensionVerifiee('.pdf', Buffer.from('MZ\x90\x00 programme'))).toThrow(MESSAGES_QONTO.typeRefuse);
-    expect(() => extensionVerifiee('.exe', Buffer.from('MZ\x90\x00 programme'))).toThrow(MESSAGES_QONTO.typeRefuse);
+    expect(() => extensionVerifiee('.pdf', Buffer.from('MZ\x90\x00 programme'))).toThrow(
+      MESSAGES_QONTO.typeRefuse,
+    );
+    expect(() => extensionVerifiee('.exe', Buffer.from('MZ\x90\x00 programme'))).toThrow(
+      MESSAGES_QONTO.typeRefuse,
+    );
     expect(() => extensionVerifiee('.pdf', Buffer.alloc(0))).toThrow(MESSAGES_QONTO.typeRefuse);
   });
 });
@@ -418,17 +661,25 @@ describe('synchronisation Qonto', () => {
   let rapprochement: RapprochementService;
   let temoin = '';
   let pauses: number[] = [];
-  const vraiRapprochement = RapprochementService.prototype.rapprocher;
 
   const ecrire = async (societeId: string, modifications: Modification[]): Promise<void> => {
-    for (let i = 0; i < modifications.length; i += 200) await dossiers.appliquer(societeId, modifications.slice(i, i + 200));
+    for (let i = 0; i < modifications.length; i += 200)
+      await dossiers.appliquer(societeId, modifications.slice(i, i + 200));
   };
   /** Remet une société à un dossier donné. */
   const poser = async (societeId: string, d: Dossier): Promise<void> => {
     const { dossier } = await dossiers.lire(societeId);
     await ecrire(societeId, [
-      ...dossier.banque.map((b): Modification => ({ op: 'supprimer', collection: 'banque', id: b.id })),
-      ...dossier.pieces.map((p): Modification => ({ op: 'supprimer', collection: 'pieces', id: p.id })),
+      ...dossier.banque.map((b): Modification => ({
+        op: 'supprimer',
+        collection: 'banque',
+        id: b.id,
+      })),
+      ...dossier.pieces.map((p): Modification => ({
+        op: 'supprimer',
+        collection: 'pieces',
+        id: p.id,
+      })),
       ...ecritureDe(d),
     ]);
   };
@@ -436,16 +687,27 @@ describe('synchronisation Qonto', () => {
     await appli.prisma.qontoCompte.deleteMany({});
     await appli.prisma.qontoEtat.deleteMany({});
     if (!avant) return;
-    await appli.prisma.qontoEtat.create({ data: { societeId: 'main', lastSync: avant.lastSync as string, error: '', dernier: avant.dernier as object } });
-    await appli.prisma.qontoCompte.create({ data: { societeId: 'main', rang: 0, nom: 'Ancien compte', iban: 'FR76…0001', solde: 10 } });
+    await appli.prisma.qontoEtat.create({
+      data: {
+        societeId: 'main',
+        lastSync: avant.lastSync as string,
+        error: '',
+        dernier: avant.dernier as object,
+      },
+    });
+    await appli.prisma.qontoCompte.create({
+      data: { societeId: 'main', rang: 0, nom: 'Ancien compte', iban: 'FR76…0001', solde: 10 },
+    });
   };
   const etat = async (): Promise<Record<string, unknown>> => {
     const { configure, enCours, ...reste } = await service.etat('main');
     expect({ configure, enCours }).toEqual({ configure: true, enCours: false });
     return enJson(reste);
   };
-  const lire = async (societeId: string): Promise<Dossier> => (await dossiers.lire(societeId)).dossier;
-  const contenu = (fileId: string): Buffer => fs.readFileSync(path.join(appli.dossier, 'justificatifs', fileId));
+  const lire = async (societeId: string): Promise<Dossier> =>
+    (await dossiers.lire(societeId)).dossier;
+  const contenu = (fileId: string): Buffer =>
+    fs.readFileSync(path.join(appli.dossier, 'justificatifs', fileId));
 
   beforeAll(async () => {
     appli = await Appli.demarrer(IDENTIFIANTS);
@@ -454,7 +716,8 @@ describe('synchronisation Qonto', () => {
     client = appli.app.get(QontoClient);
     dossiers = appli.app.get(DossierService);
     rapprochement = appli.app.get(RapprochementService);
-    temoin = ((await admin.post('/societes', { nom: 'Témoin' }).expect(200)).body as { id: string }).id;
+    temoin = ((await admin.post('/societes', { nom: 'Témoin' }).expect(200)).body as { id: string })
+      .id;
   });
   afterAll(async () => {
     await appli.fermer();
@@ -466,13 +729,22 @@ describe('synchronisation Qonto', () => {
       pauses.push(ms);
       return Promise.resolve();
     };
-    rapprochement.rapprocher = vraiRapprochement.bind(rapprochement);
+    // le vrai rapprochement revient (un test a pu le remplacer)
+    Reflect.deleteProperty(rapprochement, 'rapprocher');
     await etatAvant();
     await poser('main', dossierVide());
   });
 
   it('donne le même résultat que la v1 sur des jeux d’essai variés', async () => {
-    const vus = { nouvelles: 0, misesAJour: 0, justificatifs: 0, factures: 0, erreurs: 0, echecs: 0, reussites: 0 };
+    const vus = {
+      nouvelles: 0,
+      misesAJour: 0,
+      justificatifs: 0,
+      factures: 0,
+      erreurs: 0,
+      echecs: 0,
+      reussites: 0,
+    };
     for (let graine = 1; graine <= 60; graine++) {
       const jeu = jeuQonto(graine);
       const connus = new Set(jeu.d.pieces.map((p) => p.id));
@@ -504,18 +776,30 @@ describe('synchronisation Qonto', () => {
 
       // mêmes fichiers gardés, et rien de plus
       const gardes = new Map([...v2.fichiers].map(([id, n]) => [n, contenu(id)]));
-      expect(gardes, nom).toEqual(new Map([...v1.fichiers].map(([id, n]) => [n, ancienne.ecrits.get(id) as Buffer])));
+      expect(gardes, nom).toEqual(
+        new Map([...v1.fichiers].map(([id, n]) => [n, ancienne.ecrits.get(id) as Buffer])),
+      );
       expect((await appli.prisma.fichier.count()) - fichiersAvant, nom).toBe(v2.fichiers.size);
       expect(await appli.prisma.fichier.count({ where: { societeId: { not: 'main' } } })).toBe(0);
 
       // mêmes demandes à Qonto ; la clé ne part que chez Qonto
-      expect(new Set(faux.appels.map((a) => a.url)), nom).toEqual(new Set(ancienne.appels.map((a) => a.url)));
+      expect(new Set(faux.appels.map((a) => a.url)), nom).toEqual(
+        new Set(ancienne.appels.map((a) => a.url)),
+      );
       for (const a of [...faux.appels, ...ancienne.appels]) {
-        expect(a.autorisation, a.url).toBe(new URL(a.url).host === 'thirdparty.qonto.com' ? CLE : null);
+        expect(a.autorisation, a.url).toBe(
+          new URL(a.url).host === 'thirdparty.qonto.com' ? CLE : null,
+        );
       }
 
       if (reponse.ok) {
-        const r = reponse as { nouvelles: number; misesAJour: number; justificatifs: number; factures: number; erreurs: string[] };
+        const r = reponse as {
+          nouvelles: number;
+          misesAJour: number;
+          justificatifs: number;
+          factures: number;
+          erreurs: string[];
+        };
         vus.reussites++;
         vus.nouvelles += r.nouvelles;
         vus.misesAJour += r.misesAJour;
@@ -536,33 +820,112 @@ describe('synchronisation Qonto', () => {
 
   // ───────────── un cas simple, de bout en bout ─────────────
 
-  const COMPTE: CompteQonto = { id: 'compte-1', status: 'active', balance: 1500.5, name: 'Compte principal', iban: 'FR7600000000000000000001234' };
+  const COMPTE: CompteQonto = {
+    id: 'compte-1',
+    status: 'active',
+    balance: 1500.5,
+    name: 'Compte principal',
+    iban: 'FR7600000000000000000001234',
+  };
   const simple = (): Scenario => ({
-    comptes: [COMPTE, { id: 'compte-ferme', status: 'closed', balance: 99, name: 'Ancien compte', iban: 'FR7600000000000000000009999' }],
+    comptes: [
+      COMPTE,
+      {
+        id: 'compte-ferme',
+        status: 'closed',
+        balance: 99,
+        name: 'Ancien compte',
+        iban: 'FR7600000000000000000009999',
+      },
+    ],
     operations: {
       'compte-1': [
-        { id: 'tx-1', side: 'debit', amount: 359.88, settled_at: '2026-03-02T10:00:00.000Z', clean_counterparty_name: 'Bricomat', vat_rate: 20, vat_amount: 59.98, operation_type: 'card', note: '', attachment_ids: ['att-1'] },
-        { id: 'tx-2', side: 'credit', amount: '1200.00', settled_at: '2026-03-05T23:30:00.000Z', label: 'VIR CLIENT EXEMPLE', vat_rate: -1, vat_amount: 200, operation_type: 'income' },
-        { id: 'tx-3', side: 'debit', amount: 48, settled_at: '2026-03-03T08:00:00.000Z', clean_counterparty_name: 'Telecom Azur', vat_rate: 20, vat_amount: 8, operation_type: 'direct_debit', note: 'abonnement' },
-        { id: 'tx-4', side: 'debit', amount: 12.5, emitted_at: '2026-03-04T08:00:00.000Z', operation_type: 'qonto_fee' },
+        {
+          id: 'tx-1',
+          side: 'debit',
+          amount: 359.88,
+          settled_at: '2026-03-02T10:00:00.000Z',
+          clean_counterparty_name: 'Bricomat',
+          vat_rate: 20,
+          vat_amount: 59.98,
+          operation_type: 'card',
+          note: '',
+          attachment_ids: ['att-1'],
+        },
+        {
+          id: 'tx-2',
+          side: 'credit',
+          amount: '1200.00',
+          settled_at: '2026-03-05T23:30:00.000Z',
+          label: 'VIR CLIENT EXEMPLE',
+          vat_rate: -1,
+          vat_amount: 200,
+          operation_type: 'income',
+        },
+        {
+          id: 'tx-3',
+          side: 'debit',
+          amount: 48,
+          settled_at: '2026-03-03T08:00:00.000Z',
+          clean_counterparty_name: 'Telecom Azur',
+          vat_rate: 20,
+          vat_amount: 8,
+          operation_type: 'direct_debit',
+          note: 'abonnement',
+        },
+        {
+          id: 'tx-4',
+          side: 'debit',
+          amount: 12.5,
+          emitted_at: '2026-03-04T08:00:00.000Z',
+          operation_type: 'qonto_fee',
+        },
       ],
-      'compte-ferme': [{ id: 'tx-fermee', side: 'debit', amount: 1, settled_at: '2026-03-02T10:00:00.000Z' }],
+      'compte-ferme': [
+        { id: 'tx-fermee', side: 'debit', amount: 1, settled_at: '2026-03-02T10:00:00.000Z' },
+      ],
     },
     factures: [
-      { id: 'inv-1', status: 'to_pay', attachment_id: 'att-2', total_amount: { value: '48.00' }, total_tax_amount: { value: '8.00' }, total_amount_excluding_taxes: { value: '40.00' }, supplier_name: 'Telecom Azur', invoice_number: 'FA-77', issue_date: '2026-03-01', due_date: '2026-03-31', is_einvoice: true },
+      {
+        id: 'inv-1',
+        status: 'to_pay',
+        attachment_id: 'att-2',
+        total_amount: { value: '48.00' },
+        total_tax_amount: { value: '8.00' },
+        total_amount_excluding_taxes: { value: '40.00' },
+        supplier_name: 'Telecom Azur',
+        invoice_number: 'FA-77',
+        issue_date: '2026-03-01',
+        due_date: '2026-03-31',
+        is_einvoice: true,
+      },
     ],
     pieces: {
-      'att-1': { file_name: 'facture bricomat.pdf', file_content_type: 'application/pdf', contenu: PDF('bricomat') },
+      'att-1': {
+        file_name: 'facture bricomat.pdf',
+        file_content_type: 'application/pdf',
+        contenu: PDF('bricomat'),
+      },
       'att-2': { file_name: 'telecom.xml', file_content_type: 'text/xml', contenu: XML('telecom') },
     },
   });
 
   it('« Synchroniser maintenant » : opérations, TVA, justificatifs et factures arrivent, puis le rapprochement tourne', async () => {
-    expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({ configure: true, enCours: false });
+    expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({
+      configure: true,
+      enCours: false,
+    });
     const faux = fauxQonto(simple());
     appli.reseau.recuperer = faux.recuperer;
     const r = await admin.post('/societes/main/qonto/synchroniser').expect(200);
-    expect(r.body).toEqual({ ok: true, nouvelles: 4, misesAJour: 0, justificatifs: 1, factures: 1, erreurs: [] });
+    expect(r.body).toEqual({
+      ok: true,
+      nouvelles: 4,
+      misesAJour: 0,
+      justificatifs: 1,
+      factures: 1,
+      erreurs: [],
+    });
 
     const d = await lire('main');
     const brico = d.pieces.find((p) => p.qontoAttachmentId === 'att-1') as Piece;
@@ -571,22 +934,100 @@ describe('synchronisation Qonto', () => {
     expect(brico.fileId).toMatch(/^[0-9a-f]{32}\.pdf$/);
     expect(telecom.fileId).toMatch(/^[0-9a-f]{32}\.xml$/);
     expect(d.banque).toEqual([
-      { id: 'qtx-1', date: '2026-03-02', libelle: 'Bricomat', montant: -359.88, lien: null, justif: { id: brico.fileId, name: 'facture bricomat.pdf', pieceId: brico.id }, qontoId: 'tx-1', tva: 59.98, operation: 'card', note: '' },
+      {
+        id: 'qtx-1',
+        date: '2026-03-02',
+        libelle: 'Bricomat',
+        montant: -359.88,
+        lien: null,
+        justif: { id: brico.fileId, name: 'facture bricomat.pdf', pieceId: brico.id },
+        qontoId: 'tx-1',
+        tva: 59.98,
+        operation: 'card',
+        note: '',
+      },
       // réglée le 5 mars à 23 h 30 en temps universel : c'est déjà le 6 à Paris ; « -1 » veut dire « TVA non renseignée »
-      { id: 'qtx-2', date: '2026-03-06', libelle: 'VIR CLIENT EXEMPLE', montant: 1200, lien: null, qontoId: 'tx-2', tva: 0, operation: 'income', note: '' },
+      {
+        id: 'qtx-2',
+        date: '2026-03-06',
+        libelle: 'VIR CLIENT EXEMPLE',
+        montant: 1200,
+        lien: null,
+        qontoId: 'tx-2',
+        tva: 0,
+        operation: 'income',
+        note: '',
+      },
       // la facture de Telecom Azur n'avait pas de paiement désigné : le rapprochement l'a trouvé
-      { id: 'qtx-3', date: '2026-03-03', libelle: 'Telecom Azur', montant: -48, lien: null, justif: { id: telecom.fileId, name: 'telecom.xml', pieceId: telecom.id }, qontoId: 'tx-3', tva: 8, operation: 'direct_debit', note: 'abonnement' },
-      { id: 'qtx-4', date: '2026-03-04', libelle: 'Opération Qonto', montant: -12.5, lien: null, qontoId: 'tx-4', tva: 0, operation: 'qonto_fee', note: '' },
+      {
+        id: 'qtx-3',
+        date: '2026-03-03',
+        libelle: 'Telecom Azur',
+        montant: -48,
+        lien: null,
+        justif: { id: telecom.fileId, name: 'telecom.xml', pieceId: telecom.id },
+        qontoId: 'tx-3',
+        tva: 8,
+        operation: 'direct_debit',
+        note: 'abonnement',
+      },
+      {
+        id: 'qtx-4',
+        date: '2026-03-04',
+        libelle: 'Opération Qonto',
+        montant: -12.5,
+        lien: null,
+        qontoId: 'tx-4',
+        tva: 0,
+        operation: 'qonto_fee',
+        note: '',
+      },
     ]);
     expect(brico).toEqual({
-      id: brico.id, fileId: brico.fileId, name: 'facture bricomat.pdf', mime: 'application/pdf', ajoute: '2026-03-15', status: 'lue', err: '', sens: 'achat',
-      fournisseur: 'Bricomat', numero: '', date: '2026-03-02', ht: 299.9, tva: 59.98, ttc: 359.88, fiable: true, par: 'Qonto', texte: '', montants: [359.88],
-      bankId: 'qtx-1', qontoAttachmentId: 'att-1',
+      id: brico.id,
+      fileId: brico.fileId,
+      name: 'facture bricomat.pdf',
+      mime: 'application/pdf',
+      ajoute: '2026-03-15',
+      status: 'lue',
+      err: '',
+      sens: 'achat',
+      fournisseur: 'Bricomat',
+      numero: '',
+      date: '2026-03-02',
+      ht: 299.9,
+      tva: 59.98,
+      ttc: 359.88,
+      fiable: true,
+      par: 'Qonto',
+      texte: '',
+      montants: [359.88],
+      bankId: 'qtx-1',
+      qontoAttachmentId: 'att-1',
     });
     expect(telecom).toEqual({
-      id: telecom.id, fileId: telecom.fileId, name: 'telecom.xml', mime: 'text/xml', ajoute: '2026-03-15', status: 'lue', err: '', sens: 'achat',
-      fournisseur: 'Telecom Azur', numero: 'FA-77', date: '2026-03-01', echeance: '2026-03-31', ht: 40, tva: 8, ttc: 48, fiable: true,
-      par: 'facture électronique (Qonto)', texte: 'telecom azur fa-77', montants: [48], bankId: 'qtx-3', qontoAttachmentId: 'att-2', qontoInvoiceId: 'inv-1',
+      id: telecom.id,
+      fileId: telecom.fileId,
+      name: 'telecom.xml',
+      mime: 'text/xml',
+      ajoute: '2026-03-15',
+      status: 'lue',
+      err: '',
+      sens: 'achat',
+      fournisseur: 'Telecom Azur',
+      numero: 'FA-77',
+      date: '2026-03-01',
+      echeance: '2026-03-31',
+      ht: 40,
+      tva: 8,
+      ttc: 48,
+      fiable: true,
+      par: 'facture électronique (Qonto)',
+      texte: 'telecom azur fa-77',
+      montants: [48],
+      bankId: 'qtx-3',
+      qontoAttachmentId: 'att-2',
+      qontoInvoiceId: 'inv-1',
     });
     // le solde du compte suivi (pas celui du compte fermé), pour la trésorerie
     expect(d.cfg).toMatchObject({ soldeBanque: 1500.5, soldeDate: '2026-03-15' });
@@ -619,23 +1060,48 @@ describe('synchronisation Qonto', () => {
     await service.synchroniser(false);
     const avant = await lire('main');
     // l'utilisateur classe une opération ; Qonto, lui, corrige une note
-    await ecrire('main', [{ op: 'modifier', collection: 'banque', id: 'qtx-4', donnees: { lien: { type: 'other', id: 'frais' } } }]);
+    await ecrire('main', [
+      {
+        op: 'modifier',
+        collection: 'banque',
+        id: 'qtx-4',
+        donnees: { lien: { type: 'other', id: 'frais' } },
+      },
+    ]);
     const s = simple();
-    (s.operations['compte-1'] as OperationQonto[])[3] = { ...(s.operations['compte-1'] as OperationQonto[])[3] as OperationQonto, note: 'frais de tenue de compte' };
+    (s.operations['compte-1'] as OperationQonto[])[3] = {
+      ...((s.operations['compte-1'] as OperationQonto[])[3] as OperationQonto),
+      note: 'frais de tenue de compte',
+    };
     appli.horloge.fixe = new Date('2026-03-15T11:00:00.000Z');
     const faux = fauxQonto(s);
     appli.reseau.recuperer = faux.recuperer;
-    expect(await service.synchroniser(false)).toEqual({ ok: true, nouvelles: 0, misesAJour: 4, justificatifs: 0, factures: 0, erreurs: [] });
+    expect(await service.synchroniser(false)).toEqual({
+      ok: true,
+      nouvelles: 0,
+      misesAJour: 4,
+      justificatifs: 0,
+      factures: 0,
+      erreurs: [],
+    });
 
     const apres = await lire('main');
     expect(apres.pieces).toEqual(avant.pieces);
     expect(apres.banque).toEqual(
-      avant.banque.map((b) => (b.id === 'qtx-4' ? { ...b, note: 'frais de tenue de compte', lien: { type: 'other', id: 'frais' } } : b)),
+      avant.banque.map((b) =>
+        b.id === 'qtx-4'
+          ? { ...b, note: 'frais de tenue de compte', lien: { type: 'other', id: 'frais' } }
+          : b,
+      ),
     );
     const depuis = encodeURIComponent('2026-03-12T10:30:00.000Z');
     const urls = faux.appels.map((a) => a.url.replace('https://thirdparty.qonto.com', ''));
-    expect(urls).toContain(`/v2/transactions?bank_account_id=compte-1&status[]=completed&includes[]=vat_details&updated_at_from=${depuis}&sort_by=settled_at:asc&per_page=100&page=1`);
-    expect(urls).toContain(`/v2/supplier_invoices?filter[updated_at_from]=${depuis}&per_page=100&page=1`);
+    expect(urls).toContain(
+      `/v2/transactions?bank_account_id=compte-1&status[]=completed&includes[]=vat_details&updated_at_from=${depuis}&sort_by=settled_at:asc&per_page=100&page=1`,
+    );
+    expect(urls).toContain(
+      `/v2/supplier_invoices?filter[updated_at_from]=${depuis}&per_page=100&page=1`,
+    );
     // les justificatifs déjà téléchargés ne le sont pas une seconde fois
     expect(urls.filter((u) => u.includes('attachments') || u.includes(HOTE_FICHIERS))).toEqual([]);
     expect((await etat()).lastSync).toBe('2026-03-15T11:00:00.000Z');
@@ -644,20 +1110,45 @@ describe('synchronisation Qonto', () => {
     const complet = fauxQonto(s);
     appli.reseau.recuperer = complet.recuperer;
     await admin.post('/societes/main/qonto/synchroniser?full=1').expect(200);
-    expect(complet.appels.some((a) => a.url.includes(`settled_at_from=${encodeURIComponent(new Date(2025, 0, 1).toISOString())}`))).toBe(true);
+    expect(
+      complet.appels.some((a) =>
+        a.url.includes(`settled_at_from=${encodeURIComponent(new Date(2025, 0, 1).toISOString())}`),
+      ),
+    ).toBe(true);
     expect(complet.appels.some((a) => a.url.includes('updated_at_from'))).toBe(false);
   });
 
   it('une ligne déjà importée du relevé CSV est complétée, pas doublée', async () => {
     await ecrire('main', [
-      { op: 'remplacer', collection: 'banque', id: 'b-csv', donnees: { date: '2026-03-02', libelle: 'CB BRICOMAT BEAUVAIS', montant: -359.88, lien: { type: 'buy', id: 'a1' } } },
+      {
+        op: 'remplacer',
+        collection: 'banque',
+        id: 'b-csv',
+        donnees: {
+          date: '2026-03-02',
+          libelle: 'CB BRICOMAT BEAUVAIS',
+          montant: -359.88,
+          lien: { type: 'buy', id: 'a1' },
+        },
+      },
     ]);
     appli.reseau.recuperer = fauxQonto(simple()).recuperer;
-    expect(await service.synchroniser(false)).toMatchObject({ ok: true, nouvelles: 3, misesAJour: 1 });
+    expect(await service.synchroniser(false)).toMatchObject({
+      ok: true,
+      nouvelles: 3,
+      misesAJour: 1,
+    });
     const d = await lire('main');
     expect(d.banque.map((b) => b.id)).toEqual(['b-csv', 'qtx-2', 'qtx-3', 'qtx-4']);
     // son classement est gardé ; libellé, TVA et justificatif viennent de Qonto
-    expect(d.banque[0]).toMatchObject({ id: 'b-csv', qontoId: 'tx-1', libelle: 'Bricomat', tva: 59.98, lien: { type: 'buy', id: 'a1' }, justif: { name: 'facture bricomat.pdf' } });
+    expect(d.banque[0]).toMatchObject({
+      id: 'b-csv',
+      qontoId: 'tx-1',
+      libelle: 'Bricomat',
+      tva: 59.98,
+      lien: { type: 'buy', id: 'a1' },
+      justif: { name: 'facture bricomat.pdf' },
+    });
   });
 
   // ───────────── une seule synchronisation à la fois ─────────────
@@ -665,20 +1156,32 @@ describe('synchronisation Qonto', () => {
   it('une seconde demande pendant une synchronisation : « déjà en cours »', async () => {
     let liberer = (): void => undefined;
     const barriere = new Promise<void>((ok) => (liberer = ok));
-    const faux = fauxQonto(simple(), { avant: (url) => (url.pathname === '/v2/bank_accounts' ? barriere : undefined) });
+    const faux = fauxQonto(simple(), {
+      avant: (url) => (url.pathname === '/v2/bank_accounts' ? barriere : undefined),
+    });
     appli.reseau.recuperer = faux.recuperer;
     const premiere = admin.post('/societes/main/qonto/synchroniser').then((r) => r.body as object);
-    for (let i = 0; i < 200 && !faux.appels.length; i++) await new Promise((ok) => setTimeout(ok, 20));
+    for (let i = 0; i < 200 && !faux.appels.length; i++)
+      await new Promise((ok) => setTimeout(ok, 20));
     expect(faux.appels).toHaveLength(1);
 
-    expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({ configure: true, enCours: true });
-    expect((await admin.post('/societes/main/qonto/synchroniser').expect(200)).body).toEqual({ ok: false, error: 'Synchronisation déjà en cours' });
+    expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({
+      configure: true,
+      enCours: true,
+    });
+    expect((await admin.post('/societes/main/qonto/synchroniser').expect(200)).body).toEqual({
+      ok: false,
+      error: 'Synchronisation déjà en cours',
+    });
     // la demande refusée n'a rien demandé à Qonto
     expect(faux.appels).toHaveLength(1);
 
     liberer();
     expect(await premiere).toMatchObject({ ok: true, nouvelles: 4 });
-    expect((await admin.get('/societes/main/qonto').expect(200)).body).toMatchObject({ enCours: false, error: '' });
+    expect((await admin.get('/societes/main/qonto').expect(200)).body).toMatchObject({
+      enCours: false,
+      error: '',
+    });
   });
 
   // ───────────── pannes ─────────────
@@ -691,7 +1194,10 @@ describe('synchronisation Qonto', () => {
     const faux = fauxQonto({ ...simple(), pannes: { comptes: 401 } });
     appli.reseau.recuperer = faux.recuperer;
     const r = await admin.post('/societes/main/qonto/synchroniser').expect(200);
-    expect(r.body).toEqual({ ok: false, error: 'Clé Qonto refusée : vérifie QONTO_LOGIN et QONTO_SECRET_KEY' });
+    expect(r.body).toEqual({
+      ok: false,
+      error: 'Clé Qonto refusée : vérifie QONTO_LOGIN et QONTO_SECRET_KEY',
+    });
     expect(await lire('main')).toEqual(avant);
     expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({
       configure: true,
@@ -712,23 +1218,38 @@ describe('synchronisation Qonto', () => {
   it('un compte ne répond pas : ce qui a été lu avant est gardé, le reste attend la fois suivante', async () => {
     const s = simple();
     s.comptes = [COMPTE, { id: 'compte-2', status: 'active', balance: 10, name: 'Second compte' }];
-    s.operations['compte-2'] = [{ id: 'tx-9', side: 'debit', amount: 5, settled_at: '2026-03-02T10:00:00.000Z' }];
+    s.operations['compte-2'] = [
+      { id: 'tx-9', side: 'debit', amount: 5, settled_at: '2026-03-02T10:00:00.000Z' },
+    ];
     s.pannes = { operations: { 'compte-2': 500 } };
     const faux = fauxQonto(s);
     appli.reseau.recuperer = faux.recuperer;
-    expect(await service.synchroniser(false)).toEqual({ ok: false, error: 'Qonto 500 sur /v2/transactions : {"message":"indisponible"}' });
+    expect(await service.synchroniser(false)).toEqual({
+      ok: false,
+      error: 'Qonto 500 sur /v2/transactions : {"message":"indisponible"}',
+    });
     const d = await lire('main');
     expect(d.banque.map((b) => b.id)).toEqual(['qtx-1', 'qtx-2', 'qtx-3', 'qtx-4']);
     expect(d.pieces.map((p) => p.qontoAttachmentId)).toEqual(['att-1']);
     // ni factures, ni solde, ni « dernière synchronisation » : tout sera repris
     expect(faux.appels.some((a) => a.url.includes('supplier_invoices'))).toBe(false);
     expect(d.cfg.soldeBanque).toBeUndefined();
-    expect(await etat()).toEqual({ error: 'Qonto 500 sur /v2/transactions : {"message":"indisponible"}', lastTry: '2026-03-15T10:30:00.000Z' });
+    expect(await etat()).toEqual({
+      error: 'Qonto 500 sur /v2/transactions : {"message":"indisponible"}',
+      lastTry: '2026-03-15T10:30:00.000Z',
+    });
 
     // la fois suivante, tout rentre sans doublon
     delete s.pannes;
     appli.reseau.recuperer = fauxQonto(s).recuperer;
-    expect(await service.synchroniser(false)).toEqual({ ok: true, nouvelles: 1, misesAJour: 4, justificatifs: 0, factures: 1, erreurs: [] });
+    expect(await service.synchroniser(false)).toEqual({
+      ok: true,
+      nouvelles: 1,
+      misesAJour: 4,
+      justificatifs: 0,
+      factures: 1,
+      erreurs: [],
+    });
     expect((await lire('main')).banque).toHaveLength(5);
   });
 
@@ -739,22 +1260,40 @@ describe('synchronisation Qonto', () => {
     ] as const) {
       await poser('main', dossierVide());
       appli.reseau.recuperer = fauxQonto({ ...simple(), pannes: { factures: statut } }).recuperer;
-      expect(await service.synchroniser(false)).toEqual({ ok: true, nouvelles: 4, misesAJour: 0, justificatifs: 1, factures: 0, erreurs: [message] });
+      expect(await service.synchroniser(false)).toEqual({
+        ok: true,
+        nouvelles: 4,
+        misesAJour: 0,
+        justificatifs: 1,
+        factures: 0,
+        erreurs: [message],
+      });
     }
   });
 
   it('Qonto injoignable : un message en français, et rien n’est perdu', async () => {
     appli.reseau.recuperer = () => Promise.reject(new TypeError('fetch failed'));
-    expect(await service.synchroniser(false)).toEqual({ ok: false, error: 'Qonto ne répond pas, réessaie plus tard' });
-    expect(await etat()).toEqual({ error: 'Qonto ne répond pas, réessaie plus tard', lastTry: '2026-03-15T10:30:00.000Z' });
+    expect(await service.synchroniser(false)).toEqual({
+      ok: false,
+      error: 'Qonto ne répond pas, réessaie plus tard',
+    });
+    expect(await etat()).toEqual({
+      error: 'Qonto ne répond pas, réessaie plus tard',
+      lastTry: '2026-03-15T10:30:00.000Z',
+    });
     expect((await lire('main')).banque).toEqual([]);
   });
 
   it('quand Qonto demande de ralentir : trois essais, en attendant ce qu’il dit (deux minutes au plus)', async () => {
-    const lent = (entetes: Record<string, string>): typeof fetch =>
-      (() => Promise.resolve(new Response('trop de demandes', { status: 429, headers: entetes }))) as typeof fetch;
+    const lent =
+      (entetes: Record<string, string>): typeof fetch =>
+      () =>
+        Promise.resolve(new Response('trop de demandes', { status: 429, headers: entetes }));
     appli.reseau.recuperer = lent({ 'retry-after': '7' });
-    expect(await service.synchroniser(false)).toEqual({ ok: false, error: 'Qonto 429 sur /v2/bank_accounts : trop de demandes' });
+    expect(await service.synchroniser(false)).toEqual({
+      ok: false,
+      error: 'Qonto 429 sur /v2/bank_accounts : trop de demandes',
+    });
     expect(pauses).toEqual([7000, 7000]);
     pauses = [];
     appli.reseau.recuperer = lent({});
@@ -776,16 +1315,49 @@ describe('synchronisation Qonto', () => {
   it('une pièce jointe douteuse n’est pas gardée, et la synchronisation continue', async () => {
     const s = simple();
     s.operations['compte-1'] = [
-      { id: 'tx-a', side: 'debit', amount: 10, settled_at: '2026-03-02T10:00:00.000Z', attachment_ids: ['programme', 'mal-etiquetee', 'enorme', 'en-clair', 'sans-lien', 'bonne'] },
+      {
+        id: 'tx-a',
+        side: 'debit',
+        amount: 10,
+        settled_at: '2026-03-02T10:00:00.000Z',
+        attachment_ids: ['programme', 'mal-etiquetee', 'enorme', 'en-clair', 'sans-lien', 'bonne'],
+      },
     ];
     s.factures = [];
     s.pieces = {
-      programme: { file_name: 'facture.pdf', file_content_type: 'application/pdf', contenu: Buffer.from('MZ\x90\x00 ceci est un programme') },
-      'mal-etiquetee': { file_name: 'photo.png', file_content_type: 'image/png', contenu: PDF('en fait un PDF') },
-      enorme: { file_name: 'gros.pdf', file_content_type: 'application/pdf', contenu: PDF('petit, mais annoncé énorme'), panne: 'enorme' },
-      'en-clair': { file_name: 'clair.pdf', file_content_type: 'application/pdf', contenu: PDF('lien http'), panne: 'http' },
-      'sans-lien': { file_name: 'x.pdf', file_content_type: 'application/pdf', contenu: PDF('x'), panne: 'lien' },
-      bonne: { file_name: 'bonne.pdf', file_content_type: 'application/pdf', contenu: PDF('bonne') },
+      programme: {
+        file_name: 'facture.pdf',
+        file_content_type: 'application/pdf',
+        contenu: Buffer.from('MZ\x90\x00 ceci est un programme'),
+      },
+      'mal-etiquetee': {
+        file_name: 'photo.png',
+        file_content_type: 'image/png',
+        contenu: PDF('en fait un PDF'),
+      },
+      enorme: {
+        file_name: 'gros.pdf',
+        file_content_type: 'application/pdf',
+        contenu: PDF('petit, mais annoncé énorme'),
+        panne: 'enorme',
+      },
+      'en-clair': {
+        file_name: 'clair.pdf',
+        file_content_type: 'application/pdf',
+        contenu: PDF('lien http'),
+        panne: 'http',
+      },
+      'sans-lien': {
+        file_name: 'x.pdf',
+        file_content_type: 'application/pdf',
+        contenu: PDF('x'),
+        panne: 'lien',
+      },
+      bonne: {
+        file_name: 'bonne.pdf',
+        file_content_type: 'application/pdf',
+        contenu: PDF('bonne'),
+      },
     };
     const faux = fauxQonto(s);
     appli.reseau.recuperer = faux.recuperer;
@@ -805,7 +1377,9 @@ describe('synchronisation Qonto', () => {
     });
     const d = await lire('main');
     // le PDF étiqueté « image » est rangé comme un PDF : c'est le contenu qui fait foi
-    expect(d.pieces.map((p) => [p.qontoAttachmentId, path.extname(p.fileId as string), p.name, p.mime])).toEqual(
+    expect(
+      d.pieces.map((p) => [p.qontoAttachmentId, path.extname(p.fileId as string), p.name, p.mime]),
+    ).toEqual(
       expect.arrayContaining([
         ['mal-etiquetee', '.pdf', 'photo.png', 'image/png'],
         ['bonne', '.pdf', 'bonne.pdf', 'application/pdf'],
@@ -819,7 +1393,11 @@ describe('synchronisation Qonto', () => {
     const fichier = d.pieces.find((p) => p.qontoAttachmentId === 'bonne') as Piece;
     const servi = await admin.telecharger(fichier.fileId as string).expect(200);
     expect(servi.body).toEqual(PDF('bonne'));
-    const etranger = await appli.compte({ identifiant: 'client-temoin@exemple.test', role: 'client', societes: [temoin] });
+    const etranger = await appli.compte({
+      identifiant: 'client-temoin@exemple.test',
+      role: 'client',
+      societes: [temoin],
+    });
     expect((await etranger.telecharger(fichier.fileId as string)).status).toBe(404);
   });
 
@@ -831,15 +1409,38 @@ describe('synchronisation Qonto', () => {
         if (url.host !== HOTE_FICHIERS || ecrit) return;
         ecrit = true;
         // pendant ce temps, l'utilisateur importe son relevé CSV : la même opération que tx-1
-        await ecrire('main', [{ op: 'remplacer', collection: 'banque', id: 'b-pendant', donnees: { date: '2026-03-02', libelle: 'CB BRICOMAT', montant: -359.88, lien: { type: 'buy', id: 'a9' } } }]);
+        await ecrire('main', [
+          {
+            op: 'remplacer',
+            collection: 'banque',
+            id: 'b-pendant',
+            donnees: {
+              date: '2026-03-02',
+              libelle: 'CB BRICOMAT',
+              montant: -359.88,
+              lien: { type: 'buy', id: 'a9' },
+            },
+          },
+        ]);
       },
     });
     appli.reseau.recuperer = faux.recuperer;
     const fichiersAvant = await appli.prisma.fichier.count();
-    expect(await service.synchroniser(false)).toMatchObject({ ok: true, nouvelles: 3, misesAJour: 1, justificatifs: 1, factures: 1, erreurs: [] });
+    expect(await service.synchroniser(false)).toMatchObject({
+      ok: true,
+      nouvelles: 3,
+      misesAJour: 1,
+      justificatifs: 1,
+      factures: 1,
+      erreurs: [],
+    });
     const d = await lire('main');
     expect(d.banque.map((b) => b.id)).toEqual(['b-pendant', 'qtx-2', 'qtx-3', 'qtx-4']);
-    expect(d.banque[0]).toMatchObject({ qontoId: 'tx-1', lien: { type: 'buy', id: 'a9' }, justif: { name: 'facture bricomat.pdf' } });
+    expect(d.banque[0]).toMatchObject({
+      qontoId: 'tx-1',
+      lien: { type: 'buy', id: 'a9' },
+      justif: { name: 'facture bricomat.pdf' },
+    });
     // chaque pièce jointe n'a été téléchargée qu'une fois, et aucun fichier ne traîne
     expect(faux.appels.filter((a) => a.url.includes(HOTE_FICHIERS))).toHaveLength(2);
     expect((await appli.prisma.fichier.count()) - fichiersAvant).toBe(d.pieces.length);
@@ -854,34 +1455,67 @@ describe('synchronisation Qonto', () => {
     appli.reseau.recuperer = faux.recuperer;
 
     // un client d'une autre société : rien sur la société principale
-    const client = await appli.compte({ identifiant: 'client-autre@exemple.test', role: 'client', societes: [temoin] });
+    const client = await appli.compte({
+      identifiant: 'client-autre@exemple.test',
+      role: 'client',
+      societes: [temoin],
+    });
     const refus = { error: 'forbidden', message: "Tu n'as pas accès à cette société" };
-    for (const r of [await client.get('/societes/main/qonto'), await client.post('/societes/main/qonto/synchroniser')]) {
+    for (const r of [
+      await client.get('/societes/main/qonto'),
+      await client.post('/societes/main/qonto/synchroniser'),
+    ]) {
       expect({ statut: r.status, corps: r.body }).toEqual({ statut: 403, corps: refus });
     }
     // dans sa société : pas de Qonto, et ni comptes ni soldes de la société principale
-    expect((await client.get(`/societes/${temoin}/qonto`).expect(200)).body).toEqual({ configure: false, enCours: false });
+    expect((await client.get(`/societes/${temoin}/qonto`).expect(200)).body).toEqual({
+      configure: false,
+      enCours: false,
+    });
     expect((await client.post(`/societes/${temoin}/qonto/synchroniser`).expect(200)).body).toEqual({
       ok: false,
       error: 'La synchronisation Qonto est réglée pour la société principale',
     });
 
     // lecture seule sur la société principale : il voit l'état, il ne lance rien
-    const lecteur = await appli.compte({ identifiant: 'comptable-lecteur@exemple.test', role: 'comptable', societes: ['main'], lecture: true });
-    expect((await lecteur.get('/societes/main/qonto').expect(200)).body).toMatchObject({ configure: true, lastSync: '2026-03-15T10:30:00.000Z' });
+    const lecteur = await appli.compte({
+      identifiant: 'comptable-lecteur@exemple.test',
+      role: 'comptable',
+      societes: ['main'],
+      lecture: true,
+    });
+    expect((await lecteur.get('/societes/main/qonto').expect(200)).body).toMatchObject({
+      configure: true,
+      lastSync: '2026-03-15T10:30:00.000Z',
+    });
     const ecriture = await lecteur.post('/societes/main/qonto/synchroniser');
-    expect({ statut: ecriture.status, corps: ecriture.body }).toEqual({ statut: 403, corps: { error: 'read_only', message: 'Accès en lecture seule' } });
+    expect({ statut: ecriture.status, corps: ecriture.body }).toEqual({
+      statut: 403,
+      corps: { error: 'read_only', message: 'Accès en lecture seule' },
+    });
 
     // sans connexion, ou sans l'en-tête anti-CSRF : rien
     const anonyme = appli.visiteur();
-    for (const r of [await anonyme.get('/societes/main/qonto'), await anonyme.post('/societes/main/qonto/synchroniser')]) {
-      expect({ statut: r.status, corps: r.body }).toEqual({ statut: 401, corps: { error: 'login' } });
+    for (const r of [
+      await anonyme.get('/societes/main/qonto'),
+      await anonyme.post('/societes/main/qonto/synchroniser'),
+    ]) {
+      expect({ statut: r.status, corps: r.body }).toEqual({
+        statut: 401,
+        corps: { error: 'login' },
+      });
     }
-    expect((await admin.requete('post', '/societes/main/qonto/synchroniser').unset('X-Compta').send({})).status).toBe(403);
+    expect(
+      (await admin.requete('post', '/societes/main/qonto/synchroniser').unset('X-Compta').send({}))
+        .status,
+    ).toBe(403);
     expect(faux.appels).toEqual([]);
 
     // la clé de Qonto ne sort jamais par l'API
-    const reponses = JSON.stringify([(await admin.get('/societes/main/qonto')).body, (await admin.get('/societes/main/dossier')).body]);
+    const reponses = JSON.stringify([
+      (await admin.get('/societes/main/qonto')).body,
+      (await admin.get('/societes/main/dossier')).body,
+    ]);
     expect(reponses).not.toContain(IDENTIFIANTS.QONTO_SECRET_KEY);
     expect(reponses).not.toContain('FR7600000000000000000001234');
   });
@@ -900,9 +1534,14 @@ describe('synchronisation Qonto', () => {
         if (e.lastSync && !e.enCours) break;
         await new Promise((ok) => setTimeout(ok, 25));
       }
-      expect((await file.getJobSchedulers()).map((r) => ({ nom: r.key, toutesLes: Number(r.every) }))).toEqual([{ nom: 'synchro', toutesLes: 30 * 60 * 1000 }]);
+      expect(
+        (await file.getJobSchedulers()).map((r) => ({ nom: r.key, toutesLes: Number(r.every) })),
+      ).toEqual([{ nom: 'synchro', toutesLes: 30 * 60 * 1000 }]);
       // le premier passage part tout de suite (la v1 attendait 15 secondes après son démarrage)
-      expect(await etat()).toMatchObject({ lastSync: '2026-03-15T10:30:00.000Z', dernier: { nouvelles: 4 } });
+      expect(await etat()).toMatchObject({
+        lastSync: '2026-03-15T10:30:00.000Z',
+        dernier: { nouvelles: 4 },
+      });
     } finally {
       appli.taches.automatique = false;
       await file.removeJobScheduler('synchro');
@@ -928,7 +1567,10 @@ describe('sans identifiants Qonto', () => {
       appels.push(String(adresse));
       return Promise.reject(new Error('aucun appel attendu'));
     }) as unknown as typeof fetch;
-    expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({ configure: false, enCours: false });
+    expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({
+      configure: false,
+      enCours: false,
+    });
     expect((await admin.post('/societes/main/qonto/synchroniser').expect(200)).body).toEqual({
       ok: false,
       error: "Qonto n'est pas connecté : ajoute QONTO_LOGIN et QONTO_SECRET_KEY dans Coolify.",
@@ -946,7 +1588,8 @@ describe('sans identifiants Qonto', () => {
     appli.taches.automatique = true;
     try {
       appli.app.get(QontoService).onApplicationBootstrap();
-      for (let i = 0; i < 100 && (await file.getJobSchedulers()).length; i++) await new Promise((ok) => setTimeout(ok, 20));
+      for (let i = 0; i < 100 && (await file.getJobSchedulers()).length; i++)
+        await new Promise((ok) => setTimeout(ok, 20));
       expect(await file.getJobSchedulers()).toEqual([]);
     } finally {
       appli.taches.automatique = false;

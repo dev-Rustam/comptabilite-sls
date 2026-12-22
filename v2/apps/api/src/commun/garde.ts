@@ -43,10 +43,7 @@ export class GardeAcces implements CanActivate {
     const ip = this.adresses.de(requete);
     requete.compta = { ip, agent: String(requete.headers['user-agent'] ?? '').slice(0, 160) };
 
-    if (
-      !marque(CLE_SANS_DEBIT) &&
-      (await this.limites.requete(ip)) > LIMITES.requetesParMinute
-    ) {
+    if (!marque(CLE_SANS_DEBIT) && (await this.limites.requete(ip)) > LIMITES.requetesParMinute) {
       throw new ErreurApi(429, 'rate', MESSAGES.tropDeRequetes, { 'Retry-After': '60' });
     }
 
@@ -69,7 +66,10 @@ export class GardeAcces implements CanActivate {
 
     csrf();
 
-    const reserve = this.reflector.getAllAndOverride<string | boolean | undefined>(CLE_SUPER, cibles);
+    const reserve = this.reflector.getAllAndOverride<string | boolean | undefined>(
+      CLE_SUPER,
+      cibles,
+    );
     if (reserve && !estSuper(compte)) {
       throw interdit(typeof reserve === 'string' ? reserve : MESSAGES.superAdmin);
     }
@@ -77,7 +77,11 @@ export class GardeAcces implements CanActivate {
     const societeId: unknown = requete.params.societeId;
     if (societeId !== undefined) {
       // sans droit sur cette société, on ne dit même pas si elle existe
-      if (typeof societeId !== 'string' || !ID_SOCIETE.test(societeId) || !peutVoir(compte, societeId)) {
+      if (
+        typeof societeId !== 'string' ||
+        !ID_SOCIETE.test(societeId) ||
+        !peutVoir(compte, societeId)
+      ) {
         if (estSuper(compte)) throw introuvable(MESSAGES.societeIntrouvable, 'societe');
         throw interdit(MESSAGES.societeInterdite);
       }

@@ -22,7 +22,9 @@ export function lireCorps(requete: Request, limite: number): Promise<Buffer> {
         if (taille > 4 * limite) requete.destroy();
       }
     });
-    requete.on('end', () => (taille > limite ? reject(tropLourd()) : resolve(Buffer.concat(morceaux))));
+    requete.on('end', () =>
+      taille > limite ? reject(tropLourd()) : resolve(Buffer.concat(morceaux)),
+    );
     requete.on('error', reject);
     requete.on('close', () => {
       if (!requete.complete) reject(tropLourd());

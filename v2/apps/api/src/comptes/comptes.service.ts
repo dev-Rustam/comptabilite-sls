@@ -14,7 +14,8 @@ export const IDENTIFIANT = /^[a-z0-9][a-z0-9._@-]{2,60}$/;
 export const ADMIN = 'admin';
 
 export const MESSAGES_COMPTES = {
-  identifiant: 'Identifiant : 3 caractères au moins, lettres minuscules, chiffres, point, tiret ou @',
+  identifiant:
+    'Identifiant : 3 caractères au moins, lettres minuscules, chiffres, point, tiret ou @',
   motDePasse: 'Mot de passe : 10 caractères au moins',
   soiMeme: 'Tu ne peux pas supprimer ton propre compte.',
   principal: "Le compte de l'administrateur principal ne se supprime pas.",
@@ -45,7 +46,8 @@ export const schemaCompte = z
   .partial();
 export type SaisieCompte = z.infer<typeof schemaCompte>;
 
-const texte = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+const texte = (v: unknown): string =>
+  typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
 
 const ROLES: Record<string, Role> = { comptable: 'COMPTABLE', superadmin: 'SUPERADMIN' };
 
@@ -95,12 +97,16 @@ export class ComptesService {
     const motDePasse = texte(b.password);
     const role: Role = ROLES[texte(b.role)] ?? 'CLIENT';
     const nom = (b.nom == null ? (ancien?.nom ?? '') : texte(b.nom)).slice(0, 120);
-    if ((!ancien || motDePasse) && motDePasse.length < 10) throw invalide(MESSAGES_COMPTES.motDePasse);
+    if ((!ancien || motDePasse) && motDePasse.length < 10)
+      throw invalide(MESSAGES_COMPTES.motDePasse);
     if (motDePasse) {
       const refus = robustesse(motDePasse, { identifiant: login, nom });
-      if (refus) throw invalide(refus === MESSAGES_MOT_DE_PASSE.court ? MESSAGES_COMPTES.motDePasse : refus);
+      if (refus)
+        throw invalide(refus === MESSAGES_MOT_DE_PASSE.court ? MESSAGES_COMPTES.motDePasse : refus);
     }
-    const demandees = Array.isArray(b.societes) ? b.societes.filter((s) => typeof s === 'string') : [];
+    const demandees = Array.isArray(b.societes)
+      ? b.societes.filter((s) => typeof s === 'string')
+      : [];
     const societes = (
       await this.prisma.societe.findMany({ where: { id: { in: demandees } }, select: { id: true } })
     ).map((s) => s.id);
@@ -116,7 +122,9 @@ export class ComptesService {
           : await tx.utilisateur.create({
               data: { ...donnees, identifiant: login, motDePasse: hachage ?? '' },
             });
-        await tx.accesSociete.deleteMany({ where: { utilisateurId: u.id, societeId: { notIn: societes } } });
+        await tx.accesSociete.deleteMany({
+          where: { utilisateurId: u.id, societeId: { notIn: societes } },
+        });
         await tx.accesSociete.createMany({
           data: societes.map((societeId) => ({ utilisateurId: u.id, societeId })),
           skipDuplicates: true,

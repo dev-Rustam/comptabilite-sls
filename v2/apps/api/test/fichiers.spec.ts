@@ -7,7 +7,9 @@ import { Appli, type Visiteur } from './appli';
 import { chargerV1 } from './v1-serveur';
 
 const octets = (...o: (number | string)[]): Buffer =>
-  Buffer.concat(o.map((x) => (typeof x === 'number' ? Buffer.from([x]) : Buffer.from(x, 'latin1'))));
+  Buffer.concat(
+    o.map((x) => (typeof x === 'number' ? Buffer.from([x]) : Buffer.from(x, 'latin1'))),
+  );
 
 /** Un début de fichier valable pour chaque extension acceptée. */
 const EXEMPLES: Record<string, Buffer> = {
@@ -27,9 +29,10 @@ const EXEMPLES: Record<string, Buffer> = {
 };
 
 describe('contrôle du contenu (comme la v1)', () => {
-  const v1 = chargerV1(['MIME', 'ATTACH', 'contentOk'], {}) as {
-    contentOk: (ext: string, b: Buffer) => boolean;
-  };
+  const v1 = chargerV1<{ contentOk: (ext: string, b: Buffer) => boolean }>(
+    ['MIME', 'ATTACH', 'contentOk'],
+    {},
+  );
 
   it('donne la même réponse que la v1 pour chaque extension et chaque contenu', () => {
     const contenus = [
@@ -53,7 +56,8 @@ describe('contrôle du contenu (comme la v1)', () => {
         expect(contenuConforme(ext, c), `${ext} contenu ${i}`).toBe(v1.contentOk(ext, c));
       }
     }
-    for (const [ext, c] of Object.entries(EXEMPLES)) expect(contenuConforme(ext, c), ext).toBe(true);
+    for (const [ext, c] of Object.entries(EXEMPLES))
+      expect(contenuConforme(ext, c), ext).toBe(true);
   });
 
   it('lit l’extension d’un nom de fichier', () => {
@@ -83,9 +87,21 @@ describe('fichiers déposés', () => {
     admin = await appli.admin();
     a = (await admin.post('/societes', { nom: 'Société A' })).body.id as string;
     b = (await admin.post('/societes', { nom: 'Société B' })).body.id as string;
-    const compte = async (login: string, role: string, societes: string[], lecture = false): Promise<Visiteur> => {
+    const compte = async (
+      login: string,
+      role: string,
+      societes: string[],
+      lecture = false,
+    ): Promise<Visiteur> => {
       await admin
-        .post('/comptes', { login, nom: login, role, societes, lecture, password: 'un-bon-mot-de-passe-42' })
+        .post('/comptes', {
+          login,
+          nom: login,
+          role,
+          societes,
+          lecture,
+          password: 'un-bon-mot-de-passe-42',
+        })
         .expect(200);
       return appli.visiteur().connecter(login, 'un-bon-mot-de-passe-42');
     };
@@ -99,8 +115,14 @@ describe('fichiers déposés', () => {
 
   it('un fichier déposé est rangé hors du site, rattaché à sa société, et se relit à l’identique', async () => {
     const contenu = EXEMPLES['.pdf'] as Buffer;
-    const r = await clientA.deposer(a, 'Facture été 2026.pdf', contenu, 'application/pdf').expect(200);
-    expect(r.body).toEqual({ id: expect.stringMatching(/^[a-f0-9]{32}\.pdf$/), url: `/fichiers/${r.body.id}`, sizeBytes: contenu.length });
+    const r = await clientA
+      .deposer(a, 'Facture été 2026.pdf', contenu, 'application/pdf')
+      .expect(200);
+    expect(r.body).toEqual({
+      id: expect.stringMatching(/^[a-f0-9]{32}\.pdf$/),
+      url: `/fichiers/${r.body.id}`,
+      sizeBytes: contenu.length,
+    });
     const id = r.body.id as string;
 
     const fiche = await appli.prisma.fichier.findUniqueOrThrow({ where: { id } });
@@ -163,8 +185,14 @@ describe('fichiers déposés', () => {
   it('refuse un type non accepté ou un contenu qui ne correspond pas à l’extension', async () => {
     const avant = await appli.prisma.fichier.count();
     const sur = readdirSync(join(appli.dossier, 'justificatifs')).length;
-    const type = { error: 'unsupported_type', message: 'Seuls les PDF, les images et les factures électroniques XML sont acceptés.' };
-    const contenu = { error: 'unsupported_type', message: 'Le contenu du fichier ne correspond pas à son extension.' };
+    const type = {
+      error: 'unsupported_type',
+      message: 'Seuls les PDF, les images et les factures électroniques XML sont acceptés.',
+    };
+    const contenu = {
+      error: 'unsupported_type',
+      message: 'Le contenu du fichier ne correspond pas à son extension.',
+    };
     const cas: [string, Buffer | string, object][] = [
       ['virus.exe', 'MZ', type],
       ['page.html', '<html></html>', type],
@@ -185,7 +213,10 @@ describe('fichiers déposés', () => {
       expect(r.body, nom).toEqual(attendu);
     }
     // sans nom du tout
-    const sansNom = await clientA.requete('post', `/societes/${a}/fichiers`).set('Content-Type', 'application/pdf').send(EXEMPLES['.pdf']);
+    const sansNom = await clientA
+      .requete('post', `/societes/${a}/fichiers`)
+      .set('Content-Type', 'application/pdf')
+      .send(EXEMPLES['.pdf']);
     expect(sansNom.status).toBe(400);
     expect(sansNom.body).toEqual(type);
     // rien n'a été gardé
@@ -206,22 +237,40 @@ describe('fichiers déposés', () => {
     const lu = await clientA.telecharger(r.body.id as string).expect(200);
     expect((lu.body as Buffer).equals(xml)).toBe(true);
     // et du vrai JSON envoyé là n'est pas un fichier accepté
-    const json = await clientA.requete('post', `/societes/${a}/fichiers`).set('X-Filename', 'donnees.json').send({ a: 1 });
+    const json = await clientA
+      .requete('post', `/societes/${a}/fichiers`)
+      .set('X-Filename', 'donnees.json')
+      .send({ a: 1 });
     expect(json.status).toBe(400);
     expect(json.body.error).toBe('unsupported_type');
   });
 
   it('refuse un fichier de plus de 20 Mo', async () => {
     const limite = 20 * 1024 * 1024;
-    const juste = Buffer.concat([EXEMPLES['.pdf'] as Buffer, Buffer.alloc(limite - (EXEMPLES['.pdf'] as Buffer).length, 0x20)]);
+    const juste = Buffer.concat([
+      EXEMPLES['.pdf'] as Buffer,
+      Buffer.alloc(limite - (EXEMPLES['.pdf'] as Buffer).length, 0x20),
+    ]);
     expect(juste.length).toBe(limite);
     const ok = await clientA.deposer(a, 'limite.pdf', juste, 'application/pdf');
     expect(ok.status).toBe(200);
     expect(ok.body.sizeBytes).toBe(limite);
-    const trop = await clientA.deposer(a, 'trop.pdf', Buffer.concat([juste, Buffer.from(' ')]), 'application/pdf');
+    const trop = await clientA.deposer(
+      a,
+      'trop.pdf',
+      Buffer.concat([juste, Buffer.from(' ')]),
+      'application/pdf',
+    );
     expect(trop.status).toBe(413);
-    expect(trop.body).toEqual({ error: 'too_large', message: 'Fichier trop lourd (20 Mo maximum).' });
-    expect(await appli.prisma.fichier.count({ where: { id: { endsWith: '.pdf' }, taille: { gt: limite } } })).toBe(0);
+    expect(trop.body).toEqual({
+      error: 'too_large',
+      message: 'Fichier trop lourd (20 Mo maximum).',
+    });
+    expect(
+      await appli.prisma.fichier.count({
+        where: { id: { endsWith: '.pdf' }, taille: { gt: limite } },
+      }),
+    ).toBe(0);
   });
 
   describe('accès', () => {
@@ -229,14 +278,19 @@ describe('fichiers déposés', () => {
     let fichierB = '';
 
     beforeAll(async () => {
-      fichierA = (await clientA.deposer(a, 'a.png', EXEMPLES['.png'] as Buffer).expect(200)).body.id as string;
-      fichierB = (await clientB.deposer(b, 'b.png', EXEMPLES['.png'] as Buffer).expect(200)).body.id as string;
+      fichierA = (await clientA.deposer(a, 'a.png', EXEMPLES['.png'] as Buffer).expect(200)).body
+        .id as string;
+      fichierB = (await clientB.deposer(b, 'b.png', EXEMPLES['.png'] as Buffer).expect(200)).body
+        .id as string;
     });
 
     it('un client ne lit jamais un fichier d’une autre société', async () => {
       const refus = await clientB.telecharger(fichierA);
       expect(refus.status).toBe(404);
-      expect(JSON.parse((refus.body as Buffer).toString('utf8'))).toEqual({ error: 'not_found', message: 'Fichier introuvable' });
+      expect(JSON.parse((refus.body as Buffer).toString('utf8'))).toEqual({
+        error: 'not_found',
+        message: 'Fichier introuvable',
+      });
       // la réponse est exactement celle d'un fichier qui n'existe pas
       const inconnu = await clientB.telecharger('0123456789abcdef0123456789abcdef.png');
       expect(inconnu.status).toBe(404);
@@ -253,7 +307,11 @@ describe('fichiers déposés', () => {
       expect(r.status).toBe(403);
       expect(await appli.prisma.fichier.count({ where: { societeId: b } })).toBe(avant);
       // ni dans une société qui n'existe pas (même réponse)
-      const inconnue = await clientA.deposer('abcdef012345', 'intrus.png', EXEMPLES['.png'] as Buffer);
+      const inconnue = await clientA.deposer(
+        'abcdef012345',
+        'intrus.png',
+        EXEMPLES['.png'] as Buffer,
+      );
       expect(inconnue.status).toBe(403);
       expect(inconnue.body).toEqual(r.body);
     });
@@ -263,21 +321,26 @@ describe('fichiers déposés', () => {
       expect((await anonyme.deposer(a, 'x.png', EXEMPLES['.png'] as Buffer)).status).toBe(401);
       expect((await anonyme.telecharger(fichierA)).status).toBe(401);
       // un gros envoi sans connexion est refusé sans être lu
-      const gros = await anonyme.deposer(a, 'gros.pdf', Buffer.alloc(3 * 1024 * 1024, 0x25), 'application/pdf');
+      const gros = await anonyme.deposer(
+        a,
+        'gros.pdf',
+        Buffer.alloc(3 * 1024 * 1024, 0x25),
+        'application/pdf',
+      );
       expect(gros.status).toBe(401);
     });
 
     it('un dépôt sans l’en-tête anti-CSRF est refusé', async () => {
-      const r = await clientA
-        .get(`/societes/${a}/fichiers`)
-        .set('X-Filename', 'x.png');
+      const r = await clientA.get(`/societes/${a}/fichiers`).set('X-Filename', 'x.png');
       expect(r.status).toBe(404);
       const sans = await appli
         .visiteur()
         .requete('get', '/moi')
         .set('Authorization', `Bearer ${clientA.jeton}`);
       expect(sans.status).toBe(200);
-      const depot = await (await import('supertest'))
+      const depot = await (
+        await import('supertest')
+      )
         .default(appli.app.getHttpServer())
         .post(`/societes/${a}/fichiers`)
         .set('Authorization', `Bearer ${clientA.jeton}`)
@@ -302,17 +365,40 @@ describe('fichiers déposés', () => {
     });
 
     it('l’accès suit tout de suite les droits du compte', async () => {
-      await admin.post('/comptes', { login: 'client-b@exemple.test', nom: 'client-b', role: 'client', societes: [a, b], lecture: false }).expect(200);
+      await admin
+        .post('/comptes', {
+          login: 'client-b@exemple.test',
+          nom: 'client-b',
+          role: 'client',
+          societes: [a, b],
+          lecture: false,
+        })
+        .expect(200);
       expect((await clientB.telecharger(fichierA)).status).toBe(200);
-      await admin.post('/comptes', { login: 'client-b@exemple.test', nom: 'client-b', role: 'client', societes: [b], lecture: false }).expect(200);
+      await admin
+        .post('/comptes', {
+          login: 'client-b@exemple.test',
+          nom: 'client-b',
+          role: 'client',
+          societes: [b],
+          lecture: false,
+        })
+        .expect(200);
       expect((await clientB.telecharger(fichierA)).status).toBe(404);
     });
 
     it('un identifiant mal formé ou un fichier disparu du disque : introuvable', async () => {
-      for (const id of ['..%2F..%2Fetc%2Fpasswd', 'abc.png', `${'a'.repeat(32)}.PNG`, `${'a'.repeat(32)}.png%00`, `${'g'.repeat(32)}.png`]) {
+      for (const id of [
+        '..%2F..%2Fetc%2Fpasswd',
+        'abc.png',
+        `${'a'.repeat(32)}.PNG`,
+        `${'a'.repeat(32)}.png%00`,
+        `${'g'.repeat(32)}.png`,
+      ]) {
         expect((await admin.telecharger(id)).status, id).toBe(404);
       }
-      const id = (await clientA.deposer(a, 'perdu.png', EXEMPLES['.png'] as Buffer).expect(200)).body.id as string;
+      const id = (await clientA.deposer(a, 'perdu.png', EXEMPLES['.png'] as Buffer).expect(200))
+        .body.id as string;
       unlinkSync(join(appli.dossier, 'justificatifs', id));
       expect(existsSync(join(appli.dossier, 'justificatifs', id))).toBe(false);
       expect((await clientA.telecharger(id)).status).toBe(404);

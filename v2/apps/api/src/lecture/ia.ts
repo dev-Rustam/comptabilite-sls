@@ -79,23 +79,37 @@ export async function blocIa(
   if (ext === '.pdf') {
     return {
       type: 'document',
-      source: { type: 'base64', media_type: 'application/pdf', data: (await readFile(f)).toString('base64') },
+      source: {
+        type: 'base64',
+        media_type: 'application/pdf',
+        data: (await readFile(f)).toString('base64'),
+      },
     };
   }
   const tmp = await mkdtemp(join(temporaire, 'ia-'));
   try {
     const out = join(tmp, 'p.jpg');
     try {
-      await run('convert', [f + '[0]', '-auto-orient', '-resize', '1568x1568>', '-quality', '85', out], 60000);
+      await run(
+        'convert',
+        [f + '[0]', '-auto-orient', '-resize', '1568x1568>', '-quality', '85', out],
+        60000,
+      );
     } catch {
       if (ext === '.heic') throw new ErreurIa(MESSAGES_IA.heic);
       await copyFile(f, out);
     }
     const octets = await readFile(out);
-    const type = octets.subarray(0, 3).toString('hex') === 'ffd8ff' ? 'image/jpeg' : TYPES[ext] || 'image/jpeg';
+    const type =
+      octets.subarray(0, 3).toString('hex') === 'ffd8ff'
+        ? 'image/jpeg'
+        : TYPES[ext] || 'image/jpeg';
     // la v1 envoyait quand même le fichier, et l'IA le refusait : on le dit tout de suite
     if (!estImage(type)) throw new ErreurIa(MESSAGES_IA.type);
-    return { type: 'image', source: { type: 'base64', media_type: type, data: octets.toString('base64') } };
+    return {
+      type: 'image',
+      source: { type: 'base64', media_type: type, data: octets.toString('base64') },
+    };
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
@@ -109,7 +123,13 @@ export function paiementsIa(banque: readonly LigneBanque[]): string[] {
     .slice(0, 120)
     .map(
       (b) =>
-        b.id + ' | ' + b.date + ' | ' + String(b.libelle).slice(0, 50) + ' | ' + Math.abs(Number(b.montant)).toFixed(2),
+        b.id +
+        ' | ' +
+        b.date +
+        ' | ' +
+        String(b.libelle).slice(0, 50) +
+        ' | ' +
+        Math.abs(Number(b.montant)).toFixed(2),
     );
 }
 
@@ -145,13 +165,16 @@ export function reponseIa(message: Anthropic.Message, banque: readonly LigneBanq
     .map((c) => c.text)
     .join('');
   const m = t.match(/\{[\s\S]*\}/);
-  let o: Record<string, unknown> | null = null;
+  let o: Record<string, unknown> | null;
   try {
     o = m ? (JSON.parse(m[0]) as Record<string, unknown>) : null;
   } catch {
     o = null;
   }
-  if (!o) throw new ErreurIa(message.stop_reason === 'max_tokens' ? MESSAGES_IA.coupee : MESSAGES_IA.illisible);
+  if (!o)
+    throw new ErreurIa(
+      message.stop_reason === 'max_tokens' ? MESSAGES_IA.coupee : MESSAGES_IA.illisible,
+    );
   const paiement = texteOuRien(o.paiement_id);
   return {
     fournisseur: texteOuRien(o.fournisseur),
@@ -175,11 +198,23 @@ export function erreurIa(e: unknown): ErreurIa {
   if (e instanceof Anthropic.APIConnectionError) return new ErreurIa(MESSAGES_IA.injoignable);
   if (e instanceof Anthropic.APIError) {
     // comme en v1 : une demande refusée (400) dont la réponse parle de crédit
-    if (e.type === 'billing_error' || (e.status === 400 && /credit/i.test(JSON.stringify(e.error ?? {})))) {
+    if (
+      e.type === 'billing_error' ||
+      (e.status === 400 && /credit/i.test(JSON.stringify(e.error ?? {})))
+    ) {
       return new ErreurIa(MESSAGES_IA.credit);
     }
     const detail = (e.error as { error?: { message?: unknown } } | undefined)?.error?.message;
-    return new ErreurIa(MESSAGES_IA.erreur(typeof detail === 'string' && detail ? detail : (e.status ?? 'erreur')));
+    const statut: unknown = e.status;
+    return new ErreurIa(
+      MESSAGES_IA.erreur(
+        typeof detail === 'string' && detail
+          ? detail
+          : typeof statut === 'number'
+            ? statut
+            : 'erreur',
+      ),
+    );
   }
   return new ErreurIa(MESSAGES_IA.injoignable);
 }

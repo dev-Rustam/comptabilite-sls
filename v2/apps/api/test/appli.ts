@@ -33,9 +33,8 @@ export class Visiteur {
 
   /** Une requête telle que le site l'envoie : jeton de session et en-tête anti-CSRF sur les écritures. */
   requete(methode: Methode, chemin: string): request.Test {
-    let r = request(this.appli.app.getHttpServer())
-      [methode](chemin)
-      .set('X-Forwarded-For', `198.51.100.99, ${this.ip}`);
+    const serveur = request(this.appli.app.getHttpServer());
+    let r = serveur[methode](chemin).set('X-Forwarded-For', `198.51.100.99, ${this.ip}`);
     if (this.jeton) r = r.set('Authorization', `Bearer ${this.jeton}`);
     if (methode !== 'get') r = r.set('X-Compta', '1');
     return r;
@@ -58,7 +57,12 @@ export class Visiteur {
   }
 
   /** Dépose un fichier comme le fait l'écran : contenu brut, nom dans `X-Filename`. */
-  deposer(societeId: string, nom: string, contenu: Buffer | string, type = 'application/octet-stream'): request.Test {
+  deposer(
+    societeId: string,
+    nom: string,
+    contenu: Buffer | string,
+    type = 'application/octet-stream',
+  ): request.Test {
     return this.requete('post', `/societes/${societeId}/fichiers`)
       .set('X-Filename', encodeURIComponent(nom))
       .set('Content-Type', type)
@@ -80,7 +84,9 @@ export class Visiteur {
   async connecter(identifiant: string, motDePasse: string): Promise<this> {
     const r = await this.post('/auth/connexion', { identifiant, motDePasse });
     if (r.status !== 200 || r.body.etape !== 'ok') {
-      throw new Error(`Connexion de « ${identifiant} » refusée : ${r.status} ${JSON.stringify(r.body)}`);
+      throw new Error(
+        `Connexion de « ${identifiant} » refusée : ${r.status} ${JSON.stringify(r.body)}`,
+      );
     }
     this.jeton = r.body.jeton as string;
     return this;
@@ -121,7 +127,10 @@ export class Appli {
    * @param env variables d'environnement propres à ce lancement (`undefined` retire la variable)
    * @param garder vrai pour ne pas vider la base (second lancement dans un même fichier)
    */
-  static async demarrer(env: Record<string, string | undefined> = {}, garder = false): Promise<Appli> {
+  static async demarrer(
+    env: Record<string, string | undefined> = {},
+    garder = false,
+  ): Promise<Appli> {
     const dossier = mkdtempSync(join(tmpdir(), 'compta-test-'));
     const reglages: Record<string, string | undefined> = { COMPTA_DATA: dossier, ...env };
     const avant: Record<string, string | undefined> = {};
@@ -140,7 +149,11 @@ export class Appli {
     appli.limites.pauseEchec = 0;
     // aucun appel ne sort pendant les tests : chaque test branche son faux réseau
     appli.reseau.recuperer = (adresse) =>
-      Promise.reject(new Error(`Appel réseau inattendu pendant un test : ${String(adresse instanceof Request ? adresse.url : adresse)}`));
+      Promise.reject(
+        new Error(
+          `Appel réseau inattendu pendant un test : ${String(adresse instanceof Request ? adresse.url : adresse)}`,
+        ),
+      );
     return appli;
   }
 
@@ -183,7 +196,8 @@ export class Appli {
       lecture: o.lecture ?? false,
       password: MOT_DE_PASSE_COMPTE,
     });
-    if (r.status !== 200) throw new Error(`Compte « ${o.identifiant} » refusé : ${r.status} ${JSON.stringify(r.body)}`);
+    if (r.status !== 200)
+      throw new Error(`Compte « ${o.identifiant} » refusé : ${r.status} ${JSON.stringify(r.body)}`);
     return this.visiteur().connecter(o.identifiant, MOT_DE_PASSE_COMPTE);
   }
 

@@ -15,5 +15,9 @@ process.env.COMPTA_PASSWORD = 'administrateur-des-tests';
 // rien de ce que règle la machine ne doit changer le résultat des tests
 // (le kit d'Anthropic lit aussi ANTHROPIC_BASE_URL et ANTHROPIC_AUTH_TOKEN : tout ce qui commence ainsi est retiré)
 for (const nom of Object.keys(process.env)) {
-  if (/^(ANTHROPIC_|QONTO_)/.test(nom) || ['COMPTA_INSCRIPTION', 'COMPTA_2FA', 'COMPTA_DATA'].includes(nom)) delete process.env[nom];
+  if (
+    /^(ANTHROPIC_|QONTO_)/.test(nom) ||
+    ['COMPTA_INSCRIPTION', 'COMPTA_2FA', 'COMPTA_DATA'].includes(nom)
+  )
+    delete process.env[nom];
 }

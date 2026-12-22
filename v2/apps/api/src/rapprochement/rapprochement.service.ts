@@ -47,11 +47,16 @@ export class RapprochementService implements OnModuleInit, OnApplicationBootstra
         'rapprochement',
         'societe',
         { societeId },
-        { delay: DELAI_MS, deduplication: { id: `societe-${societeId}`, ttl: DELAI_MS, extend: true, replace: true } },
+        {
+          delay: DELAI_MS,
+          deduplication: { id: `societe-${societeId}`, ttl: DELAI_MS, extend: true, replace: true },
+        },
       );
     } catch (erreur) {
       // le passage de l'heure suivante rattrapera
-      this.journal.warn(`Rapprochement non prévu : ${erreur instanceof Error ? erreur.message : String(erreur)}`);
+      this.journal.warn(
+        `Rapprochement non prévu : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+      );
     }
   }
 
@@ -65,18 +70,24 @@ export class RapprochementService implements OnModuleInit, OnApplicationBootstra
       },
       ORIGINE_RAPPROCHEMENT,
     );
-    if (n) this.journal.log(`Rapprochement : ${n} facture(s) rattachée(s) à la banque (${societeId})`);
+    if (n)
+      this.journal.log(`Rapprochement : ${n} facture(s) rattachée(s) à la banque (${societeId})`);
     return n;
   }
 
   /** Toutes les sociétés, l'une après l'autre. */
   async toutes(): Promise<number> {
     let n = 0;
-    for (const { id } of await this.prisma.societe.findMany({ select: { id: true }, orderBy: { id: 'asc' } })) {
+    for (const { id } of await this.prisma.societe.findMany({
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    })) {
       try {
         n += await this.rapprocher(id);
       } catch (erreur) {
-        this.journal.error(`Rapprochement de ${id} : ${erreur instanceof Error ? erreur.message : String(erreur)}`);
+        this.journal.error(
+          `Rapprochement de ${id} : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+        );
       }
     }
     return n;

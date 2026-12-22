@@ -74,7 +74,9 @@ export class Limites {
 
   /** Compte une requête de plus pour cette adresse ; rend le total de la minute en cours. */
   async requete(ip: string): Promise<number> {
-    return Number(await this.redis.client.eval(SCRIPT_DEBIT, 1, this.cle('requetes:' + ip), MINUTE));
+    return Number(
+      await this.redis.client.eval(SCRIPT_DEBIT, 1, this.cle('requetes:' + ip), MINUTE),
+    );
   }
 
   // ── essais de connexion ──
@@ -111,7 +113,11 @@ export class Limites {
         LIMITES.inscriptionsParAdresse,
         LIMITES.fenetreInscriptionsParAdresse,
       ),
-      this.atteinte('inscription:tous', LIMITES.inscriptionsEnTout, LIMITES.fenetreInscriptionsEnTout),
+      this.atteinte(
+        'inscription:tous',
+        LIMITES.inscriptionsEnTout,
+        LIMITES.fenetreInscriptionsEnTout,
+      ),
     ]);
     return adresse || tous;
   }

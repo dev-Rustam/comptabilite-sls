@@ -1,4 +1,10 @@
-import { type Dossier, type LigneBanque, type Modification, type Piece, dossierVide } from '@compta/engine';
+import {
+  type Dossier,
+  type LigneBanque,
+  type Modification,
+  type Piece,
+  dossierVide,
+} from '@compta/engine';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { rapprocher, scoreBank } from '../src/rapprochement/rapprochement';
 import { Appli, type Visiteur } from './appli';
@@ -6,10 +12,28 @@ import { copieJson, enJson, envoyer, hasard } from './jeux';
 import { chargerV1 } from './v1-serveur';
 
 // noms inventés
-const FOURNISSEURS = ['Bricomat', 'Maison Dubois', 'Energie Plus', 'Telecom Azur', 'Elec France', 'Courrier Express', 'Librairie du Web', 'Autoroute Nord'];
+const FOURNISSEURS = [
+  'Bricomat',
+  'Maison Dubois',
+  'Energie Plus',
+  'Telecom Azur',
+  'Elec France',
+  'Courrier Express',
+  'Librairie du Web',
+  'Autoroute Nord',
+];
 const LIBELLES = [
-  'ADEO*BRICOMAT BEAUVAIS', 'CB MAISON DUBOIS 0412', 'PRLV SEPA TELECOM AZUR SA', 'ENERGIE PLUS 60', 'ELEC FRANCE SAS',
-  'VIR SEPA COURRIER EXPRESS', 'LIBRAIRIE DU WEB SARL', 'AUTOROUTE NORD PEAGE 77', 'CARTE 1234 PAIEMENT', 'Opération diverse', '',
+  'ADEO*BRICOMAT BEAUVAIS',
+  'CB MAISON DUBOIS 0412',
+  'PRLV SEPA TELECOM AZUR SA',
+  'ENERGIE PLUS 60',
+  'ELEC FRANCE SAS',
+  'VIR SEPA COURRIER EXPRESS',
+  'LIBRAIRIE DU WEB SARL',
+  'AUTOROUTE NORD PEAGE 77',
+  'CARTE 1234 PAIEMENT',
+  'Opération diverse',
+  '',
 ];
 const MONTANTS = [12.5, 48, 99.9, 120, 240, 359.88, 1200, 17.34, 64.2];
 
@@ -17,7 +41,8 @@ const MONTANTS = [12.5, 48, 99.9, 120, 240, 359.88, 1200, 17.34, 64.2];
 function jeuRapprochement(graine: number): Dossier {
   const h = hasard(graine);
   const d = dossierVide();
-  const jour = (): string => `2026-${String(h.entier(1, 4)).padStart(2, '0')}-${String(h.entier(1, 28)).padStart(2, '0')}`;
+  const jour = (): string =>
+    `2026-${String(h.entier(1, 4)).padStart(2, '0')}-${String(h.entier(1, 28)).padStart(2, '0')}`;
   for (let i = 0; i < h.entier(4, 26); i++) {
     const b: LigneBanque = {
       id: (h.chance(0.3) ? 'q' : 'b') + h.hex(10),
@@ -40,23 +65,32 @@ function jeuRapprochement(graine: number): Dossier {
       status: h.choix(['lue', 'lue', 'lue', 'a_saisir', 'a_lire', 'erreur']),
       sens: h.choix(['achat', 'achat', 'achat', 'vente', 'avoir']),
       fournisseur: h.chance(0.8) ? fournisseur : '',
-      texte: h.chance(0.7) ? `${fournisseur.toLowerCase()} facture total ttc` : h.chance(0.5) ? '' : undefined,
+      texte: h.chance(0.7)
+        ? `${fournisseur.toLowerCase()} facture total ttc`
+        : h.chance(0.5)
+          ? ''
+          : undefined,
     };
     if (h.chance(0.75)) p.ttc = ttc;
     if (h.chance(0.5)) p.montants = [h.choix(MONTANTS), ttc, h.choix(MONTANTS)];
-    if (h.chance(0.6)) p.tva = h.chance(0.5) ? Math.round((ttc * 20) / 1.2) / 100 : h.montant(0, 40);
+    if (h.chance(0.6))
+      p.tva = h.chance(0.5) ? Math.round((ttc * 20) / 1.2) / 100 : h.montant(0, 40);
     if (h.chance(0.8)) p.date = jour();
     if (h.chance(0.12) && d.banque.length) p.bankId = h.choix(d.banque).id;
     d.pieces.push(p);
   }
-  const parId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const parId = (a: { id: string }, b: { id: string }): number =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   d.banque.sort(parId);
   d.pieces.sort(parId);
   return d;
 }
 
 interface MagasinV1 {
-  db: { pieces: Record<string, Omit<Piece, 'id'>>; banque: Record<string, Omit<LigneBanque, 'id'>> };
+  db: {
+    pieces: Record<string, Omit<Piece, 'id'>>;
+    banque: Record<string, Omit<LigneBanque, 'id'>>;
+  };
 }
 
 /** Le magasin de la v1 pour ce dossier : mêmes fiches, rangées par identifiant. */
@@ -74,7 +108,10 @@ const v1 = (st: MagasinV1) =>
     stores: { main: st },
     persist: () => undefined,
     console: { log: () => undefined, error: () => undefined },
-    Set, Object, Number, String,
+    Set,
+    Object,
+    Number,
+    String,
   });
 
 /** Applique des modifications à un dossier en mémoire (seul « modifier » sert ici). */
@@ -122,9 +159,13 @@ describe('rapprochement automatique : même résultat que le serveur de la v1', 
       const apres = appliquer(d, R.modifications);
       expect(magasinV1(apres), `graine ${graine}`).toEqual(enJson(st));
       rattachees += n;
-      corrigees += R.modifications.filter((m) => m.op === 'modifier' && 'status' in (m.donnees as object)).length;
+      corrigees += R.modifications.filter(
+        (m) => m.op === 'modifier' && 'status' in m.donnees,
+      ).length;
       // rien à refaire au second passage, sauf les cas que la v1 laissait aussi pour plus tard
-      expect(rapprocher(apres).rattachees, `graine ${graine}, second passage`).toBe(v1(st).reconcile(st));
+      expect(rapprocher(apres).rattachees, `graine ${graine}, second passage`).toBe(
+        v1(st).reconcile(st),
+      );
     }
     expect(rattachees).toBeGreaterThan(150);
     expect(corrigees).toBeGreaterThan(10);
@@ -145,10 +186,21 @@ describe('rapprochement par l’API', () => {
   let societeId: string;
   let autre: string;
 
-  const piece = { fileId: 'a'.repeat(32) + '.pdf', name: 'bricomat.pdf', status: 'lue', sens: 'achat', fournisseur: 'Bricomat', ttc: 359.88, tva: 59.98, date: '2026-03-02', texte: 'bricomat facture' };
+  const piece = {
+    fileId: 'a'.repeat(32) + '.pdf',
+    name: 'bricomat.pdf',
+    status: 'lue',
+    sens: 'achat',
+    fournisseur: 'Bricomat',
+    ttc: 359.88,
+    tva: 59.98,
+    date: '2026-03-02',
+    texte: 'bricomat facture',
+  };
   const paiement = { date: '2026-03-04', libelle: 'ADEO*BRICOMAT BEAUVAIS', montant: -359.88 };
 
-  const dossier = async (v: Visiteur, id: string): Promise<Dossier> => (await v.get(`/societes/${id}/dossier`).expect(200)).body as Dossier;
+  const dossier = async (v: Visiteur, id: string): Promise<Dossier> =>
+    (await v.get(`/societes/${id}/dossier`).expect(200)).body as Dossier;
   const attendre = async (condition: () => Promise<boolean>, quoi: string): Promise<void> => {
     for (let i = 0; i < 100; i++) {
       if (await condition()) return;
@@ -160,8 +212,12 @@ describe('rapprochement par l’API', () => {
   beforeAll(async () => {
     appli = await Appli.demarrer();
     admin = await appli.admin();
-    societeId = ((await admin.post('/societes', { nom: 'Atelier Exemple' }).expect(200)).body as { id: string }).id;
-    autre = ((await admin.post('/societes', { nom: 'Autre Exemple' }).expect(200)).body as { id: string }).id;
+    societeId = (
+      (await admin.post('/societes', { nom: 'Atelier Exemple' }).expect(200)).body as { id: string }
+    ).id;
+    autre = (
+      (await admin.post('/societes', { nom: 'Autre Exemple' }).expect(200)).body as { id: string }
+    ).id;
   });
   afterAll(async () => {
     await appli.fermer();
@@ -174,31 +230,72 @@ describe('rapprochement par l’API', () => {
     await envoyer(admin, societeId, [
       { op: 'remplacer', collection: 'pieces', id: 'p1', donnees: piece },
       { op: 'remplacer', collection: 'banque', id: 'b1', donnees: paiement },
-      { op: 'remplacer', collection: 'banque', id: 'b2', donnees: { ...paiement, montant: -12, libelle: 'AUTRE' } },
+      {
+        op: 'remplacer',
+        collection: 'banque',
+        id: 'b2',
+        donnees: { ...paiement, montant: -12, libelle: 'AUTRE' },
+      },
     ]);
     const avant = await dossier(admin, societeId);
-    expect((await admin.post(`/societes/${societeId}/rapprocher`).expect(200)).body).toEqual({ rattachees: 1 });
+    expect((await admin.post(`/societes/${societeId}/rapprocher`).expect(200)).body).toEqual({
+      rattachees: 1,
+    });
     const apres = await dossier(admin, societeId);
     expect(apres.pieces[0]).toEqual({ ...avant.pieces[0], bankId: 'b1' });
     expect(apres.banque.find((b) => b.id === 'b1')).toEqual({
       ...avant.banque.find((b) => b.id === 'b1'),
       justif: { id: piece.fileId, name: 'bricomat.pdf', pieceId: 'p1' },
     });
-    expect(apres.banque.find((b) => b.id === 'b2')).toEqual(avant.banque.find((b) => b.id === 'b2'));
+    expect(apres.banque.find((b) => b.id === 'b2')).toEqual(
+      avant.banque.find((b) => b.id === 'b2'),
+    );
     // rien de plus au second appel, et rien n'est réécrit
     const version = (apres as Dossier & { version: number }).version;
-    expect((await admin.post(`/societes/${societeId}/rapprocher`).expect(200)).body).toEqual({ rattachees: 0 });
+    expect((await admin.post(`/societes/${societeId}/rapprocher`).expect(200)).body).toEqual({
+      rattachees: 0,
+    });
     expect((await admin.get(`/societes/${societeId}/version`)).body).toEqual({ version });
   });
 
   it('un montant payé différent fait foi : le TTC et le HT sont corrigés', async () => {
     await envoyer(admin, societeId, [
-      { op: 'remplacer', collection: 'pieces', id: 'p2', donnees: { ...piece, name: 'telecom.pdf', fournisseur: 'Telecom Azur', texte: 'telecom azur', ttc: 45, tva: 8, montants: [48, 40], status: 'a_saisir', err: 'Montant non trouvé : tape-le', date: '' } },
-      { op: 'remplacer', collection: 'banque', id: 'b3', donnees: { date: '2026-02-11', libelle: 'PRLV SEPA TELECOM AZUR SA', montant: -48 } },
+      {
+        op: 'remplacer',
+        collection: 'pieces',
+        id: 'p2',
+        donnees: {
+          ...piece,
+          name: 'telecom.pdf',
+          fournisseur: 'Telecom Azur',
+          texte: 'telecom azur',
+          ttc: 45,
+          tva: 8,
+          montants: [48, 40],
+          status: 'a_saisir',
+          err: 'Montant non trouvé : tape-le',
+          date: '',
+        },
+      },
+      {
+        op: 'remplacer',
+        collection: 'banque',
+        id: 'b3',
+        donnees: { date: '2026-02-11', libelle: 'PRLV SEPA TELECOM AZUR SA', montant: -48 },
+      },
     ]);
-    expect((await admin.post(`/societes/${societeId}/rapprocher`).expect(200)).body).toEqual({ rattachees: 1 });
+    expect((await admin.post(`/societes/${societeId}/rapprocher`).expect(200)).body).toEqual({
+      rattachees: 1,
+    });
     const p = (await dossier(admin, societeId)).pieces.find((x) => x.id === 'p2');
-    expect(p).toMatchObject({ bankId: 'b3', ttc: 48, ht: 40, status: 'lue', err: '', date: '2026-02-11' });
+    expect(p).toMatchObject({
+      bankId: 'b3',
+      ttc: 48,
+      ht: 40,
+      status: 'lue',
+      err: '',
+      date: '2026-02-11',
+    });
   });
 
   it('tout seul, peu après une écriture sur les justificatifs ou la banque', async () => {
@@ -207,8 +304,15 @@ describe('rapprochement par l’API', () => {
       { op: 'remplacer', collection: 'pieces', id: 'p1', donnees: piece },
       { op: 'remplacer', collection: 'banque', id: 'b1', donnees: paiement },
     ]);
-    await attendre(async () => (await dossier(admin, autre)).pieces[0]?.bankId === 'b1', 'la facture rattachée toute seule');
-    expect((await dossier(admin, autre)).banque[0]?.justif).toEqual({ id: piece.fileId, name: 'bricomat.pdf', pieceId: 'p1' });
+    await attendre(
+      async () => (await dossier(admin, autre)).pieces[0]?.bankId === 'b1',
+      'la facture rattachée toute seule',
+    );
+    expect((await dossier(admin, autre)).banque[0]?.justif).toEqual({
+      id: piece.fileId,
+      name: 'bricomat.pdf',
+      pieceId: 'p1',
+    });
   });
 
   it('une écriture ailleurs (clients, réglages) ne lance rien', async () => {
@@ -216,13 +320,17 @@ describe('rapprochement par l’API', () => {
     const file = appli.taches.file('rapprochement');
     await new Promise((ok) => setTimeout(ok, 700));
     const avant = await file.getJobCounts('delayed', 'waiting', 'active');
-    await envoyer(admin, autre, [{ op: 'ajouter', collection: 'clients', donnees: { nom: 'Client Exemple' } }]);
+    await envoyer(admin, autre, [
+      { op: 'ajouter', collection: 'clients', donnees: { nom: 'Client Exemple' } },
+    ]);
     await admin.put(`/societes/${autre}/reglages/societe`, { nom: 'Autre Exemple' }).expect(200);
     expect(await file.getJobCounts('delayed', 'waiting', 'active')).toEqual(avant);
   });
 
   it('toutes les heures : toutes les sociétés d’un coup', async () => {
-    const s3 = ((await admin.post('/societes', { nom: 'Troisième' }).expect(200)).body as { id: string }).id;
+    const s3 = (
+      (await admin.post('/societes', { nom: 'Troisième' }).expect(200)).body as { id: string }
+    ).id;
     for (const id of [s3, 'main']) {
       await envoyer(admin, id, [
         { op: 'remplacer', collection: 'pieces', id: 'p1', donnees: piece },
@@ -230,16 +338,36 @@ describe('rapprochement par l’API', () => {
       ]);
     }
     await appli.taches.lancer('rapprochement', 'toutes', {});
-    await attendre(async () => (await dossier(admin, 'main')).pieces[0]?.bankId === 'b1', 'la société principale rapprochée');
-    await attendre(async () => (await dossier(admin, s3)).pieces[0]?.bankId === 'b1', 'la troisième société rapprochée');
+    await attendre(
+      async () => (await dossier(admin, 'main')).pieces[0]?.bankId === 'b1',
+      'la société principale rapprochée',
+    );
+    await attendre(
+      async () => (await dossier(admin, s3)).pieces[0]?.bankId === 'b1',
+      'la troisième société rapprochée',
+    );
   });
 
   it('réservé à qui peut écrire dans la société', async () => {
-    const client = await appli.compte({ identifiant: 'client@exemple.fr', role: 'client', societes: [autre] });
-    const lecteur = await appli.compte({ identifiant: 'lecteur@exemple.fr', role: 'comptable', societes: [societeId], lecture: true });
+    const client = await appli.compte({
+      identifiant: 'client@exemple.fr',
+      role: 'client',
+      societes: [autre],
+    });
+    const lecteur = await appli.compte({
+      identifiant: 'lecteur@exemple.fr',
+      role: 'comptable',
+      societes: [societeId],
+      lecture: true,
+    });
     expect((await client.post(`/societes/${societeId}/rapprocher`)).status).toBe(403);
-    expect((await lecteur.post(`/societes/${societeId}/rapprocher`)).body).toEqual({ error: 'read_only', message: 'Accès en lecture seule' });
+    expect((await lecteur.post(`/societes/${societeId}/rapprocher`)).body).toEqual({
+      error: 'read_only',
+      message: 'Accès en lecture seule',
+    });
     expect((await appli.visiteur().post(`/societes/${societeId}/rapprocher`)).status).toBe(401);
-    expect((await client.post(`/societes/${autre}/rapprocher`).expect(200)).body).toEqual({ rattachees: 0 });
+    expect((await client.post(`/societes/${autre}/rapprocher`).expect(200)).body).toEqual({
+      rattachees: 0,
+    });
   });
 });

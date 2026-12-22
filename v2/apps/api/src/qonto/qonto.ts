@@ -139,6 +139,8 @@ export const MESSAGES_QONTO = {
   tropLourd: 'pièce jointe trop lourde',
   // la v1 montrait ici le message technique du serveur, en anglais
   injoignable: 'Qonto ne répond pas, réessaie plus tard',
+  longue:
+    'La synchronisation prend du temps : elle continue toute seule, reviens dans quelques minutes',
 } as const;
 
 // ───────────── petites fonctions de la v1 ─────────────
@@ -151,10 +153,16 @@ export function parisDate(iso: string | null | undefined): string {
   const d = new Date(iso);
   return isNaN(d.getTime())
     ? String(iso).slice(0, 10)
-    : new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    : new Intl.DateTimeFormat('fr-CA', {
+        timeZone: 'Europe/Paris',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(d);
 }
 
-const amt = (v: MontantQonto): number | null => (v == null ? null : r2(typeof v === 'object' ? v.value : v));
+const amt = (v: MontantQonto): number | null =>
+  v == null ? null : r2(typeof v === 'object' ? v.value : v);
 
 /** Type annoncé par Qonto → extension du fichier gardé. */
 const EXT: Readonly<Record<string, string>> = {
@@ -192,14 +200,17 @@ export const depuis = (lastSync: string | null | undefined, full: boolean): stri
   !full && lastSync ? new Date(new Date(lastSync).getTime() - 3 * 864e5).toISOString() : null;
 
 /** Le début de l'historique lu la première fois : le 1er janvier de l'année précédente. */
-export const debutHistorique = (maintenant: Date): string => new Date(maintenant.getFullYear() - 1, 0, 1).toISOString();
+export const debutHistorique = (maintenant: Date): string =>
+  new Date(maintenant.getFullYear() - 1, 0, 1).toISOString();
 
 /** La demande des opérations d'un compte. */
 export const cheminOperations = (compteId: string, since: string | null, from: string): string =>
   '/v2/transactions?bank_account_id=' +
   encodeURIComponent(compteId) +
   '&status[]=completed&includes[]=vat_details' +
-  (since ? '&updated_at_from=' + encodeURIComponent(since) : '&settled_at_from=' + encodeURIComponent(from)) +
+  (since
+    ? '&updated_at_from=' + encodeURIComponent(since)
+    : '&settled_at_from=' + encodeURIComponent(from)) +
   '&sort_by=settled_at:asc';
 
 /** La demande des factures fournisseurs. */
@@ -222,7 +233,11 @@ export interface OutilsQonto {
 const egal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** Ce qui a changé entre les fiches du dossier et celles du passage. */
-function ecarts(collection: 'banque' | 'pieces', avant: readonly { id: string }[], apres: Map<string, Fiche>): Modification[] {
+function ecarts(
+  collection: 'banque' | 'pieces',
+  avant: readonly { id: string }[],
+  apres: Map<string, Fiche>,
+): Modification[] {
   const anciennes = new Map(avant.map((f) => [f.id, f as Fiche]));
   const liste: Modification[] = [];
   for (const [id, fiche] of apres) {
@@ -233,7 +248,9 @@ function ecarts(collection: 'banque' | 'pieces', avant: readonly { id: string }[
       continue;
     }
     // la v1 fusionnait : seuls les champs changés sont écrits
-    const change = Object.fromEntries(Object.entries(donnees).filter(([k, v]) => !egal(ancienne[k], v)));
+    const change = Object.fromEntries(
+      Object.entries(donnees).filter(([k, v]) => !egal(ancienne[k], v)),
+    );
     if (Object.keys(change).length) liste.push(modifier(collection, id, change));
   }
   return liste;
@@ -246,10 +263,16 @@ function ecarts(collection: 'banque' | 'pieces', avant: readonly { id: string }[
  * @param q ce que Qonto a répondu
  */
 export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): ResultatQonto {
-  const res: BilanQonto = { nouvelles: 0, misesAJour: 0, justificatifs: 0, factures: 0, erreurs: [] };
+  const res: BilanQonto = {
+    nouvelles: 0,
+    misesAJour: 0,
+    justificatifs: 0,
+    factures: 0,
+    erreurs: [],
+  };
   // les fiches telles que la v1 les tenait en mémoire : dans l'ordre du dossier, les nouvelles à la suite
-  const banque = new Map<string, Fiche>(d.banque.map((b) => [b.id, { ...b } as Fiche]));
-  const pieces = new Map<string, Fiche>(d.pieces.map((p) => [p.id, { ...p } as Fiche]));
+  const banque = new Map<string, Fiche>(d.banque.map((b) => [b.id, { ...b }]));
+  const pieces = new Map<string, Fiche>(d.pieces.map((p) => [p.id, { ...p }]));
   const utilisees = new Set<string>();
   let cfg: Record<string, unknown> | null = null;
   let echec: string | null = null;
@@ -273,19 +296,34 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
       for (const t of txs) {
         const montant = r2((t.side === 'debit' ? -1 : 1) * Math.abs(Number(t.amount)));
         const date = parisDate(t.settled_at || t.emitted_at);
-        const libelle = String(t.clean_counterparty_name || t.label || t.reference || 'Opération Qonto').slice(0, 140);
-        const tva = t.vat_rate !== -1 && Number(t.vat_amount) ? r2(Math.abs(Number(t.vat_amount))) : 0;
+        const libelle = String(
+          t.clean_counterparty_name || t.label || t.reference || 'Opération Qonto',
+        ).slice(0, 140);
+        const tva =
+          t.vat_rate !== -1 && Number(t.vat_amount) ? r2(Math.abs(Number(t.vat_amount))) : 0;
         let id = byQ.get(t.id);
         if (!id) {
           const L = loose.get(date + '|' + montant);
           if (L?.length) id = L.shift();
         }
-        const fields = { date, montant, libelle, qontoId: t.id, tva, operation: t.operation_type || '', note: t.note || '' };
+        const fields = {
+          date,
+          montant,
+          libelle,
+          qontoId: t.id,
+          tva,
+          operation: t.operation_type || '',
+          note: t.note || '',
+        };
         if (id) {
           banque.set(id, { ...ligne(id), ...fields });
           res.misesAJour++;
         } else {
-          id = 'q' + String(t.id).replace(/[^A-Za-z0-9-]/g, '').slice(0, 60);
+          id =
+            'q' +
+            String(t.id)
+              .replace(/[^A-Za-z0-9-]/g, '')
+              .slice(0, 60);
           banque.set(id, { id, lien: null, ...fields });
           res.nouvelles++;
         }
@@ -322,7 +360,8 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
             montants: [ttc],
           });
           utilisees.add(attId);
-          if (!ligne(id).justif) banque.set(id, { ...ligne(id), justif: { id: f.fileId, name: f.name, pieceId: pid } });
+          if (!ligne(id).justif)
+            banque.set(id, { ...ligne(id), justif: { id: f.fileId, name: f.name, pieceId: pid } });
           res.justificatifs++;
         }
       }
@@ -332,11 +371,17 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
 
     // factures fournisseurs (dont factures électroniques reçues dans Qonto)
     try {
-      if (q.erreurFactures) throw Object.assign(new Error(q.erreurFactures.message), { status: q.erreurFactures.status });
+      if (q.erreurFactures)
+        throw Object.assign(new Error(q.erreurFactures.message), {
+          status: q.erreurFactures.status,
+        });
       for (const s of q.factures ?? []) {
-        if (['discarded', 'rejected'].includes(s.status as string) || s.is_attachment_non_financial) continue;
+        if (['discarded', 'rejected'].includes(s.status as string) || s.is_attachment_non_financial)
+          continue;
         const existing = [...pieces.entries()].find(
-          ([, p]) => p.qontoInvoiceId === s.id || (s.attachment_id && p.qontoAttachmentId === s.attachment_id),
+          ([, p]) =>
+            p.qontoInvoiceId === s.id ||
+            (s.attachment_id && p.qontoAttachmentId === s.attachment_id),
         );
         const ttc = amt(s.total_amount);
         const tva = amt(s.total_tax_amount);
@@ -365,7 +410,9 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
           if (!att) continue;
           const telecharge = outils.fichier(att);
           if (!telecharge.ok) {
-            res.erreurs.push(MESSAGES_QONTO.facture(String(s.invoice_number || s.id), telecharge.message));
+            res.erreurs.push(
+              MESSAGES_QONTO.facture(String(s.invoice_number || s.id), telecharge.message),
+            );
             continue;
           }
           pid = outils.idPiece();
@@ -388,7 +435,10 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
             const bid = byQ.get(m.transaction_id as string);
             if (bid && !ligne(bid).justif) {
               pieces.set(pid, { ...p, bankId: bid });
-              banque.set(bid, { ...ligne(bid), justif: { id: p.fileId, name: p.name, pieceId: pid } });
+              banque.set(bid, {
+                ...ligne(bid),
+                justif: { id: p.fileId, name: p.name, pieceId: pid },
+              });
               break;
             }
           }
@@ -396,18 +446,26 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
       }
     } catch (e) {
       const erreur = e as { status?: number; message?: string };
-      res.erreurs.push(erreur.status === 403 ? MESSAGES_QONTO.facturesInterdites : MESSAGES_QONTO.factures(String(erreur.message)));
+      res.erreurs.push(
+        erreur.status === 403
+          ? MESSAGES_QONTO.facturesInterdites
+          : MESSAGES_QONTO.factures(String(erreur.message)),
+      );
     }
 
     // solde du compte pour la trésorerie
     const bal = act.filter((a) => a.balance != null).reduce((s, a) => s + Number(a.balance), 0);
-    if (act.some((a) => a.balance != null)) cfg = { ...d.cfg, soldeBanque: r2(bal), soldeDate: outils.aujourdhui };
+    if (act.some((a) => a.balance != null))
+      cfg = { ...d.cfg, soldeBanque: r2(bal), soldeDate: outils.aujourdhui };
   } catch (e) {
     const erreur = e as { status?: number; message?: string };
     echec = erreur.status === 401 ? MESSAGES_QONTO.cleRefusee : String(erreur.message);
   }
 
-  const modifications = [...ecarts('banque', d.banque, banque), ...ecarts('pieces', d.pieces, pieces)];
+  const modifications = [
+    ...ecarts('banque', d.banque, banque),
+    ...ecarts('pieces', d.pieces, pieces),
+  ];
   if (cfg && !egal(cfg, d.cfg)) modifications.push(regler('societe', cfg));
   return {
     modifications,

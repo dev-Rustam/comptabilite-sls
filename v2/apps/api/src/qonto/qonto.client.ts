@@ -32,7 +32,8 @@ export class ErreurQonto extends Error {
 
 /** Le contenu d'une réponse, sans jamais dépasser la taille permise. */
 async function corps(reponse: Response, max: number): Promise<Buffer> {
-  if (Number(reponse.headers.get('content-length')) > max) throw new Error(MESSAGES_QONTO.tropLourd);
+  if (Number(reponse.headers.get('content-length')) > max)
+    throw new Error(MESSAGES_QONTO.tropLourd);
   if (!reponse.body) return Buffer.from(await reponse.arrayBuffer());
   const morceaux: Buffer[] = [];
   let taille = 0;
@@ -76,12 +77,17 @@ export class QontoClient {
       signal: AbortSignal.timeout(30_000),
     });
     if (r.status === 429 && essais > 1) {
-      await this.pause(Math.min(1000 * (Number(r.headers.get('retry-after')) || 5), ATTENTE_MAX_MS));
+      await this.pause(
+        Math.min(1000 * (Number(r.headers.get('retry-after')) || 5), ATTENTE_MAX_MS),
+      );
       return this.lire(chemin, essais - 1);
     }
     if (!r.ok) {
       const t = await r.text().catch(() => '');
-      throw new ErreurQonto(`Qonto ${r.status} sur ${chemin.split('?')[0]}${t ? ' : ' + t.slice(0, 200) : ''}`, r.status);
+      throw new ErreurQonto(
+        `Qonto ${r.status} sur ${chemin.split('?')[0]}${t ? ' : ' + t.slice(0, 200) : ''}`,
+        r.status,
+      );
     }
     return (await r.json()) as T;
   }
@@ -104,10 +110,14 @@ export class QontoClient {
 
   /** Télécharge une pièce jointe : ce que Qonto en dit, et son contenu. */
   async pieceJointe(id: string): Promise<{ piece: PieceJointeQonto; contenu: Buffer }> {
-    const a = (await this.lire<{ attachment?: PieceJointeQonto }>('/v2/attachments/' + encodeURIComponent(id))).attachment;
+    const a = (
+      await this.lire<{ attachment?: PieceJointeQonto }>(
+        '/v2/attachments/' + encodeURIComponent(id),
+      )
+    ).attachment;
     if (!a?.url) throw new Error(MESSAGES_QONTO.sansLien);
     // le lien vient de Qonto : on n'y va qu'en HTTPS, et sans lui envoyer la clé
-    let lien: URL | null = null;
+    let lien: URL | null;
     try {
       lien = new URL(a.url);
     } catch {

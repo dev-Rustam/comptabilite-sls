@@ -87,7 +87,9 @@ export class LectureService {
       return await ocrFile(this.lancer, f);
     } catch (erreur) {
       if (programmeAbsent(erreur)) throw new ErreurApi(501, 'no_ocr', MESSAGES_OCR.absent);
-      this.journal.warn(`OCR de ${fileId} : ${erreur instanceof Error ? erreur.message : String(erreur)}`);
+      this.journal.warn(
+        `OCR de ${fileId} : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+      );
       throw new ErreurApi(500, 'ocr', MESSAGES_OCR.impossible);
     }
   }
@@ -130,7 +132,8 @@ export class LectureService {
     const octets = (): Promise<Buffer> => (lu ??= this.fichiers.contenu(societeId, fileId));
     // le PDF n'est ouvert qu'une fois, pour sa facture jointe et pour son texte
     let ouvert: Promise<AnalysePdf> | undefined;
-    const pdf = (): Promise<AnalysePdf> => (ouvert ??= octets().then((o) => analyserJustificatif(o)));
+    const pdf = (): Promise<AnalysePdf> =>
+      (ouvert ??= octets().then((o) => analyserJustificatif(o)));
     return {
       texteFichier: async () => new TextDecoder('utf-8').decode(await octets()),
       xmlDuPdf: async () => (await pdf()).xml,
@@ -144,12 +147,29 @@ export class LectureService {
           return await this.ocr(societeId, fileId);
         } catch (erreur) {
           // le moteur affiche ce message, suivi de « : tape le montant »
-          const corps = erreur instanceof ErreurApi ? (erreur.getResponse() as { message?: string }) : {};
-          throw new Error(corps.message || 'lecture impossible');
+          const corps =
+            erreur instanceof ErreurApi ? (erreur.getResponse() as { message?: string }) : {};
+          throw new Error(corps.message || 'lecture impossible', { cause: erreur });
         }
       },
       ...(this.iaConfiguree ? { ia: () => this.ia(societeId, fileId, d) } : {}),
     };
+  }
+
+  /**
+   * Lit un fichier déjà envoyé comme un justificatif et rend ce qui a été lu,
+   * sans rien enregistrer. Sert à l'import des factures de vente : l'écran
+   * décide ensuite de la facture à créer.
+   */
+  async lireFichier(
+    societeId: string,
+    fichier: { id: string; nom: string; type: string },
+  ): Promise<LecturePiece> {
+    // le fichier doit être celui de cette société
+    await this.fichiers.cheminDe(societeId, fichier.id);
+    const { dossier: d } = await this.dossiers.lire(societeId);
+    const p: Piece = { id: '', ...nouvellePiece(fichier, this.horloge.aujourdhui(), null) };
+    return readPiece(d, p, this.outils(societeId, d, fichier.id));
   }
 
   /**
@@ -173,7 +193,9 @@ export class LectureService {
         .toString(36)
         .padStart(6, '0');
     const piece = nouvellePiece(fichier, this.horloge.aujourdhui(), bankId);
-    await this.dossiers.appliquer(societeId, [{ op: 'remplacer', collection: 'pieces', id, donnees: piece }]);
+    await this.dossiers.appliquer(societeId, [
+      { op: 'remplacer', collection: 'pieces', id, donnees: piece },
+    ]);
     return id;
   }
 
@@ -211,16 +233,24 @@ export class LectureService {
     const lue = r.status === 'lue';
     if (mode === 'depot') {
       const R = apresDepot(d, p, r, bankId);
-      return { modifications: R.modifications, resultat: { lue, rattachee: R.rattachee, message: '' } };
+      return {
+        modifications: R.modifications,
+        resultat: { lue, rattachee: R.rattachee, message: '' },
+      };
     }
     if (mode === 'relecture') {
       const R = apresRelecture(d, p, r);
       const modifications = R.ok ? R.modifications : [];
-      return { modifications, resultat: { lue, rattachee: modifications.length > 1, message: R.message ?? '' } };
+      return {
+        modifications,
+        resultat: { lue, rattachee: modifications.length > 1, message: R.message ?? '' },
+      };
     }
     // rattrapage d'un ancien justificatif : la lecture, puis le paiement retrouvé par le rapprochement
     const np: Piece = { ...p, ...r };
-    const modifications: Modification[] = [{ op: 'modifier', collection: 'pieces', id: p.id, donnees: r }];
+    const modifications: Modification[] = [
+      { op: 'modifier', collection: 'pieces', id: p.id, donnees: r },
+    ];
     const b = matchBank(d, np);
     if (b) modifications.push(...modificationsRattachement(np, b));
     return { modifications, resultat: { lue, rattachee: !!b, message: '' } };

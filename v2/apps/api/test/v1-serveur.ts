@@ -43,7 +43,6 @@ export function chargerV1<T extends Record<string, unknown>>(
   globales: Record<string, unknown> = {},
 ): T {
   const contexte = createContext({ Buffer, console, Date, Math, JSON, ...globales });
-  const code =
-    noms.map(declarationV1).join('\n') + `\n;({ ${noms.join(', ')} })`;
+  const code = noms.map(declarationV1).join('\n') + `\n;({ ${noms.join(', ')} })`;
   return runInContext(code, contexte) as T;
 }

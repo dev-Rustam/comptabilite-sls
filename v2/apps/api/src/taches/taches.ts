@@ -19,7 +19,9 @@ export type NomFile = (typeof FILES)[number];
 export const PREFIXE_TACHES = 'compta:taches';
 
 /** Connexion à Redis pour BullMQ (il lui faut la sienne, sans limite de tentatives). */
-export const connexionTaches = (configuration: Configuration): { url: string; maxRetriesPerRequest: null } => ({
+export const connexionTaches = (
+  configuration: Configuration,
+): { url: string; maxRetriesPerRequest: null } => ({
   url: configuration.env.REDIS_URL,
   maxRetriesPerRequest: null,
 });
@@ -30,7 +32,8 @@ export const MENAGE: Pick<JobsOptions, 'removeOnComplete' | 'removeOnFail'> = {
   removeOnFail: { age: 24 * 3600, count: 1000 },
 };
 
-export const MESSAGE_TROP_LONG = 'La lecture prend plus de temps que prévu : réessaie dans un instant.';
+export const MESSAGE_TROP_LONG =
+  'La lecture prend plus de temps que prévu : réessaie dans un instant.';
 export const MESSAGE_INDISPONIBLE = 'Service momentanément indisponible, réessaie dans un instant.';
 
 /** Lance les tâches de fond et, quand il le faut, attend leur résultat. */
@@ -62,7 +65,8 @@ export class Taches implements OnModuleDestroy {
 
   /** Sans Redis, une tâche attendrait sans fin : on le dit tout de suite. */
   private pret(): void {
-    if (this.redis.client.status !== 'ready') throw new ErreurApi(503, 'busy', MESSAGE_INDISPONIBLE);
+    if (this.redis.client.status !== 'ready')
+      throw new ErreurApi(503, 'busy', MESSAGE_INDISPONIBLE);
   }
 
   file(nom: NomFile): Queue {
@@ -70,7 +74,12 @@ export class Taches implements OnModuleDestroy {
   }
 
   /** Met une tâche dans la file, sans attendre. */
-  async lancer(file: NomFile, nom: string, donnees: object, options: JobsOptions = {}): Promise<void> {
+  async lancer(
+    file: NomFile,
+    nom: string,
+    donnees: object,
+    options: JobsOptions = {},
+  ): Promise<void> {
     this.pret();
     await this.files[file].add(nom, donnees, { ...MENAGE, ...options });
   }
@@ -88,15 +97,25 @@ export class Taches implements OnModuleDestroy {
       return (await tache.waitUntilFinished(evenements, attenteMs)) as T;
     } catch (erreur) {
       const message = erreur instanceof Error ? erreur.message : String(erreur);
-      if (/timed out before finishing/i.test(message)) throw new ErreurApi(504, 'timeout', MESSAGE_TROP_LONG);
+      if (/timed out before finishing/i.test(message))
+        throw new ErreurApi(504, 'timeout', MESSAGE_TROP_LONG);
       this.journal.error(`Tâche ${file}/${nom} : ${message}`);
       throw erreur;
     }
   }
 
   /** Programme une tâche qui revient à intervalle fixe (remplace l'ancien réglage du même nom). */
-  async programmer(file: NomFile, nom: string, toutesLesMs: number, donnees: object = {}): Promise<void> {
-    await this.files[file].upsertJobScheduler(nom, { every: toutesLesMs }, { name: nom, data: donnees, opts: MENAGE });
+  async programmer(
+    file: NomFile,
+    nom: string,
+    toutesLesMs: number,
+    donnees: object = {},
+  ): Promise<void> {
+    await this.files[file].upsertJobScheduler(
+      nom,
+      { every: toutesLesMs },
+      { name: nom, data: donnees, opts: MENAGE },
+    );
   }
 
   /** Retire un rendez-vous régulier (sans effet s'il n'existe pas). */
@@ -107,7 +126,10 @@ export class Taches implements OnModuleDestroy {
   private async ecoute(file: NomFile): Promise<QueueEvents> {
     let e = this.evenements.get(file);
     if (!e) {
-      e = new QueueEvents(file, { connection: connexionTaches(this.configuration), prefix: PREFIXE_TACHES });
+      e = new QueueEvents(file, {
+        connection: connexionTaches(this.configuration),
+        prefix: PREFIXE_TACHES,
+      });
       e.on('error', (erreur) => this.journal.warn(`Redis (tâches) : ${erreur.message}`));
       this.evenements.set(file, e);
     }

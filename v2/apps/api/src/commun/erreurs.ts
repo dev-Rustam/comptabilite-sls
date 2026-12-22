@@ -69,8 +69,16 @@ export class FiltreErreurs implements ExceptionFilter {
         return;
       }
       const code =
-        statut === 404 ? 'not_found' : statut === 405 ? 'method' : statut < 500 ? 'invalid_argument' : 'server';
-      reponse.status(statut).json(statut >= 500 ? { error: code, message: MESSAGES.serveur } : { error: code });
+        statut === 404
+          ? 'not_found'
+          : statut === 405
+            ? 'method'
+            : statut < 500
+              ? 'invalid_argument'
+              : 'server';
+      reponse
+        .status(statut)
+        .json(statut >= 500 ? { error: code, message: MESSAGES.serveur } : { error: code });
       return;
     }
     this.journal.error(erreur instanceof Error ? (erreur.stack ?? erreur.message) : String(erreur));

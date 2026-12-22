@@ -1,4 +1,4 @@
-import { type OperationPdf, messagesImport, parsePdf } from '@compta/engine';
+import { type LecturePiece, type OperationPdf, messagesImport, parsePdf } from '@compta/engine';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -20,14 +20,16 @@ import { pagesPdf } from './pdf';
 const ATTENTE_MS = 240_000;
 
 const schemaFichier = z.object({ fileId: z.string().regex(ID_FICHIER) });
+const schemaFichierNomme = z.object({
+  id: z.string().regex(ID_FICHIER),
+  nom: z.string().min(1).max(300),
+  type: z.string().max(200).default(''),
+});
 const schemaDepot = z.object({
-  fichier: z.object({
-    id: z.string().regex(ID_FICHIER),
-    nom: z.string().min(1).max(300),
-    type: z.string().max(200).default(''),
-  }),
+  fichier: schemaFichierNomme,
   bankId: z.string().regex(ID_FICHE).nullish(),
 });
+const schemaLecture = z.object({ fichier: schemaFichierNomme });
 
 /** Rend le résultat d'une tâche, ou l'erreur qu'elle a prévue. */
 function resultat<T>(r: Rendu<T>): T {
@@ -58,20 +60,55 @@ export class LectureController {
   /** Fait lire un fichier par l'IA et rend ce qu'elle a trouvé, sans rien enregistrer. */
   @Post('ia/lire')
   @HttpCode(200)
-  async lireParIa(@Param('societeId') societeId: string, @Body() corps: unknown): Promise<LectureIa> {
+  async lireParIa(
+    @Param('societeId') societeId: string,
+    @Body() corps: unknown,
+  ): Promise<LectureIa> {
     const lu = schemaFichier.safeParse(corps);
     if (!lu.success) throw invalide('Fichier invalide');
     return resultat(
-      await this.taches.executer<Rendu<LectureIa>>('lecture', 'ia', { societeId, fileId: lu.data.fileId }, ATTENTE_MS),
+      await this.taches.executer<Rendu<LectureIa>>(
+        'lecture',
+        'ia',
+        { societeId, fileId: lu.data.fileId },
+        ATTENTE_MS,
+      ),
     );
   }
 
   /** Le texte d'une photo ou d'un PDF scanné, lu par OCR (comme `/api/ocr/<fichier>` en v1). */
   @Get('ocr/:fileId')
-  async ocr(@Param('societeId') societeId: string, @Param('fileId') fileId: string): Promise<{ text: string }> {
+  async ocr(
+    @Param('societeId') societeId: string,
+    @Param('fileId') fileId: string,
+  ): Promise<{ text: string }> {
     if (!ID_FICHIER.test(fileId)) throw introuvable(MESSAGES_FICHIERS.introuvable);
     return resultat(
-      await this.taches.executer<Rendu<{ text: string }>>('lecture', 'ocr', { societeId, fileId }, ATTENTE_MS),
+      await this.taches.executer<Rendu<{ text: string }>>(
+        'lecture',
+        'ocr',
+        { societeId, fileId },
+        ATTENTE_MS,
+      ),
+    );
+  }
+
+  /**
+   * Lit un fichier déjà envoyé comme un justificatif (facture électronique,
+   * texte du PDF, OCR, IA) et rend ce qui a été lu, sans rien enregistrer.
+   * Sert à l'import des factures de vente.
+   */
+  @Post('lecture')
+  @HttpCode(200)
+  async lire(@Param('societeId') societeId: string, @Body() corps: unknown): Promise<LecturePiece> {
+    const { fichier } = valider(schemaLecture, corps, 'invalid_argument');
+    return resultat(
+      await this.taches.executer<Rendu<LecturePiece>>(
+        'lecture',
+        'fichier',
+        { societeId, fichier },
+        ATTENTE_MS,
+      ),
     );
   }
 
@@ -101,11 +138,18 @@ export class LectureController {
   /** Les anciens justificatifs sont relus une fois avec la lecture actuelle (en tâche de fond). */
   @Post('justificatifs/relire-anciens')
   @HttpCode(200)
-  async relireAnciens(@Param('societeId') societeId: string): Promise<{ nombre: number; message: string }> {
+  async relireAnciens(
+    @Param('societeId') societeId: string,
+  ): Promise<{ nombre: number; message: string }> {
     const { ids, message } = await this.lecture.anciens(societeId);
     if (ids.length) {
       // une seule relecture à la fois par société : redemander pendant qu'elle tourne ne la relance pas
-      await this.taches.lancer('lecture', 'anciens', { societeId, pieceIds: ids }, { deduplication: { id: `anciens-${societeId}` } });
+      await this.taches.lancer(
+        'lecture',
+        'anciens',
+        { societeId, pieceIds: ids },
+        { deduplication: { id: `anciens-${societeId}` } },
+      );
     }
     return { nombre: ids.length, message };
   }
@@ -141,14 +185,20 @@ export class LectureController {
     @Query('annee') annee?: string,
   ): Promise<{ operations: OperationPdf[] }> {
     // l'année regardée à l'écran sert quand le relevé n'en cite aucune (comme en v1)
-    const defaut = /^\d{4}$/.test(annee ?? '') ? Number(annee) : Number(this.horloge.aujourdhui().slice(0, 4));
+    const defaut = /^\d{4}$/.test(annee ?? '')
+      ? Number(annee)
+      : Number(this.horloge.aujourdhui().slice(0, 4));
     const contenu = await lireCorps(requete, TAILLE_FICHIER_MAX);
-    if (!contenuConforme('.pdf', contenu)) throw invalide(MESSAGES_FICHIERS.contenu, 'unsupported_type');
+    if (!contenuConforme('.pdf', contenu))
+      throw invalide(MESSAGES_FICHIERS.contenu, 'unsupported_type');
     let operations: OperationPdf[];
     try {
       operations = parsePdf(await pagesPdf(contenu), defaut);
     } catch (erreur) {
-      throw invalide(messagesImport.pdfIllisible(erreur instanceof Error ? erreur.message : ''), 'pdf');
+      throw invalide(
+        messagesImport.pdfIllisible(erreur instanceof Error ? erreur.message : ''),
+        'pdf',
+      );
     }
     if (!operations.length) throw invalide(messagesImport.pdfVide, 'pdf');
     return { operations };

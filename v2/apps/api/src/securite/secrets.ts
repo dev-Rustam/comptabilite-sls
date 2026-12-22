@@ -36,7 +36,12 @@ export class Secrets {
     const iv = randomBytes(12);
     const c = createCipheriv('aes-256-gcm', this.cle(usage), iv);
     const corps = Buffer.concat([c.update(clair, 'utf8'), c.final()]);
-    return ['v1', iv.toString('base64url'), c.getAuthTag().toString('base64url'), corps.toString('base64url')].join('.');
+    return [
+      'v1',
+      iv.toString('base64url'),
+      c.getAuthTag().toString('base64url'),
+      corps.toString('base64url'),
+    ].join('.');
   }
 
   /** Déchiffre ce que `chiffrer` a produit ; `null` si le texte a été modifié ou si le secret a changé. */
@@ -67,7 +72,8 @@ export class Secrets {
 }
 
 /** Empreinte d'un jeton : seule l'empreinte est gardée en base, jamais le jeton. */
-export const empreinte = (jeton: string): string => createHash('sha256').update(jeton).digest('hex');
+export const empreinte = (jeton: string): string =>
+  createHash('sha256').update(jeton).digest('hex');
 
 /** Un jeton au hasard (256 bits). */
 export const nouveauJeton = (): string => randomBytes(32).toString('base64url');

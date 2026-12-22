@@ -40,16 +40,26 @@ function colonnes(forme: Forme): Map<string, keyof typeof TYPES> {
     if (liste.has(col)) throw new Error(`Colonne « ${col} » décrite deux fois`);
     liste.set(col, genre);
   };
-  for (const [cle, champ] of Object.entries(forme.champs) as [string, Champ][]) {
+  for (const [cle, champ] of Object.entries<Champ>(forme.champs)) {
     if (champ.sorte === 'simple') poser(champ.col ?? cle, champ.genre);
     else if (champ.sorte === 'paire') champ.cols.forEach((c) => poser(c, 'decimal'));
-    else if (champ.sorte === 'objet') Object.values(champ.champs).forEach((c) => poser(c.col, c.genre));
+    else if (champ.sorte === 'objet')
+      Object.values(champ.champs).forEach((c) => poser(c.col, c.genre));
   }
   return liste;
 }
 
 /** Colonnes de service : elles ne viennent pas de la fiche. */
-const SERVICE = new Set(['societeId', 'id', 'extra', 'creeLe', 'modifieLe', 'rang', 'version', 'nomProvisoire']);
+const SERVICE = new Set([
+  'societeId',
+  'id',
+  'extra',
+  'creeLe',
+  'modifieLe',
+  'rang',
+  'version',
+  'nomProvisoire',
+]);
 
 function verifierForme(modele: Modele, forme: Forme, cleParent?: string): void {
   const attendues = colonnes(forme);
@@ -58,13 +68,20 @@ function verifierForme(modele: Modele, forme: Forme, cleParent?: string): void {
     expect(champ, `${modele.name}.${col}`).toBeDefined();
     expect([champ?.type, champ?.isList], `${modele.name}.${col}`).toEqual([...TYPES[genre]]);
     // une colonne simple doit pouvoir rester vide : c'est ce qui garde « absent » distinct de « zéro » ou « non »
-    if (!champ?.isList) expect(champ?.isRequired, `${modele.name}.${col} doit accepter NULL`).toBe(false);
+    if (!champ?.isList)
+      expect(champ?.isRequired, `${modele.name}.${col} doit accepter NULL`).toBe(false);
   }
   const extra = modele.fields.find((f) => f.name === 'extra');
   expect([extra?.type, extra?.isRequired], `${modele.name}.extra`).toEqual(['String', false]);
   // aucune colonne de la table n'est oubliée par la forme
   const oubliees = modele.fields
-    .filter((f) => f.kind === 'scalar' && !SERVICE.has(f.name) && f.name !== cleParent && !attendues.has(f.name))
+    .filter(
+      (f) =>
+        f.kind === 'scalar' &&
+        !SERVICE.has(f.name) &&
+        f.name !== cleParent &&
+        !attendues.has(f.name),
+    )
     .map((f) => f.name);
   expect(oubliees, `colonnes de ${modele.name} sans champ`).toEqual([]);
 }
@@ -80,7 +97,9 @@ describe('les formes collent au schéma de la base', () => {
         expect(relation?.isList, `${m.name}.${fille.relation}`).toBe(fille.multiple);
         const mf = modeleDe(relation?.type ?? '');
         // la clé qui relie la ligne fille à sa fiche
-        const cleParent = mf.fields.find((f) => f.name.endsWith('Id') && f.name !== 'societeId')?.name;
+        const cleParent = mf.fields.find(
+          (f) => f.name.endsWith('Id') && f.name !== 'societeId',
+        )?.name;
         verifierForme(mf, fille.forme, cleParent);
         expect(mf.fields.some((f) => f.name === 'rang')).toBe(fille.multiple);
       }
@@ -133,7 +152,12 @@ describe('rangement d’une fiche', () => {
     };
     const ligne = decomposer(facture, fiche);
     expect(ligne.extra).toBeNull();
-    expect(ligne).toMatchObject({ numero: 'F-2026-0007', payee: false, importee: null, echeance: null });
+    expect(ligne).toMatchObject({
+      numero: 'F-2026-0007',
+      payee: false,
+      importee: null,
+      echeance: null,
+    });
     expect(Prisma.Decimal.isDecimal(ligne.taux)).toBe(true);
     expect(String(ligne.totauxTtc)).toBe('2222.93');
     const lignes = ligne.lignes as Ligne[];
@@ -158,9 +182,25 @@ describe('rangement d’une fiche', () => {
       fichier: {},
     };
     const ligne = decomposer(facture, fiche);
-    expect(ligne).toMatchObject({ numero: null, taux: null, payee: null, datePaiement: null, relances: [] });
+    expect(ligne).toMatchObject({
+      numero: null,
+      taux: null,
+      payee: null,
+      datePaiement: null,
+      relances: [],
+    });
     expect(Object.keys(reste(ligne)).sort()).toEqual(
-      ['champInconnu', 'datePaiement', 'fichier', 'id', 'numero', 'payee', 'relances', 'taux', 'totaux'].sort(),
+      [
+        'champInconnu',
+        'datePaiement',
+        'fichier',
+        'id',
+        'numero',
+        'payee',
+        'relances',
+        'taux',
+        'totaux',
+      ].sort(),
     );
     // dans une ligne fille, seul le champ fautif part à part
     const lignes = ligne.lignes as Ligne[];
@@ -191,20 +231,38 @@ describe('rangement d’une fiche', () => {
       brut: 295.44,
       net: 233.03,
       genere: true,
-      variables: { mois: '2026-01', hs25: 0, hs50: 0, prime: 0, absence: 0, datePaie: '2026-01-31' },
+      variables: {
+        mois: '2026-01',
+        hs25: 0,
+        hs50: 0,
+        prime: 0,
+        absence: 0,
+        datePaie: '2026-01-31',
+      },
       detail: {
         brut: 295.44,
         net: 233.03,
         pmss: 4005,
         lignes: [
           { g: 'Santé', lab: 'Maladie', base: 295.44, ts: null, tp: 13, s: 0, p: 38.41 },
-          { g: 'Retraite', lab: 'Vieillesse plafonnée', base: 295.44, ts: 6.9, tp: 8.55, s: 20.39, p: 25.26 },
+          {
+            g: 'Retraite',
+            lab: 'Vieillesse plafonnée',
+            base: 295.44,
+            ts: 6.9,
+            tp: 8.55,
+            s: 20.39,
+            p: 25.26,
+          },
         ],
       },
       dsn: { fichier: 'dsn.txt', net: 233.03, pas: null, rnf: 240.1, brut: 295.44 },
     };
     const ligne = decomposer(paie, fiche);
-    expect((ligne.lignes as Ligne[]).map((l) => l.lab)).toEqual(['Maladie', 'Vieillesse plafonnée']);
+    expect((ligne.lignes as Ligne[]).map((l) => l.lab)).toEqual([
+      'Maladie',
+      'Vieillesse plafonnée',
+    ]);
     // un `null` écrit en toutes lettres dans une ligne est gardé, pas confondu avec « absent »
     expect((ligne.lignes as Ligne[])[0]).toMatchObject({ ts: null });
     expect(reste((ligne.lignes as Ligne[])[0])).toEqual({ ts: null });
@@ -213,7 +271,11 @@ describe('rangement d’une fiche', () => {
     expect(allerRetour(paie, fiche)).toEqual(fiche);
 
     // ancien bulletin : lignes rangées sous « L », ou détail vide
-    for (const detail of [{ brut: 100, L: [{ g: 'Santé', lab: 'Maladie', s: 1, p: 2 }] }, {}, null] as Json[]) {
+    for (const detail of [
+      { brut: 100, L: [{ g: 'Santé', lab: 'Maladie', s: 1, p: 2 }] },
+      {},
+      null,
+    ] as Json[]) {
       const ancien: Fiche = { mois: '2025-12', detail };
       expect(allerRetour(paie, ancien)).toEqual(ancien);
     }
@@ -221,13 +283,29 @@ describe('rangement d’une fiche', () => {
 
   it('fiche de société : prévoyance en deux colonnes, numéros en entiers', () => {
     const societe = REGLAGES.societe.forme;
-    const fiche: Fiche = { nom: 'Atelier Exemple', next: 12, delai: 30, isPlafond: 42500, prevNc: [0.4, 0.6], prevCa: null, idcc: ['1596', '1597'] };
+    const fiche: Fiche = {
+      nom: 'Atelier Exemple',
+      next: 12,
+      delai: 30,
+      isPlafond: 42500,
+      prevNc: [0.4, 0.6],
+      prevCa: null,
+      idcc: ['1596', '1597'],
+    };
     const ligne = decomposer(societe, fiche);
     expect(ligne).toMatchObject({ next: 12, prevCaSal: null, idcc: ['1596', '1597'] });
     expect(reste(ligne)).toEqual({ prevCa: null });
     expect(String(ligne.prevNcPat)).toBe('0.6');
     expect(allerRetour(societe, fiche)).toEqual(fiche);
-    for (const bizarre of [{ next: '12' }, { next: 1.5 }, { next: 2 ** 31 }, { prevNc: [1] }, { prevNc: [1, '2'] }, { idcc: [] }, { idcc: [1596] }] as Fiche[]) {
+    for (const bizarre of [
+      { next: '12' },
+      { next: 1.5 },
+      { next: 2 ** 31 },
+      { prevNc: [1] },
+      { prevNc: [1, '2'] },
+      { idcc: [] },
+      { idcc: [1596] },
+    ] as Fiche[]) {
       expect(allerRetour(societe, bizarre)).toEqual(bizarre);
     }
   });
@@ -237,7 +315,10 @@ describe('rangement d’une fiche', () => {
       const d = copieJson(jeuComplet(graine)) as unknown as Record<string, unknown>;
       for (const collection of COLLECTIONS) {
         for (const fiche of d[collection] as Fiche[]) {
-          expect(allerRetour(LISTES[collection].forme, fiche), `${collection} ${String(fiche.id)}`).toEqual(fiche);
+          expect(
+            allerRetour(LISTES[collection].forme, fiche),
+            `${collection} ${JSON.stringify(fiche.id)}`,
+          ).toEqual(fiche);
         }
       }
       for (const { forme, dossier } of Object.values(REGLAGES)) {
@@ -248,14 +329,36 @@ describe('rangement d’une fiche', () => {
 
   it('aller-retour exact sur des fiches au hasard : n’importe quelle valeur à n’importe quelle place', () => {
     const h = hasard(20261222);
-    const valeurs: Json[] = [null, true, false, 0, -1, 1.005, 1e21, 1e-7, 1e-31, 12345678901234567890, 2 ** 31, '', 'texte', '12,5', [], {}, [1, 'a', null], { id: 'x', name: 3 }, [{ k: 'v' }], [[]], 0.1 + 0.2];
+    const valeurs: Json[] = [
+      null,
+      true,
+      false,
+      0,
+      -1,
+      1.005,
+      1e21,
+      1e-7,
+      1e-31,
+      1.2345678901234567e19,
+      2 ** 31,
+      '',
+      'texte',
+      '12,5',
+      [],
+      {},
+      [1, 'a', null],
+      { id: 'x', name: 3 },
+      [{ k: 'v' }],
+      [[]],
+      0.1 + 0.2,
+    ];
     for (const [nom, { forme }] of [...Object.entries(LISTES), ...Object.entries(REGLAGES)]) {
       const cles = [...Object.keys(forme.champs), 'inconnu', 'id', 'extra', 'rang'];
       for (let i = 0; i < 400; i++) {
         const fiche: Fiche = {};
         for (const cle of cles) if (h.chance(0.5)) fiche[cle] = copieJson(h.choix(valeurs));
         // de vraies lignes filles de temps en temps
-        for (const [cle, champ] of Object.entries(forme.champs) as [string, Champ][]) {
+        for (const [cle, champ] of Object.entries<Champ>(forme.champs)) {
           if ((champ.sorte === 'liste' || champ.sorte === 'unique') && h.chance(0.3)) {
             const fille = (): Fiche => {
               const f: Fiche = {};
@@ -285,7 +388,14 @@ describe('égalité et nettoyage', () => {
   });
 
   it('retire ce que PostgreSQL ne sait pas garder, sans toucher au reste', () => {
-    expect(nettoyer({ texte: 'a\u0000b', 'cl\u0000e': ['x\u0000', '\ud83d\ude00 ok', 'seul \ud800 ici'], n: -0, vide: undefined })).toEqual({
+    expect(
+      nettoyer({
+        texte: 'a\u0000b',
+        'cl\u0000e': ['x\u0000', '\ud83d\ude00 ok', 'seul \ud800 ici'],
+        n: -0,
+        vide: undefined,
+      }),
+    ).toEqual({
       texte: 'ab',
       cle: ['x', '😀 ok', 'seul \ufffd ici'],
       n: 0,

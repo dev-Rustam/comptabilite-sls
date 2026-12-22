@@ -38,7 +38,12 @@ describe('lecture de la configuration', () => {
   });
 
   it('une variable facultative laissée vide compte comme absente', () => {
-    const env = lireEnv({ ...complet, QONTO_LOGIN: '', ANTHROPIC_API_KEY: '  ', COMPTA_2FA: ' 1 ' });
+    const env = lireEnv({
+      ...complet,
+      QONTO_LOGIN: '',
+      ANTHROPIC_API_KEY: '  ',
+      COMPTA_2FA: ' 1 ',
+    });
     expect(env.QONTO_LOGIN).toBeUndefined();
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(env.COMPTA_2FA).toBe('1');

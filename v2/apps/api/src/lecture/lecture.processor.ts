@@ -1,3 +1,4 @@
+import type { LecturePiece } from '@compta/engine';
 import { Logger } from '@nestjs/common';
 import { Processor } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
@@ -10,13 +11,15 @@ import { Ouvrier } from '../taches/ouvrier';
 export type TacheLecture =
   | { societeId: string; pieceId: string; mode: ModeLecture; bankId: string | null }
   | { societeId: string; pieceIds: string[] }
-  | { societeId: string; fileId: string };
+  | { societeId: string; fileId: string }
+  | { societeId: string; fichier: { id: string; nom: string; type: string } };
 
 /**
  * Ce que rend une tâche : son résultat, ou l'erreur à montrer (une erreur
  * prévue n'est pas un échec de la tâche, elle est rendue à qui attend).
  */
-export type Rendu<T> = { ok: true; resultat: T } | { ok: false; statut: number; code: string; message: string };
+export type Rendu<T> =
+  { ok: true; resultat: T } | { ok: false; statut: number; code: string; message: string };
 
 async function rendre<T>(travail: () => Promise<T>): Promise<Rendu<T>> {
   try {
@@ -24,11 +27,21 @@ async function rendre<T>(travail: () => Promise<T>): Promise<Rendu<T>> {
   } catch (erreur) {
     if (erreur instanceof ErreurIa) {
       // comme en v1 : 501 si l'IA n'est pas réglée, 502 si elle n'a pas pu lire
-      return { ok: false, statut: erreur.code === 'no_key' ? 501 : 502, code: erreur.code, message: erreur.message };
+      return {
+        ok: false,
+        statut: erreur.code === 'no_key' ? 501 : 502,
+        code: erreur.code,
+        message: erreur.message,
+      };
     }
     if (erreur instanceof ErreurApi) {
       const corps = erreur.getResponse() as { message?: string };
-      return { ok: false, statut: erreur.getStatus(), code: erreur.code, message: corps.message ?? '' };
+      return {
+        ok: false,
+        statut: erreur.getStatus(),
+        code: erreur.code,
+        message: corps.message ?? '',
+      };
     }
     throw erreur;
   }
@@ -48,7 +61,12 @@ export class LectureProcessor extends Ouvrier {
 
   async process(
     job: Job<TacheLecture>,
-  ): Promise<Rendu<ResultatLecture | null> | Rendu<{ text: string }> | Rendu<LectureIa>> {
+  ): Promise<
+    | Rendu<ResultatLecture | null>
+    | Rendu<{ text: string }>
+    | Rendu<LectureIa>
+    | Rendu<LecturePiece>
+  > {
     const d = job.data;
     switch (job.name) {
       case 'justificatif': {
@@ -63,7 +81,9 @@ export class LectureProcessor extends Ouvrier {
           try {
             await this.lecture.lirePiece(t.societeId, pieceId, 'ancien', null);
           } catch (erreur) {
-            this.journal.warn(`Relecture de ${pieceId} impossible : ${erreur instanceof Error ? erreur.message : String(erreur)}`);
+            this.journal.warn(
+              `Relecture de ${pieceId} impossible : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+            );
           }
         }
         return { ok: true, resultat: null };
@@ -75,6 +95,10 @@ export class LectureProcessor extends Ouvrier {
       case 'ia': {
         const t = d as Extract<TacheLecture, { fileId: string }>;
         return rendre(() => this.lecture.ia(t.societeId, t.fileId));
+      }
+      case 'fichier': {
+        const t = d as Extract<TacheLecture, { fichier: object }>;
+        return rendre(() => this.lecture.lireFichier(t.societeId, t.fichier));
       }
       default:
         throw new Error(`Tâche de lecture inconnue : ${job.name}`);

@@ -23,8 +23,18 @@ const schemaFiche = z.custom<Record<string, unknown>>(
 
 const schemaModification = z.discriminatedUnion('op', [
   z.object({ op: z.literal('ajouter'), collection: schemaCollection, donnees: schemaFiche }),
-  z.object({ op: z.literal('remplacer'), collection: schemaCollection, id: schemaId, donnees: schemaFiche }),
-  z.object({ op: z.literal('modifier'), collection: schemaCollection, id: schemaId, donnees: schemaFiche }),
+  z.object({
+    op: z.literal('remplacer'),
+    collection: schemaCollection,
+    id: schemaId,
+    donnees: schemaFiche,
+  }),
+  z.object({
+    op: z.literal('modifier'),
+    collection: schemaCollection,
+    id: schemaId,
+    donnees: schemaFiche,
+  }),
   z.object({ op: z.literal('supprimer'), collection: schemaCollection, id: schemaId }),
   z.object({ op: z.literal('regler'), reglage: schemaReglage, donnees: schemaFiche }),
 ]);
@@ -74,7 +84,9 @@ export class DossierController {
     const { modifications, version } = valider(schemaLot, corps, INVALIDE);
     return {
       ok: true,
-      ...(await this.dossiers.appliquer(societeId, modifications as Modification[], { siVersion: version })),
+      ...(await this.dossiers.appliquer(societeId, modifications, {
+        siVersion: version,
+      })),
     };
   }
 
@@ -86,7 +98,9 @@ export class DossierController {
   ): Promise<Ecrit> {
     const r: Reglage = valider(schemaReglage, reglage, INVALIDE);
     const donnees = valider(schemaFiche, corps, INVALIDE);
-    const { version } = await this.dossiers.appliquer(societeId, [{ op: 'regler', reglage: r, donnees }]);
+    const { version } = await this.dossiers.appliquer(societeId, [
+      { op: 'regler', reglage: r, donnees },
+    ]);
     return { ok: true, version };
   }
 
@@ -121,7 +135,9 @@ export class DossierController {
   ): Promise<Ecrit & { id: string }> {
     const c: Collection = valider(schemaCollection, collection, INVALIDE);
     const donnees = valider(schemaFiche, corps, INVALIDE);
-    const { version, ids } = await this.dossiers.appliquer(societeId, [{ op: 'ajouter', collection: c, donnees }]);
+    const { version, ids } = await this.dossiers.appliquer(societeId, [
+      { op: 'ajouter', collection: c, donnees },
+    ]);
     return { ok: true, version, id: ids[0] as string };
   }
 

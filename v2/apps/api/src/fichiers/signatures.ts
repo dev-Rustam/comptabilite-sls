@@ -33,7 +33,8 @@ export const TYPES: Readonly<Record<string, string>> = {
 export const EN_TELECHARGEMENT: ReadonlySet<string> = new Set(['.docx', '.xlsx', '.doc', '.xls']);
 
 /** Politique posée sur tout fichier servi sauf les PDF : rien ne s'exécute, rien ne se charge. */
-export const CSP_FICHIER = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+export const CSP_FICHIER =
+  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
 
 /** L'extension d'un nom de fichier, en minuscules (`''` si elle n'a pas une forme simple). */
 export function extension(nom: string): string {

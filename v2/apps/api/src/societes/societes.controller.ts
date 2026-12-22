@@ -33,7 +33,13 @@ export class SocietesController {
     const { nom } = valider(schemaAjout, corps ?? {});
     const id = await this.societes.ajouter(nom);
     await this.journal.noter(
-      { type: 'societe', motif: 'société ajoutée', identifiant: compte.identifiant, utilisateurId: compte.id, societeId: id },
+      {
+        type: 'societe',
+        motif: 'société ajoutée',
+        identifiant: compte.identifiant,
+        utilisateurId: compte.id,
+        societeId: id,
+      },
       origine,
     );
     return { id };

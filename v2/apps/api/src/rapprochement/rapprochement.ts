@@ -27,8 +27,29 @@ const days = (a: unknown, b: unknown): number =>
 
 /** Mots d'un libellé de banque qui ne désignent aucun fournisseur. */
 const GENERIC = new Set([
-  'adeo', 'sas', 'sarl', 'sa', 'france', 'paiement', 'carte', 'prlv', 'sepa', 'vir', 'virement', 'recu', 'emis',
-  'the', 'les', 'des', 'pour', 'services', 'service', 'eur', 'www', 'com', 'cb',
+  'adeo',
+  'sas',
+  'sarl',
+  'sa',
+  'france',
+  'paiement',
+  'carte',
+  'prlv',
+  'sepa',
+  'vir',
+  'virement',
+  'recu',
+  'emis',
+  'the',
+  'les',
+  'des',
+  'pour',
+  'services',
+  'service',
+  'eur',
+  'www',
+  'com',
+  'cb',
 ]);
 
 /**
@@ -43,7 +64,10 @@ export function scoreBank(p: Piece, b: LigneBanque): number | null {
   let s = 0;
   if (p.ttc && Math.abs(amt - (p.ttc as number)) < 0.011) s += 100;
   else if ((p.montants || []).some((v) => Math.abs(v - amt) < 0.011)) s += 60;
-  else if (Number(p.tva) > 0 && [0.2, 0.1, 0.055].some((r) => Math.abs((amt * r) / (1 + r) - Number(p.tva)) < 0.03))
+  else if (
+    Number(p.tva) > 0 &&
+    [0.2, 0.1, 0.055].some((r) => Math.abs((amt * r) / (1 + r) - Number(p.tva)) < 0.03)
+  )
     s += 45;
   else return null;
   const txs = tx.replace(/\s+/g, '');
@@ -73,7 +97,8 @@ export function rapprocher(d: Dossier): { modifications: Modification[]; rattach
   const modifications: Modification[] = [];
   let n = 0;
   for (const p of d.pieces) {
-    if (p.bankId || p.sens === 'vente' || !(p.status === 'lue' || p.status === 'a_saisir')) continue;
+    if (p.bankId || p.sens === 'vente' || !(p.status === 'lue' || p.status === 'a_saisir'))
+      continue;
     const C: { bid: string; sc: number }[] = [];
     for (const b of d.banque) {
       if (!(Number(b.montant) < 0) || used.has(b.id) || b.justif) continue;

@@ -60,6 +60,19 @@ export default tseslint.config(
     },
   },
   {
+    // Tests de l'API : les réponses HTTP lues par supertest n'ont pas de type (`any`),
+    // et les tests en lisent les champs directement. Le reste du contrôle des types
+    // (TypeScript strict) s'applique aux tests comme au code.
+    files: ['apps/api/test/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
+      '@typescript-eslint/no-unsafe-argument': 'off',
+      '@typescript-eslint/no-unsafe-call': 'off',
+      '@typescript-eslint/no-unsafe-return': 'off',
+    },
+  },
+  {
     files: ['apps/web/**/*.{ts,tsx}'],
     plugins: {
       '@next/next': nextPlugin,

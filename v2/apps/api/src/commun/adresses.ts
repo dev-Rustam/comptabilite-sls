@@ -32,7 +32,9 @@ export class Adresses {
       const [ip = '', instant = ''] = transmise.split('|');
       if (Math.abs(Date.now() - Number(instant)) < VALIDITE) return propre(ip);
     }
-    return propre(derniereAdresse(requete.headers['x-forwarded-for']) ?? requete.socket.remoteAddress ?? '');
+    return propre(
+      derniereAdresse(requete.headers['x-forwarded-for']) ?? requete.socket.remoteAddress ?? '',
+    );
   }
 
   /** Les deux en-têtes que le site envoie pour transmettre une adresse. */

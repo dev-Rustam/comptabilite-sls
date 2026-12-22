@@ -47,9 +47,15 @@ export class AdminPrincipal implements OnApplicationBootstrap {
     const donnees = { motDePasse: await hacher(motDePasse), motDePasseEnv: trace };
     if (!admin) {
       await this.prisma.utilisateur.create({
-        data: { ...donnees, identifiant: ADMIN, nom: 'Administrateur', role: 'SUPERADMIN', principal: true },
+        data: {
+          ...donnees,
+          identifiant: ADMIN,
+          nom: 'Administrateur',
+          role: 'SUPERADMIN',
+          principal: true,
+        },
       });
-      this.console.log("Administrateur principal créé (identifiant « admin »).");
+      this.console.log('Administrateur principal créé (identifiant « admin »).');
       return;
     }
     // la variable a changé : nouveau mot de passe, et toutes les sessions de l'administrateur sont fermées
@@ -60,6 +66,8 @@ export class AdminPrincipal implements OnApplicationBootstrap {
       }),
       this.prisma.session.deleteMany({ where: { utilisateurId: admin.id } }),
     ]);
-    this.console.log("Mot de passe de l'administrateur principal mis à jour depuis COMPTA_PASSWORD.");
+    this.console.log(
+      "Mot de passe de l'administrateur principal mis à jour depuis COMPTA_PASSWORD.",
+    );
   }
 }

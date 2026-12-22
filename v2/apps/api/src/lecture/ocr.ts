@@ -16,25 +16,38 @@ export type Lancer = (commande: string, args: string[], delaiMs: number) => Prom
 
 export const lancer: Lancer = (commande, args, delaiMs) =>
   new Promise((ok, ko) => {
-    execFile(commande, args, { timeout: delaiMs, maxBuffer: 8 * 1024 * 1024 }, (e, sortie, erreurs) => {
-      if (e) ko(Object.assign(e, { stderr: erreurs }));
-      else ok(sortie);
-    });
+    execFile(
+      commande,
+      args,
+      { timeout: delaiMs, maxBuffer: 8 * 1024 * 1024 },
+      (e, sortie, erreurs) => {
+        if (e) {
+          const erreur: Error = e;
+          ko(Object.assign(erreur, { stderr: erreurs }));
+        } else ok(sortie);
+      },
+    );
   });
 
 /** Nombre de montants (« 1 234,56 ») dans un texte. */
-export const amountsIn = (t: string): number => (t.match(/\d{1,3}(?:[ .]?\d{3})*[,.]\d{2}\b/g) || []).length;
+export const amountsIn = (t: string): number =>
+  (t.match(/\d{1,3}(?:[ .]?\d{3})*[,.]\d{2}\b/g) || []).length;
 
 /** Nombre de mots attendus sur une facture ou un ticket. */
-export const kwIn = (t: string): number => (t.match(/total|ttc|tva|montant|payer|facture|ticket|carte/gi) || []).length;
+export const kwIn = (t: string): number =>
+  (t.match(/total|ttc|tva|montant|payer|facture|ticket|carte/gi) || []).length;
 
 /** Note d'une lecture : plus il y a de montants et de mots de facture, mieux c'est. */
 const note = (texte: string): number => amountsIn(texte) * 3 + kwIn(texte);
 
 /** Deux lectures de la même image (colonnes, puis bloc de texte), mises bout à bout. */
 async function ocrImage(run: Lancer, img: string): Promise<string> {
-  const a = await run('tesseract', [img, 'stdout', '-l', 'fra+eng', '--psm', '4'], 90000).catch(() => '');
-  const b = await run('tesseract', [img, 'stdout', '-l', 'fra+eng', '--psm', '6'], 90000).catch(() => '');
+  const a = await run('tesseract', [img, 'stdout', '-l', 'fra+eng', '--psm', '4'], 90000).catch(
+    () => '',
+  );
+  const b = await run('tesseract', [img, 'stdout', '-l', 'fra+eng', '--psm', '6'], 90000).catch(
+    () => '',
+  );
   return a + '\n' + b;
 }
 
@@ -53,13 +66,22 @@ const ESSAIS: readonly (readonly [string, readonly string[]])[] = [
 
 async function ocrPhoto(run: Lancer, f: string, tmp: string): Promise<string> {
   // nettoyage de la photo : orientation du téléphone, gris, taille utile ; puis essais de rotation si besoin
-  let base = f;
+  let base = join(tmp, 'base.png');
   let prepped = false;
   try {
-    base = join(tmp, 'base.png');
     await run(
       'convert',
-      [f + '[0]', '-auto-orient', '-colorspace', 'Gray', '-resize', '3000x3000>', '-resize', '1800x1800<', base],
+      [
+        f + '[0]',
+        '-auto-orient',
+        '-colorspace',
+        'Gray',
+        '-resize',
+        '3000x3000>',
+        '-resize',
+        '1800x1800<',
+        base,
+      ],
       60000,
     );
     prepped = true;
@@ -91,7 +113,11 @@ async function ocrPhoto(run: Lancer, f: string, tmp: string): Promise<string> {
  * @param f chemin du fichier
  * @param temporaire dossier où créer les fichiers de travail (celui du système par défaut)
  */
-export async function ocrFile(run: Lancer, f: string, temporaire: string = tmpdir()): Promise<string> {
+export async function ocrFile(
+  run: Lancer,
+  f: string,
+  temporaire: string = tmpdir(),
+): Promise<string> {
   const tmp = await mkdtemp(join(temporaire, 'ocr-'));
   try {
     if (/\.pdf$/i.test(f)) {

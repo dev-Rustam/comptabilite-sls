@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { type Collection, type Dossier, type Modification, type Reglage, dossierVide } from '@compta/engine';
+import {
+  type Collection,
+  type Dossier,
+  type Modification,
+  type Reglage,
+  dossierVide,
+} from '@compta/engine';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { ErreurApi } from '../commun/erreurs';
@@ -31,7 +37,11 @@ export const demandeInvalide = (): ErreurApi => new ErreurApi(400, 'invalid_argu
 export const CODE_DOSSIER_CHANGE = 'conflict';
 /** Écriture refusée : le dossier a changé depuis la version annoncée. */
 export const dossierChange = (): ErreurApi =>
-  new ErreurApi(409, CODE_DOSSIER_CHANGE, 'Les données ont changé entre-temps : recharge la page et recommence.');
+  new ErreurApi(
+    409,
+    CODE_DOSSIER_CHANGE,
+    'Les données ont changé entre-temps : recharge la page et recommence.',
+  );
 
 /** Le dossier d'une société et son compteur de modifications. */
 export interface DossierLu {
@@ -106,7 +116,10 @@ export class DossierService {
   }
 
   async version(societeId: string): Promise<number> {
-    const s = await this.prisma.societe.findUnique({ where: { id: societeId }, select: { version: true } });
+    const s = await this.prisma.societe.findUnique({
+      where: { id: societeId },
+      select: { version: true },
+    });
     if (!s) throw new ErreurApi(404, 'societe', 'Société introuvable');
     return s.version;
   }
@@ -168,7 +181,12 @@ export class DossierService {
   }
 
   /** Une fiche d'une liste, ou `null`. */
-  async fiche(societeId: string, collection: Collection, id: string, client: Client = this.prisma): Promise<Fiche | null> {
+  async fiche(
+    societeId: string,
+    collection: Collection,
+    id: string,
+    client: Client = this.prisma,
+  ): Promise<Fiche | null> {
     const { modele, forme } = LISTES[collection];
     const ligne = await table(client, modele).findUnique({
       where: { societeId_id: { societeId, id } },
@@ -211,7 +229,9 @@ export class DossierService {
       try {
         ecouteur(societeId, touchees, origine);
       } catch (erreur) {
-        this.console.warn(`Après écriture : ${erreur instanceof Error ? erreur.message : String(erreur)}`);
+        this.console.warn(
+          `Après écriture : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+        );
       }
     }
     return resultat;
@@ -240,7 +260,11 @@ export class DossierService {
         await this.appliquer(societeId, modifications, { siVersion: version, origine });
         return resultat;
       } catch (erreur) {
-        if (!(erreur instanceof ErreurApi && erreur.code === CODE_DOSSIER_CHANGE) || essai >= essais) throw erreur;
+        if (
+          !(erreur instanceof ErreurApi && erreur.code === CODE_DOSSIER_CHANGE) ||
+          essai >= essais
+        )
+          throw erreur;
       }
     }
   }
@@ -270,7 +294,11 @@ export class DossierService {
     return nettoyer(donnees) as Fiche;
   }
 
-  private async ecrire(tx: Prisma.TransactionClient, societeId: string, m: Modification): Promise<string | null> {
+  private async ecrire(
+    tx: Prisma.TransactionClient,
+    societeId: string,
+    m: Modification,
+  ): Promise<string | null> {
     if (m.op === 'regler') {
       await this.regler(tx, societeId, m.reglage, m.donnees as Fiche);
       return null;
@@ -290,7 +318,10 @@ export class DossierService {
         // comme en v1 : on ne modifie pas une fiche qui n'existe pas
         if (!ancienne) throw demandeInvalide();
         // les champs donnés remplacent les anciens, en entier (ce que faisait l'écran de la v1)
-        await this.poser(tx, modele, forme, societeId, m.id, { ...ancienne, ...(m.donnees as Fiche) });
+        await this.poser(tx, modele, forme, societeId, m.id, {
+          ...ancienne,
+          ...(m.donnees as Fiche),
+        });
         return m.id;
       }
       case 'supprimer':
@@ -342,7 +373,11 @@ export class DossierService {
 }
 
 /** Toutes les formes connues, pour vérifier qu'elles collent au schéma de la base. */
-export function formesConnues(): { modele: string; forme: Forme; filles: ReturnType<typeof relations> }[] {
+export function formesConnues(): {
+  modele: string;
+  forme: Forme;
+  filles: ReturnType<typeof relations>;
+}[] {
   return [...Object.values(LISTES), ...Object.values(REGLAGES)].map(({ modele, forme }) => ({
     modele,
     forme,

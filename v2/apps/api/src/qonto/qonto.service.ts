@@ -76,7 +76,9 @@ export function extensionVerifiee(annoncee: string, contenu: Buffer): string {
 
 const echecDe = (erreur: unknown): EchecQonto => ({
   message: erreur instanceof Error ? erreur.message : String(erreur),
-  ...(erreur instanceof ErreurQonto && erreur.status !== undefined ? { status: erreur.status } : {}),
+  ...(erreur instanceof ErreurQonto && erreur.status !== undefined
+    ? { status: erreur.status }
+    : {}),
 });
 
 /**
@@ -164,7 +166,10 @@ export class QontoService implements OnApplicationBootstrap {
       return { ok: false, error: MESSAGES_QONTO.enCours };
     }
     // tant que la synchronisation avance, le témoin reste allumé
-    const veille = setInterval(() => void this.temoin('expire', jeton).catch(() => undefined), 60_000);
+    const veille = setInterval(
+      () => void this.temoin('expire', jeton).catch(() => undefined),
+      60_000,
+    );
     const started = this.horloge.maintenant().toISOString();
     try {
       return await this.passer(full, started);
@@ -191,17 +196,24 @@ export class QontoService implements OnApplicationBootstrap {
 
   private async passer(full: boolean, started: string): Promise<ReponseSynchro> {
     const maintenant = new Date(started);
-    const etat = await this.prisma.qontoEtat.findUnique({ where: { societeId: SOCIETE_PRINCIPALE } });
+    const etat = await this.prisma.qontoEtat.findUnique({
+      where: { societeId: SOCIETE_PRINCIPALE },
+    });
     const since = depuis(etat?.lastSync, full);
     const from = debutHistorique(maintenant);
 
     // 1. tout ce que Qonto a à dire
     const donnees: DonneesQonto = { comptes: [], operations: [] };
     try {
-      donnees.comptes = (await this.client.lire<{ bank_accounts?: CompteQonto[] }>('/v2/bank_accounts')).bank_accounts || [];
+      donnees.comptes =
+        (await this.client.lire<{ bank_accounts?: CompteQonto[] }>('/v2/bank_accounts'))
+          .bank_accounts || [];
       for (const compte of comptesActifs(donnees.comptes)) {
         donnees.operations.push(
-          await this.client.pages<OperationQonto>(cheminOperations(String(compte.id), since, from), 'transactions'),
+          await this.client.pages<OperationQonto>(
+            cheminOperations(String(compte.id), since, from),
+            'transactions',
+          ),
         );
       }
     } catch (erreur) {
@@ -209,7 +221,10 @@ export class QontoService implements OnApplicationBootstrap {
     }
     if (!donnees.echec) {
       try {
-        donnees.factures = await this.client.pages<FactureQonto>(cheminFactures(since), 'supplier_invoices');
+        donnees.factures = await this.client.pages<FactureQonto>(
+          cheminFactures(since),
+          'supplier_invoices',
+        );
       } catch (erreur) {
         donnees.erreurFactures = echecDe(erreur);
       }
@@ -224,13 +239,15 @@ export class QontoService implements OnApplicationBootstrap {
     } catch (erreur) {
       // rien n'a été écrit : les fichiers téléchargés ne servent à rien, le prochain passage les reprendra
       for (const t of telecharges.values()) {
-        if (t.ok) await this.fichiers.retirer(SOCIETE_PRINCIPALE, t.fichier.fileId).catch(() => undefined);
+        if (t.ok)
+          await this.fichiers.retirer(SOCIETE_PRINCIPALE, t.fichier.fileId).catch(() => undefined);
       }
       throw erreur;
     }
     // un fichier téléchargé qui ne sert finalement à aucun justificatif n'est pas gardé
     for (const [id, t] of telecharges) {
-      if (t.ok && !resultat.utilisees.has(id)) await this.fichiers.retirer(SOCIETE_PRINCIPALE, t.fichier.fileId);
+      if (t.ok && !resultat.utilisees.has(id))
+        await this.fichiers.retirer(SOCIETE_PRINCIPALE, t.fichier.fileId);
     }
 
     // 3. l'état, puis le rapprochement
@@ -243,7 +260,12 @@ export class QontoService implements OnApplicationBootstrap {
     await this.prisma.$transaction([
       this.prisma.qontoEtat.upsert({
         where: { societeId: SOCIETE_PRINCIPALE },
-        create: { societeId: SOCIETE_PRINCIPALE, lastSync: started, error: '', dernier: { ...bilan } },
+        create: {
+          societeId: SOCIETE_PRINCIPALE,
+          lastSync: started,
+          error: '',
+          dernier: { ...bilan },
+        },
         update: { lastSync: started, lastTry: null, error: '', dernier: { ...bilan } },
       }),
       this.prisma.qontoCompte.deleteMany({ where: { societeId: SOCIETE_PRINCIPALE } }),
@@ -303,7 +325,8 @@ export class QontoService implements OnApplicationBootstrap {
         }
         return resultat;
       } catch (erreur) {
-        if (!(erreur instanceof ErreurApi && erreur.code === CODE_DOSSIER_CHANGE) || essai >= 5) throw erreur;
+        if (!(erreur instanceof ErreurApi && erreur.code === CODE_DOSSIER_CHANGE) || essai >= 5)
+          throw erreur;
       }
     }
   }
@@ -322,7 +345,12 @@ export class QontoService implements OnApplicationBootstrap {
     try {
       const { piece, contenu } = await this.client.pieceJointe(id);
       const ext = extensionVerifiee(extensionQonto(piece), contenu);
-      const depose = await this.fichiers.deposer(SOCIETE_PRINCIPALE, 'qonto' + ext, contenu, 'qonto');
+      const depose = await this.fichiers.deposer(
+        SOCIETE_PRINCIPALE,
+        'qonto' + ext,
+        contenu,
+        'qonto',
+      );
       return { ok: true, fichier: fichierQonto(piece, depose.id, ext) };
     } catch (erreur) {
       return { ok: false, message: erreur instanceof Error ? erreur.message : String(erreur) };

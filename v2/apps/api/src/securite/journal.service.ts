@@ -68,7 +68,9 @@ export class Journal {
         },
       });
     } catch (erreur) {
-      this.console.error(`Journal de sécurité : ${erreur instanceof Error ? erreur.message : String(erreur)}`);
+      this.console.error(
+        `Journal de sécurité : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+      );
     }
   }
 
@@ -93,6 +95,7 @@ export class Journal {
   async purger(maintenant = new Date()): Promise<number> {
     const limite = new Date(maintenant);
     limite.setMonth(limite.getMonth() - GARDE_JOURNAL_MOIS);
-    return (await this.prisma.journalSecurite.deleteMany({ where: { date: { lt: limite } } })).count;
+    return (await this.prisma.journalSecurite.deleteMany({ where: { date: { lt: limite } } }))
+      .count;
   }
 }

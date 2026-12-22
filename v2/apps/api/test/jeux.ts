@@ -3,7 +3,13 @@ import { copieJson } from '../../../packages/engine/test/v1/jeux';
 import { COLLECTIONS } from '../src/dossier/tables';
 import type { Visiteur } from './appli';
 
-export { copieJson, hasard, jeu, jeuComplet, jeuVentes } from '../../../packages/engine/test/v1/jeux';
+export {
+  copieJson,
+  hasard,
+  jeu,
+  jeuComplet,
+  jeuVentes,
+} from '../../../packages/engine/test/v1/jeux';
 
 /** Les modifications qui écrivent un dossier entier (identifiants gardés). */
 export function ecritureDe(d: Dossier): Modification[] {
@@ -35,10 +41,17 @@ export function range(d: Dossier): Dossier {
 }
 
 /** Envoie des modifications par paquets (un envoi fait 512 Ko au plus). */
-export async function envoyer(visiteur: Visiteur, societeId: string, modifs: Modification[]): Promise<void> {
+export async function envoyer(
+  visiteur: Visiteur,
+  societeId: string,
+  modifs: Modification[],
+): Promise<void> {
   for (let i = 0; i < modifs.length; i += 150) {
-    const r = await visiteur.post(`/societes/${societeId}/modifications`, { modifications: modifs.slice(i, i + 150) });
-    if (r.status !== 200) throw new Error(`Écriture refusée : ${r.status} ${JSON.stringify(r.body)}`);
+    const r = await visiteur.post(`/societes/${societeId}/modifications`, {
+      modifications: modifs.slice(i, i + 150),
+    });
+    if (r.status !== 200)
+      throw new Error(`Écriture refusée : ${r.status} ${JSON.stringify(r.body)}`);
   }
 }
 
@@ -47,7 +60,8 @@ export const ecrireDossier = (visiteur: Visiteur, societeId: string, d: Dossier)
   envoyer(visiteur, societeId, ecritureDe(d));
 
 /** Ce que devient une valeur une fois passée en JSON (ce que le site reçoit). */
-export const enJson = <T>(v: T): T => (v === undefined ? (null as T) : (JSON.parse(JSON.stringify(v)) as T));
+export const enJson = <T>(v: T): T =>
+  v === undefined ? (null as T) : (JSON.parse(JSON.stringify(v)) as T);
 
 /**
  * Cherche dans un résultat ce que le JSON abîmerait sans le dire (nombre non
@@ -55,8 +69,10 @@ export const enJson = <T>(v: T): T => (v === undefined ? (null as T) : (JSON.par
  */
 export function valeursPerdues(v: unknown, chemin = '$', trouves: string[] = []): string[] {
   if (typeof v === 'number' && !Number.isFinite(v)) trouves.push(`${chemin} = ${v}`);
-  else if (typeof v === 'function' || typeof v === 'bigint' || typeof v === 'symbol') trouves.push(`${chemin} : ${typeof v}`);
-  else if (v instanceof Map || v instanceof Set || v instanceof Date || v instanceof RegExp) trouves.push(`${chemin} : objet spécial`);
+  else if (typeof v === 'function' || typeof v === 'bigint' || typeof v === 'symbol')
+    trouves.push(`${chemin} : ${typeof v}`);
+  else if (v instanceof Map || v instanceof Set || v instanceof Date || v instanceof RegExp)
+    trouves.push(`${chemin} : objet spécial`);
   else if (Array.isArray(v)) v.forEach((x, i) => valeursPerdues(x, `${chemin}[${i}]`, trouves));
   else if (v && typeof v === 'object') {
     for (const [k, x] of Object.entries(v)) valeursPerdues(x, `${chemin}.${k}`, trouves);

@@ -12,7 +12,8 @@ export const ENTETES_SECURITE: Readonly<Record<string, string>> = {
 };
 
 /** Une réponse de l'API n'est jamais une page : rien ne s'y charge, rien ne l'encadre. */
-export const CSP_API = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+export const CSP_API =
+  "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export const HSTS = 'max-age=31536000; includeSubDomains';
 

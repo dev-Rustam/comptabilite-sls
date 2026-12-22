@@ -8,7 +8,6 @@ import {
   type FormatExport,
   type ModeZip,
   type ResultatPdf,
-  type SurfacePdf,
   type TypeExport,
   bulletinPdf,
   choixExport,
@@ -55,7 +54,7 @@ export const MESSAGES_EXPORTS = {
 export const DOCUMENTS: readonly DocumentExport[] = [...EXPORTS, 'comptes', 'plaquette', 'fec'];
 
 /** Les PDF sont dessinés par le moteur ; jsPDF (comme en v1) fournit la feuille. */
-const nouveauPdf: FabriquePdf = (options) => new jsPDF(options) as unknown as SurfacePdf;
+const nouveauPdf: FabriquePdf = (options) => new jsPDF(options);
 
 function fichierPdf(r: ResultatPdf): Telechargement {
   if (!r.ok) throw invalide(r.erreur, 'export');
@@ -103,7 +102,8 @@ export class ExportsService {
     if (enPdf && document === 'liasse') return fichierPdf(liassePdf(nouveauPdf, d, y));
     if (enPdf && document === 'registre') return fichierPdf(regPdf(nouveauPdf, d, aujourdhui));
     const tableau = this.tableau(d, document, y, q);
-    if (enPdf) return fichierPdf(rowsPdf(nouveauPdf, d, nomPdf(tableau.nom), tableau.lignes, aujourdhui));
+    if (enPdf)
+      return fichierPdf(rowsPdf(nouveauPdf, d, nomPdf(tableau.nom), tableau.lignes, aujourdhui));
     return {
       nom: tableau.nom,
       type: 'text/csv; charset=utf-8',
@@ -112,7 +112,12 @@ export class ExportsService {
   }
 
   /** Les lignes d'un tableau exportable (la première porte les titres). */
-  tableau(d: Dossier, document: TypeExport, y: number, q: number): { nom: string; lignes: Case[][] } {
+  tableau(
+    d: Dossier,
+    document: TypeExport,
+    y: number,
+    q: number,
+  ): { nom: string; lignes: Case[][] } {
     const e = exportTableau(d, document, y, q);
     if (!e.ok) throw invalide(e.erreur, 'export');
     return { nom: e.nom, lignes: e.lignes };

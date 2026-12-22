@@ -28,9 +28,9 @@ interface Dirigeant {
 
 /** Le premier dirigeant dont le nom est public (« Prénoms NOM »), comme en v1. */
 function dirigeantDe(j: unknown, siren: string): string {
-  const e = ((j as { results?: { siren?: string; dirigeants?: Dirigeant[] }[] } | null)?.results ?? []).find(
-    (x) => x.siren === siren,
-  );
+  const e = (
+    (j as { results?: { siren?: string; dirigeants?: Dirigeant[] }[] } | null)?.results ?? []
+  ).find((x) => x.siren === siren);
   const d = (e?.dirigeants ?? []).find((x) => x.nom && !/NON-DIFFUSIBLE/.test(x.nom));
   return d?.nom ? [d.prenoms, d.nom].filter(Boolean).join(' ') : '';
 }
@@ -78,7 +78,9 @@ export class AnnuaireService {
       throw introuvable(messagesEntreprise.introuvable);
     }
     const fiche = { ...e, dirigeant: dirigeantDe(j, e.siren) };
-    await this.redis.client.set(cle, JSON.stringify(fiche), 'EX', GARDE_TROUVE).catch(() => undefined);
+    await this.redis.client
+      .set(cle, JSON.stringify(fiche), 'EX', GARDE_TROUVE)
+      .catch(() => undefined);
     return fiche;
   }
 }

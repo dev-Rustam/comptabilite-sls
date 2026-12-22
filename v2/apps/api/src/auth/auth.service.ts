@@ -109,8 +109,14 @@ export class AuthService {
 
   private async ouvrir(u: Utilisateur, origine: ContexteRequete): Promise<SessionOuverte> {
     await this.limites.connexionReussie(origine.ip);
-    await this.journal.noter({ type: 'connexion', identifiant: u.identifiant, utilisateurId: u.id }, origine);
-    await this.prisma.utilisateur.update({ where: { id: u.id }, data: { derniereConnexion: new Date() } });
+    await this.journal.noter(
+      { type: 'connexion', identifiant: u.identifiant, utilisateurId: u.id },
+      origine,
+    );
+    await this.prisma.utilisateur.update({
+      where: { id: u.id },
+      data: { derniereConnexion: new Date() },
+    });
     return this.sessions.ouvrir(u, origine);
   }
 
@@ -167,7 +173,10 @@ export class AuthService {
   }
 
   /** Seconde étape : le code à 6 chiffres, ou un code de secours. */
-  async code(saisie: z.infer<typeof schemaCode>, origine: ContexteRequete): Promise<SessionOuverte> {
+  async code(
+    saisie: z.infer<typeof schemaCode>,
+    origine: ContexteRequete,
+  ): Promise<SessionOuverte> {
     const cle = this.clePre(saisie.jeton ?? '');
     const utilisateurId = saisie.jeton ? await this.redis.client.get(cle) : null;
     const u = utilisateurId
@@ -184,7 +193,13 @@ export class AuthService {
     }
     if (!(await this.codeAccepte(u, saisie.code))) {
       await this.journal.noter(
-        { type: 'connexion', succes: false, motif: 'code', identifiant: u.identifiant, utilisateurId: u.id },
+        {
+          type: 'connexion',
+          succes: false,
+          motif: 'code',
+          identifiant: u.identifiant,
+          utilisateurId: u.id,
+        },
         origine,
       );
       await this.limites.echecConnexion(origine.ip, u.identifiant);
@@ -224,7 +239,8 @@ export class AuthService {
     saisie: z.infer<typeof schemaInscription>,
     origine: ContexteRequete,
   ): Promise<SessionOuverte & { societe: string }> {
-    if (!this.configuration.inscriptionOuverte) throw new ErreurApi(403, 'ferme', MESSAGES_AUTH.ferme);
+    if (!this.configuration.inscriptionOuverte)
+      throw new ErreurApi(403, 'ferme', MESSAGES_AUTH.ferme);
     if (await this.limites.inscriptionBloquee(origine.ip)) {
       throw new ErreurApi(429, 'rate', MESSAGES_AUTH.tropDeComptes);
     }
@@ -255,7 +271,11 @@ export class AuthService {
       const hachage = await hacher(motDePasse);
       try {
         cree = await this.prisma.$transaction(async (tx) => {
-          const societeId = await this.societes.creer(v.societe, { nom: v.societe, siret: v.siret }, tx);
+          const societeId = await this.societes.creer(
+            v.societe,
+            { nom: v.societe, siret: v.siret },
+            tx,
+          );
           const u = await tx.utilisateur.create({
             data: {
               identifiant: v.email,
@@ -364,7 +384,12 @@ export class AuthService {
     ]);
     await this.sessions.revoquer(u.id, origine.sessionId);
     await this.journal.noter(
-      { type: 'double_auth', motif: 'double authentification activée', identifiant: u.identifiant, utilisateurId: u.id },
+      {
+        type: 'double_auth',
+        motif: 'double authentification activée',
+        identifiant: u.identifiant,
+        utilisateurId: u.id,
+      },
       origine,
     );
     return { ok: true, secours: codes };
@@ -383,7 +408,12 @@ export class AuthService {
       }),
     ]);
     await this.journal.noter(
-      { type: 'double_auth', motif: 'double authentification désactivée', identifiant: u.identifiant, utilisateurId: u.id },
+      {
+        type: 'double_auth',
+        motif: 'double authentification désactivée',
+        identifiant: u.identifiant,
+        utilisateurId: u.id,
+      },
       origine,
     );
   }
@@ -392,7 +422,12 @@ export class AuthService {
   async deconnecterAutres(compte: Compte, origine: ContexteRequete): Promise<void> {
     await this.sessions.revoquer(compte.id, origine.sessionId);
     await this.journal.noter(
-      { type: 'sessions', motif: 'tous les appareils déconnectés', identifiant: compte.identifiant, utilisateurId: compte.id },
+      {
+        type: 'sessions',
+        motif: 'tous les appareils déconnectés',
+        identifiant: compte.identifiant,
+        utilisateurId: compte.id,
+      },
       origine,
     );
   }
@@ -410,7 +445,13 @@ export class AuthService {
     }
     if (!(await verifier(u.motDePasse, saisie.actuel ?? '')).ok) {
       await this.journal.noter(
-        { type: 'mot_de_passe', succes: false, motif: 'mot de passe actuel faux', identifiant: u.identifiant, utilisateurId: u.id },
+        {
+          type: 'mot_de_passe',
+          succes: false,
+          motif: 'mot de passe actuel faux',
+          identifiant: u.identifiant,
+          utilisateurId: u.id,
+        },
         origine,
       );
       await this.limites.echecConnexion(origine.ip, u.identifiant);
@@ -425,7 +466,12 @@ export class AuthService {
     });
     await this.sessions.revoquer(u.id, origine.sessionId);
     await this.journal.noter(
-      { type: 'mot_de_passe', motif: 'mot de passe changé', identifiant: u.identifiant, utilisateurId: u.id },
+      {
+        type: 'mot_de_passe',
+        motif: 'mot de passe changé',
+        identifiant: u.identifiant,
+        utilisateurId: u.id,
+      },
       origine,
     );
   }

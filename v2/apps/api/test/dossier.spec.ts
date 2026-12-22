@@ -86,12 +86,16 @@ describe('données d’une société', () => {
       SELECT data_type, numeric_scale FROM information_schema.columns
       WHERE table_schema = current_schema() AND table_name = 'facture_lignes' AND column_name = 'pu'`;
     expect(types).toEqual([{ data_type: 'numeric', numeric_scale: 30 }]);
-    expect((await admin.get(`/societes/${a}/donnees/factures/f-decimal`)).body.lignes[0].pu).toBe(0.1 + 0.2);
+    expect((await admin.get(`/societes/${a}/donnees/factures/f-decimal`)).body.lignes[0].pu).toBe(
+      0.1 + 0.2,
+    );
   });
 
   it('créer, remplacer, modifier, supprimer une fiche', async () => {
     const base = `/societes/${a}/donnees/clients`;
-    const cree = (await admin.post(base, { nom: 'Client Exemple', siret: '00000000000018' }).expect(200)).body;
+    const cree = (
+      await admin.post(base, { nom: 'Client Exemple', siret: '00000000000018' }).expect(200)
+    ).body;
     expect(cree.ok).toBe(true);
     // identifiant dans le style de la v1
     expect(cree.id).toMatch(/^[0-9a-f]{32}$/);
@@ -104,8 +108,15 @@ describe('données d’une société', () => {
 
     // modifier : seuls les champs donnés changent, et chacun est remplacé en entier
     const banque = `/societes/${a}/donnees/banque/b1`;
-    await admin.put(banque, { date: '2026-01-05', libelle: 'VIR CLIENT', montant: 120, lien: { type: 'other', id: '706', lab: 'Ventes', auto: true } });
-    const modif = (await admin.patch(banque, { lien: { type: 'inv', id: 'f1' }, note: 'vu' }).expect(200)).body;
+    await admin.put(banque, {
+      date: '2026-01-05',
+      libelle: 'VIR CLIENT',
+      montant: 120,
+      lien: { type: 'other', id: '706', lab: 'Ventes', auto: true },
+    });
+    const modif = (
+      await admin.patch(banque, { lien: { type: 'inv', id: 'f1' }, note: 'vu' }).expect(200)
+    ).body;
     expect(modif.version).toBeGreaterThan(v0);
     expect((await admin.get(banque)).body).toEqual({
       id: 'b1',
@@ -120,9 +131,13 @@ describe('données d’une société', () => {
     expect((await admin.get(banque)).body.lien).toBeNull();
 
     // remplacer : la fiche entière change, la date de création reste
-    const avant = await appli.prisma.ligneBanque.findUniqueOrThrow({ where: { societeId_id: { societeId: a, id: 'b1' } } });
+    const avant = await appli.prisma.ligneBanque.findUniqueOrThrow({
+      where: { societeId_id: { societeId: a, id: 'b1' } },
+    });
     await admin.put(banque, { libelle: 'Remplacée' }).expect(200);
-    const apres = await appli.prisma.ligneBanque.findUniqueOrThrow({ where: { societeId_id: { societeId: a, id: 'b1' } } });
+    const apres = await appli.prisma.ligneBanque.findUniqueOrThrow({
+      where: { societeId_id: { societeId: a, id: 'b1' } },
+    });
     expect((await admin.get(banque)).body).toEqual({ id: 'b1', libelle: 'Remplacée' });
     expect(apres.creeLe).toEqual(avant.creeLe);
     expect(apres.montant).toBeNull();
@@ -137,27 +152,67 @@ describe('données d’une société', () => {
 
   it('remplacer une facture remplace aussi ses lignes', async () => {
     const f = `/societes/${a}/donnees/factures/f-lignes`;
-    await admin.put(f, { numero: 'F1', lignes: [{ desc: 'a', qte: 1, pu: 1 }, { desc: 'b', qte: 2, pu: 2 }, { desc: 'c', qte: 3, pu: 3 }] });
+    await admin.put(f, {
+      numero: 'F1',
+      lignes: [
+        { desc: 'a', qte: 1, pu: 1 },
+        { desc: 'b', qte: 2, pu: 2 },
+        { desc: 'c', qte: 3, pu: 3 },
+      ],
+    });
     await admin.put(f, { numero: 'F1', lignes: [{ desc: 'seule', qte: 1, pu: 9 }] });
-    expect(await appli.prisma.factureLigne.count({ where: { societeId: a, factureId: 'f-lignes' } })).toBe(1);
+    expect(
+      await appli.prisma.factureLigne.count({ where: { societeId: a, factureId: 'f-lignes' } }),
+    ).toBe(1);
     await admin.patch(f, { payee: true });
-    expect((await admin.get(f)).body).toEqual({ id: 'f-lignes', numero: 'F1', payee: true, lignes: [{ desc: 'seule', qte: 1, pu: 9 }] });
+    expect((await admin.get(f)).body).toEqual({
+      id: 'f-lignes',
+      numero: 'F1',
+      payee: true,
+      lignes: [{ desc: 'seule', qte: 1, pu: 9 }],
+    });
     await admin.delete(f);
-    expect(await appli.prisma.factureLigne.count({ where: { societeId: a, factureId: 'f-lignes' } })).toBe(0);
+    expect(
+      await appli.prisma.factureLigne.count({ where: { societeId: a, factureId: 'f-lignes' } }),
+    ).toBe(0);
   });
 
   it('les réglages : fiche de société, taux, bilan d’ouverture, organismes', async () => {
-    await admin.put(`/societes/${a}/reglages/societe`, { nom: 'Atelier Exemple SAS', siret: '00000000000018', next: 4, isPlafond: 42500, prevNc: [0.4, 0.6] }).expect(200);
-    await admin.put(`/societes/${a}/reglages/taux`, { maj: '2026-06-01', smicH: 12.31 }).expect(200);
-    await admin.put(`/societes/${a}/reglages/ouverture`, { annee: 2026, capital: 1000, reserves: '' }).expect(200);
-    await admin.put(`/societes/${a}/reglages/social`, { retraite: 'Caisse Exemple', btp: 'oui' }).expect(200);
+    await admin
+      .put(`/societes/${a}/reglages/societe`, {
+        nom: 'Atelier Exemple SAS',
+        siret: '00000000000018',
+        next: 4,
+        isPlafond: 42500,
+        prevNc: [0.4, 0.6],
+      })
+      .expect(200);
+    await admin
+      .put(`/societes/${a}/reglages/taux`, { maj: '2026-06-01', smicH: 12.31 })
+      .expect(200);
+    await admin
+      .put(`/societes/${a}/reglages/ouverture`, { annee: 2026, capital: 1000, reserves: '' })
+      .expect(200);
+    await admin
+      .put(`/societes/${a}/reglages/social`, { retraite: 'Caisse Exemple', btp: 'oui' })
+      .expect(200);
     const d = (await admin.get(`/societes/${a}/dossier`)).body;
-    expect(d.cfg).toEqual({ nom: 'Atelier Exemple SAS', siret: '00000000000018', next: 4, isPlafond: 42500, prevNc: [0.4, 0.6] });
+    expect(d.cfg).toEqual({
+      nom: 'Atelier Exemple SAS',
+      siret: '00000000000018',
+      next: 4,
+      isPlafond: 42500,
+      prevNc: [0.4, 0.6],
+    });
     expect(d.taux).toEqual({ maj: '2026-06-01', smicH: 12.31 });
     expect(d.ouv).toEqual({ annee: 2026, capital: 1000, reserves: '' });
     expect(d.soc).toEqual({ retraite: 'Caisse Exemple', btp: 'oui' });
     // le sélecteur de sociétés montre le nom de la fiche
-    expect((await admin.get('/societes')).body).toContainEqual({ id: a, nom: 'Atelier Exemple SAS', siret: '00000000000018' });
+    expect((await admin.get('/societes')).body).toContainEqual({
+      id: a,
+      nom: 'Atelier Exemple SAS',
+      siret: '00000000000018',
+    });
     // un réglage remplace le précédent en entier
     await admin.put(`/societes/${a}/reglages/taux`, { pmss: 4005 });
     expect((await admin.get(`/societes/${a}/dossier`)).body.taux).toEqual({ pmss: 4005 });
@@ -179,9 +234,15 @@ describe('données d’une société', () => {
       await admin.put(`${base}/reglages/qonto`, {}),
       await admin.post(`${base}/modifications`, {}),
       await admin.post(`${base}/modifications`, { modifications: [] }),
-      await admin.post(`${base}/modifications`, { modifications: [{ op: 'vider', collection: 'clients' }] }),
-      await admin.post(`${base}/modifications`, { modifications: [{ op: 'ajouter', collection: 'clients' }] }),
-      await admin.post(`${base}/modifications`, { modifications: [{ op: 'remplacer', collection: 'clients', id: 'a/b', donnees: {} }] }),
+      await admin.post(`${base}/modifications`, {
+        modifications: [{ op: 'vider', collection: 'clients' }],
+      }),
+      await admin.post(`${base}/modifications`, {
+        modifications: [{ op: 'ajouter', collection: 'clients' }],
+      }),
+      await admin.post(`${base}/modifications`, {
+        modifications: [{ op: 'remplacer', collection: 'clients', id: 'a/b', donnees: {} }],
+      }),
     ];
     for (const [i, r] of cas.entries()) {
       expect(r.status, `cas ${i}`).toBe(400);
@@ -192,7 +253,10 @@ describe('données d’une société', () => {
       .set('Content-Type', 'application/json')
       .send('{"nom":"x","__proto__":{"admin":true}}');
     expect(proto.status).toBe(400);
-    const pasJson = await admin.requete('put', `${base}/donnees/clients/c1`).set('Content-Type', 'application/json').send('{pas du json');
+    const pasJson = await admin
+      .requete('put', `${base}/donnees/clients/c1`)
+      .set('Content-Type', 'application/json')
+      .send('{pas du json');
     expect(pasJson.status).toBe(400);
     expect((await admin.get(`${base}/dossier`)).body.clients).toEqual([]);
   });
@@ -214,7 +278,12 @@ describe('données d’une société', () => {
         .post(`/societes/${a}/modifications`, {
           modifications: [
             { op: 'ajouter', collection: 'clients', donnees: { nom: 'Lot' } },
-            { op: 'remplacer', collection: 'produits', id: 'p1', donnees: { nom: 'Sprinkler', prixVente: 12.5 } },
+            {
+              op: 'remplacer',
+              collection: 'produits',
+              id: 'p1',
+              donnees: { nom: 'Sprinkler', prixVente: 12.5 },
+            },
             { op: 'modifier', collection: 'produits', id: 'p1', donnees: { seuil: 3 } },
             { op: 'regler', reglage: 'social', donnees: { btp: 'non' } },
             { op: 'supprimer', collection: 'produits', id: 'absent' },
@@ -233,15 +302,21 @@ describe('données d’une société', () => {
   it('les fiches sortent dans l’ordre des identifiants de la v1 (majuscules avant minuscules)', async () => {
     const id = await societe('Ordre');
     const ids = ['b2', 'B1', 'a10', 'a2', 'Z', '_x', 'q1', '10', '9'];
-    await envoyer(id, ids.map((i) => ({ op: 'remplacer', collection: 'banque', id: i, donnees: { libelle: i } })));
-    const lus = ((await admin.get(`/societes/${id}/dossier`)).body.banque as { id: string }[]).map((b) => b.id);
+    await envoyer(
+      id,
+      ids.map((i) => ({ op: 'remplacer', collection: 'banque', id: i, donnees: { libelle: i } })),
+    );
+    const lus = ((await admin.get(`/societes/${id}/dossier`)).body.banque as { id: string }[]).map(
+      (b) => b.id,
+    );
     expect(lus).toEqual([...ids].sort());
     expect(lus).toEqual(['10', '9', 'B1', 'Z', '_x', 'a10', 'a2', 'b2', 'q1']);
   });
 
   it('chaque écriture augmente la version, et le dossier relu est toujours le dernier', async () => {
     const id = await societe('Versions');
-    const lire = async (): Promise<{ version: number; clients: unknown[] }> => (await admin.get(`/societes/${id}/dossier`)).body;
+    const lire = async (): Promise<{ version: number; clients: unknown[] }> =>
+      (await admin.get(`/societes/${id}/dossier`)).body;
     expect(await lire()).toMatchObject({ version: 0, clients: [] });
     await admin.put(`/societes/${id}/donnees/clients/c1`, { nom: 'Un' });
     expect(await lire()).toMatchObject({ version: 1, clients: [{ id: 'c1', nom: 'Un' }] });
@@ -264,7 +339,11 @@ describe('données d’une société', () => {
     expect(reponses.map((r) => r.status)).toEqual(champs.map(() => 200));
     expect(new Set(reponses.map((r) => r.body.version)).size).toBe(12);
     const fiche = (await admin.get(`/societes/${id}/donnees/salaries/s1`)).body;
-    expect(fiche).toEqual({ id: 's1', nom: 'Salarié Exemple', ...Object.fromEntries(champs.map((c, i) => [c, i])) });
+    expect(fiche).toEqual({
+      id: 's1',
+      nom: 'Salarié Exemple',
+      ...Object.fromEntries(champs.map((c, i) => [c, i])),
+    });
     expect((await admin.get(`/societes/${id}/version`)).body.version).toBe(13);
   });
 
@@ -272,7 +351,9 @@ describe('données d’une société', () => {
     await admin
       .requete('put', `/societes/${a}/donnees/pieces/p-nul`)
       .set('Content-Type', 'application/json')
-      .send('{"texte":"TOTAL\\u0000 TTC 12,00","name":"scan.pdf","inconnu":{"x\\u0000":"y\\u0000"}}')
+      .send(
+        '{"texte":"TOTAL\\u0000 TTC 12,00","name":"scan.pdf","inconnu":{"x\\u0000":"y\\u0000"}}',
+      )
       .expect(200);
     expect((await admin.get(`/societes/${a}/donnees/pieces/p-nul`)).body).toEqual({
       id: 'p-nul',
@@ -283,10 +364,14 @@ describe('données d’une société', () => {
   });
 
   it('un envoi de plus de 512 Ko est refusé', async () => {
-    const r = await admin.put(`/societes/${a}/donnees/pieces/gros`, { texte: 'x'.repeat(520 * 1024) });
+    const r = await admin.put(`/societes/${a}/donnees/pieces/gros`, {
+      texte: 'x'.repeat(520 * 1024),
+    });
     expect(r.status).toBe(413);
     expect(r.body.error).toBe('too_large');
-    await admin.put(`/societes/${a}/donnees/pieces/gros`, { texte: 'x'.repeat(500 * 1024) }).expect(200);
+    await admin
+      .put(`/societes/${a}/donnees/pieces/gros`, { texte: 'x'.repeat(500 * 1024) })
+      .expect(200);
     await admin.delete(`/societes/${a}/donnees/pieces/gros`).expect(200);
   });
 });

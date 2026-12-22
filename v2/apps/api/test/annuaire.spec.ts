@@ -62,7 +62,9 @@ const ANNUAIRE: Record<string, unknown> = {
   // l'annuaire répond pour une autre entreprise : rien n'est trouvé
   '111111118': { results: [{ siren: '222222226', nom_complet: 'AUTRE' }] },
   '333333334': { results: [] },
-  '444444442': { results: [{ siren: '444444442', nature_juridique: '9999', tva: 'texte', dirigeants: [] }] },
+  '444444442': {
+    results: [{ siren: '444444442', nature_juridique: '9999', tva: 'texte', dirigeants: [] }],
+  },
 };
 ANNUAIRE['12345678200025'] = ANNUAIRE['123456782'];
 ANNUAIRE['12345678200017'] = ANNUAIRE['123456782'];
@@ -77,7 +79,12 @@ const fauxFetch =
     appels.push(url);
     const r = repondre(url);
     if (r instanceof Error) return Promise.reject(r);
-    return Promise.resolve(new Response(JSON.stringify(r.corps ?? {}), { status: r.status, headers: { 'content-type': 'application/json' } }));
+    return Promise.resolve(
+      new Response(JSON.stringify(r.corps ?? {}), {
+        status: r.status,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
   };
 
 const annuaire: Faux = (url) => {
@@ -88,13 +95,16 @@ const annuaire: Faux = (url) => {
 /** Ce que répond la v1 (`entreprise` de server.js) avec le même faux annuaire. */
 async function reponseV1(q: unknown, repondre: Faux): Promise<{ statut: number; corps: unknown }> {
   let rendu: { statut: number; corps: unknown } | undefined;
-  const v1 = chargerV1<{ entreprise: (res: object, q: unknown) => Promise<void> }>(['FORMES', 'tvaFr', 'entreprise'], {
-    fetch: fauxFetch(repondre),
-    AbortSignal,
-    send: (_res: object, statut: number, corps: unknown) => {
-      rendu = { statut, corps: enJson(corps) };
+  const v1 = chargerV1<{ entreprise: (res: object, q: unknown) => Promise<void> }>(
+    ['FORMES', 'tvaFr', 'entreprise'],
+    {
+      fetch: fauxFetch(repondre),
+      AbortSignal,
+      send: (_res: object, statut: number, corps: unknown) => {
+        rendu = { statut, corps: enJson(corps) };
+      },
     },
-  });
+  );
   await v1.entreprise({}, q);
   if (!rendu) throw new Error('La v1 n’a rien répondu');
   return rendu;
@@ -115,8 +125,21 @@ describe('recherche d’une entreprise par SIREN ou SIRET', () => {
 
   it('répond comme la v1, numéro par numéro', async () => {
     const saisies = [
-      '123456782', '123 456 782', '12345678200025', '123 456 782 00017', '12345678299999', '987654321', 'FR 987.654.321',
-      '111111118', '333333334', '444444442', '', '12345', '1234567890', 'abc', '123456782000250',
+      '123456782',
+      '123 456 782',
+      '12345678200025',
+      '123 456 782 00017',
+      '12345678299999',
+      '987654321',
+      'FR 987.654.321',
+      '111111118',
+      '333333334',
+      '444444442',
+      '',
+      '12345',
+      '1234567890',
+      'abc',
+      '123456782000250',
     ];
     for (const saisie of saisies) {
       await appli.redis.client.flushdb();
@@ -126,7 +149,11 @@ describe('recherche d’une entreprise par SIREN ou SIRET', () => {
       const r = await session.get(`/entreprise?q=${encodeURIComponent(saisie)}`);
       expect({ statut: r.status, corps: r.body }, `« ${saisie} »`).toEqual(v1);
     }
-    expect(appels.every((u) => u.startsWith('https://recherche-entreprises.api.gouv.fr/search?per_page=1&q='))).toBe(true);
+    expect(
+      appels.every((u) =>
+        u.startsWith('https://recherche-entreprises.api.gouv.fr/search?per_page=1&q='),
+      ),
+    ).toBe(true);
   });
 
   it('remplit la fiche : adresse, forme, RCS, TVA, APE, conventions, création, dirigeant', async () => {
@@ -150,16 +177,45 @@ describe('recherche d’une entreprise par SIREN ou SIRET', () => {
       ferme: true,
     });
     const ei = (await admin.get('/entreprise?q=987654321').expect(200)).body;
-    expect(ei).toMatchObject({ nom: 'DUPONT ALEX', forme: 'Entrepreneur individuel', tva: 'FR00987654321', dirigeant: 'DUPONT', ferme: true, rcs: 'LILLE', ville: 'LILLE' });
+    expect(ei).toMatchObject({
+      nom: 'DUPONT ALEX',
+      forme: 'Entrepreneur individuel',
+      tva: 'FR00987654321',
+      dirigeant: 'DUPONT',
+      ferme: true,
+      rcs: 'LILLE',
+      ville: 'LILLE',
+    });
   });
 
   it('les pannes de l’annuaire donnent les messages de la v1', async () => {
     await appli.redis.client.flushdb();
     admin = await appli.admin();
     const cas: [Faux, number, object][] = [
-      [() => ({ status: 429 }), 429, { error: 'busy', message: "Trop de recherches d'un coup, réessaie dans quelques secondes." }],
-      [() => ({ status: 503 }), 502, { error: 'upstream', message: "L'annuaire des entreprises ne répond pas, réessaie plus tard." }],
-      [() => new Error('réseau coupé'), 502, { error: 'upstream', message: "L'annuaire des entreprises ne répond pas, réessaie plus tard." }],
+      [
+        () => ({ status: 429 }),
+        429,
+        {
+          error: 'busy',
+          message: "Trop de recherches d'un coup, réessaie dans quelques secondes.",
+        },
+      ],
+      [
+        () => ({ status: 503 }),
+        502,
+        {
+          error: 'upstream',
+          message: "L'annuaire des entreprises ne répond pas, réessaie plus tard.",
+        },
+      ],
+      [
+        () => new Error('réseau coupé'),
+        502,
+        {
+          error: 'upstream',
+          message: "L'annuaire des entreprises ne répond pas, réessaie plus tard.",
+        },
+      ],
     ];
     for (const [repondre, statut, corps] of cas) {
       appli.reseau.recuperer = fauxFetch(repondre);
@@ -182,7 +238,8 @@ describe('recherche d’une entreprise par SIREN ou SIRET', () => {
     expect((await admin.get('/entreprise?q=333333334')).status).toBe(404);
     expect((await admin.get('/entreprise?q=333333334')).body).toEqual({
       error: 'not_found',
-      message: 'Aucune entreprise trouvée avec ce numéro (ou ses informations ne sont pas publiques).',
+      message:
+        'Aucune entreprise trouvée avec ce numéro (ou ses informations ne sont pas publiques).',
     });
     expect(vus).toHaveLength(2);
     expect(await appli.redis.client.ttl('compta:annuaire:123456782')).toBeGreaterThan(86_000);

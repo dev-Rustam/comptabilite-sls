@@ -56,7 +56,10 @@ export class Sessions {
       return null;
     }
     if (maintenant - s.vueLe.getTime() > PAS_VUE) {
-      await this.prisma.session.updateMany({ where: { id: s.id }, data: { vueLe: new Date(maintenant) } });
+      await this.prisma.session.updateMany({
+        where: { id: s.id },
+        data: { vueLe: new Date(maintenant) },
+      });
     }
     const u = s.utilisateur;
     const superAdmin = u.role === 'SUPERADMIN';
@@ -96,13 +99,17 @@ export class Sessions {
         where: { utilisateurId, ...(garder ? { id: { not: garder } } : {}) },
       });
       if (garder) {
-        await tx.session.updateMany({ where: { id: garder, utilisateurId }, data: { generation: u.generation } });
+        await tx.session.updateMany({
+          where: { id: garder, utilisateurId },
+          data: { generation: u.generation },
+        });
       }
     });
   }
 
   /** Efface les sessions expirées ; rend le nombre de sessions effacées. */
   async purger(maintenant = new Date()): Promise<number> {
-    return (await this.prisma.session.deleteMany({ where: { expireLe: { lt: maintenant } } })).count;
+    return (await this.prisma.session.deleteMany({ where: { expireLe: { lt: maintenant } } }))
+      .count;
   }
 }

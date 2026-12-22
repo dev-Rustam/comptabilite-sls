@@ -22,7 +22,8 @@ export const SuperAdmin = (message?: string): MethodDecorator & ClassDecorator =
  * Réglage de son propre compte (double authentification, mot de passe,
  * déconnexion) : permis même à un compte en lecture seule, comme en v1.
  */
-export const ReglageDuCompte = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_COMPTE, true);
+export const ReglageDuCompte = (): MethodDecorator & ClassDecorator =>
+  SetMetadata(CLE_COMPTE, true);
 
 /**
  * Demande envoyée en POST mais qui n'enregistre rien (un calcul, une recherche) :

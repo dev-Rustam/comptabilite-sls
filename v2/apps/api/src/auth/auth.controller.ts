@@ -1,5 +1,11 @@
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
-import { CompteConnecte, Contexte, Public, ReglageDuCompte, SuperAdmin } from '../commun/decorateurs';
+import {
+  CompteConnecte,
+  Contexte,
+  Public,
+  ReglageDuCompte,
+  SuperAdmin,
+} from '../commun/decorateurs';
 import { type Compte, type ContexteRequete, roleV1 } from '../commun/requete';
 import { valider } from '../commun/validation';
 import { Configuration } from '../config/configuration';
@@ -50,7 +56,10 @@ export class AuthController {
   @Public()
   @Post('connexion')
   @HttpCode(200)
-  connexion(@Body() corps: unknown, @Contexte() origine: ContexteRequete): Promise<ResultatConnexion> {
+  connexion(
+    @Body() corps: unknown,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<ResultatConnexion> {
     return this.auth.connexion(valider(schemaConnexion, corps), origine);
   }
 

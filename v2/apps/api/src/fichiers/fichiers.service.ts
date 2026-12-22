@@ -64,9 +64,15 @@ export class FichiersService implements OnModuleInit {
   }
 
   /** Enregistre un fichier pour une société, après contrôle de son contenu. */
-  async deposer(societeId: string, nom: string, contenu: Buffer, deposePar: string): Promise<FichierDepose> {
+  async deposer(
+    societeId: string,
+    nom: string,
+    contenu: Buffer,
+    deposePar: string,
+  ): Promise<FichierDepose> {
     const ext = this.extensionAcceptee(nom);
-    if (!contenuConforme(ext, contenu)) throw invalide(MESSAGES_FICHIERS.contenu, 'unsupported_type');
+    if (!contenuConforme(ext, contenu))
+      throw invalide(MESSAGES_FICHIERS.contenu, 'unsupported_type');
     const id = randomBytes(16).toString('hex') + ext;
     await writeFile(this.chemin(id), contenu, { mode: 0o600, flag: 'wx' });
     try {

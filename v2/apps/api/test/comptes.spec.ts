@@ -33,7 +33,9 @@ describe('comptes et sociétés (super administrateurs)', () => {
     await appli.prisma.societe.deleteMany({ where: { id: { in: [longue, sansNom] } } });
 
     await appli.prisma.societe.createMany({
-      data: Array.from({ length: 48 }, (_, i) => ({ id: `ffffffffff${String(i).padStart(2, '0')}` })),
+      data: Array.from({ length: 48 }, (_, i) => ({
+        id: `ffffffffff${String(i).padStart(2, '0')}`,
+      })),
     });
     const trop = await admin.post('/societes', { nom: 'La 51e' });
     expect(trop.status).toBe(400);
@@ -79,7 +81,11 @@ describe('comptes et sociétés (super administrateurs)', () => {
     // réservé aux super administrateurs
     for (const r of [
       await paul.get('/comptes'),
-      await paul.post('/comptes', { login: 'pirate@exemple.test', password: 'Tournevis-bleu-42', role: 'superadmin' }),
+      await paul.post('/comptes', {
+        login: 'pirate@exemple.test',
+        password: 'Tournevis-bleu-42',
+        role: 'superadmin',
+      }),
       await paul.delete('/comptes/paul@exemple.test'),
     ]) {
       expect(r.status).toBe(403);
@@ -87,21 +93,31 @@ describe('comptes et sociétés (super administrateurs)', () => {
     }
     const ajout = await paul.post('/societes', { nom: 'Pirate' });
     expect(ajout.status).toBe(403);
-    expect(ajout.body).toEqual({ error: 'forbidden', message: 'Seul un super administrateur peut ajouter une société' });
+    expect(ajout.body).toEqual({
+      error: 'forbidden',
+      message: 'Seul un super administrateur peut ajouter une société',
+    });
     expect(await appli.prisma.utilisateur.count()).toBe(2);
   });
 
   it('refuse un identifiant ou un mot de passe qui ne va pas, avec les messages de la v1', async () => {
-    const identifiant = 'Identifiant : 3 caractères au moins, lettres minuscules, chiffres, point, tiret ou @';
+    const identifiant =
+      'Identifiant : 3 caractères au moins, lettres minuscules, chiffres, point, tiret ou @';
     const cas: [Record<string, unknown>, string][] = [
       [{ login: 'ab', password: 'Tournevis-bleu-42' }, identifiant],
       [{ login: 'admin', password: 'Tournevis-bleu-42' }, identifiant],
       [{ login: 'avec espace', password: 'Tournevis-bleu-42' }, identifiant],
       [{ password: 'Tournevis-bleu-42' }, identifiant],
       [{ login: 'nouveau@exemple.test' }, 'Mot de passe : 10 caractères au moins'],
-      [{ login: 'nouveau@exemple.test', password: 'court' }, 'Mot de passe : 10 caractères au moins'],
+      [
+        { login: 'nouveau@exemple.test', password: 'court' },
+        'Mot de passe : 10 caractères au moins',
+      ],
       [{ login: 'paul@exemple.test', password: 'court' }, 'Mot de passe : 10 caractères au moins'],
-      [{ login: 'nouveau@exemple.test', password: 'nouveau-2026-ok' }, 'Mot de passe trop facile à deviner.'],
+      [
+        { login: 'nouveau@exemple.test', password: 'nouveau-2026-ok' },
+        'Mot de passe trop facile à deviner.',
+      ],
     ];
     for (const [corps, message] of cas) {
       const r = await admin.post('/comptes', corps);
@@ -114,13 +130,23 @@ describe('comptes et sociétés (super administrateurs)', () => {
   it('modifier : lier ou délier une société et lever la lecture seule s’appliquent tout de suite, sans reconnexion', async () => {
     const paul = await appli.visiteur().connecter('paul@exemple.test', 'Tournevis-bleu-42');
     await admin
-      .post('/comptes', { login: 'paul@exemple.test', role: 'comptable', lecture: false, societes: ['main', autre] })
+      .post('/comptes', {
+        login: 'paul@exemple.test',
+        role: 'comptable',
+        lecture: false,
+        societes: ['main', autre],
+      })
       .expect(200);
     const moi = (await paul.get('/moi').expect(200)).body;
     expect(moi).toMatchObject({ nom: 'Paul Exemple', lecture: false });
     expect(moi.societes.map((s: { id: string }) => s.id)).toEqual(['main', autre]);
 
-    await admin.post('/comptes', { login: 'paul@exemple.test', nom: 'Paul E.', role: 'comptable', societes: [] });
+    await admin.post('/comptes', {
+      login: 'paul@exemple.test',
+      nom: 'Paul E.',
+      role: 'comptable',
+      societes: [],
+    });
     expect((await paul.get('/moi')).body).toMatchObject({ nom: 'Paul E.', societes: [] });
     expect((await paul.get('/societes')).body).toEqual([]);
     // sans mot de passe dans l'envoi, l'ancien reste valable
@@ -129,7 +155,12 @@ describe('comptes et sociétés (super administrateurs)', () => {
 
   it('changer le rôle ou le mot de passe ferme toutes les sessions du compte', async () => {
     const paul = await appli.visiteur().connecter('paul@exemple.test', 'Tournevis-bleu-42');
-    await admin.post('/comptes', { login: 'paul@exemple.test', role: 'superadmin', lecture: true, societes: [autre] });
+    await admin.post('/comptes', {
+      login: 'paul@exemple.test',
+      role: 'superadmin',
+      lecture: true,
+      societes: [autre],
+    });
     await paul.get('/moi').expect(401);
 
     const promu = await appli.visiteur().connecter('paul@exemple.test', 'Tournevis-bleu-42');
@@ -148,12 +179,21 @@ describe('comptes et sociétés (super administrateurs)', () => {
     await promu.get('/moi').expect(401);
     await appli
       .visiteur()
-      .post('/auth/connexion', { identifiant: 'paul@exemple.test', motDePasse: 'Tournevis-bleu-42' })
+      .post('/auth/connexion', {
+        identifiant: 'paul@exemple.test',
+        motDePasse: 'Tournevis-bleu-42',
+      })
       .expect(401);
     await appli.visiteur().connecter('paul@exemple.test', 'Marteau-rouge-77');
 
-    const journal = (await admin.get('/securite/journal')).body as { motif?: string; login: string; type: string }[];
-    const motifs = journal.filter((l) => l.type === 'compte' && l.login === 'paul@exemple.test').map((l) => l.motif);
+    const journal = (await admin.get('/securite/journal')).body as {
+      motif?: string;
+      login: string;
+      type: string;
+    }[];
+    const motifs = journal
+      .filter((l) => l.type === 'compte' && l.login === 'paul@exemple.test')
+      .map((l) => l.motif);
     expect(motifs).toContain('compte créé par un administrateur');
     expect(motifs).toContain('rôle : comptable → superadmin ; sociétés autorisées modifiées');
     expect(motifs).toContain('mot de passe changé par un administrateur');
@@ -163,7 +203,10 @@ describe('comptes et sociétés (super administrateurs)', () => {
     const paul = await appli.visiteur().connecter('paul@exemple.test', 'Marteau-rouge-77');
     const soi = await paul.delete('/comptes/paul%40exemple.test');
     expect(soi.status).toBe(400);
-    expect(soi.body).toEqual({ error: 'self', message: 'Tu ne peux pas supprimer ton propre compte.' });
+    expect(soi.body).toEqual({
+      error: 'self',
+      message: 'Tu ne peux pas supprimer ton propre compte.',
+    });
     expect((await admin.delete('/comptes/admin')).status).toBe(400);
     const principal = await paul.delete('/comptes/admin');
     expect(principal.status).toBe(400);

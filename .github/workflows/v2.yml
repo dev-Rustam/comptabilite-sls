@@ -98,6 +98,10 @@ jobs:
           node-version-file: v2/.nvmrc
           cache: npm
           cache-dependency-path: v2/package-lock.json
+      - name: Installer les outils de lecture des justificatifs (OCR, PDF, images)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fra tesseract-ocr-eng poppler-utils imagemagick
       - name: Installer les paquets
         run: npm ci
       - name: Générer le client Prisma
@@ -113,8 +117,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - name: Préparer un mot de passe jetable pour la base
-        run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+      - name: Préparer des valeurs jetables (base, secret, administrateur)
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "COMPTA_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
       - name: Construire les images (API et site)
         run: docker compose build
       - name: Démarrer base, Redis, API et site, et attendre qu'ils répondent
@@ -125,6 +132,10 @@ jobs:
           echo
           docker compose exec -T web wget -qO- http://127.0.0.1:3000/health
           echo
+      - name: Essayer l'API dans son image (connexion, lecture d'un PDF et d'une photo, journal en PDF)
+        run: |
+          docker compose cp apps/api/test/donnees/ticket.png api:/tmp/ticket.png
+          docker compose exec -T -e ESSAI_PHOTO=/tmp/ticket.png api node --input-type=module - < apps/api/scripts/essai-api.mjs
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose logs --no-color

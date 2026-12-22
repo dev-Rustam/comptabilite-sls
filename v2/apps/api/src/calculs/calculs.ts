@@ -64,7 +64,10 @@ export const CALCULS = {
   /** Ventes : carnet de clients, avec le chiffre de chacun. */
   clients: (d, p) => listeClients(d, p.annee),
   /** Ventes : factures impayées à relancer. */
-  relances: (d, p) => ({ ...relances(d, p.aujourdhui), compteur: compteurRelances(d, p.aujourdhui) }),
+  relances: (d, p) => ({
+    ...relances(d, p.aujourdhui),
+    compteur: compteurRelances(d, p.aujourdhui),
+  }),
   /** Ventes : factures encaissées et encaissements sans facture. */
   encaissements: (d, p) => ventesEncaissees(d, p.annee),
   /** Achats et imports de la période. */

@@ -2,7 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hotp, pasActuel } from '../src/securite/totp';
 import { Appli, MOT_DE_PASSE_ADMIN } from './appli';
 
-const code = (secret: string, decalage = 0): string => hotp(secret, pasActuel(Date.now()) + decalage);
+const code = (secret: string, decalage = 0): string =>
+  hotp(secret, pasActuel(Date.now()) + decalage);
 
 describe('double authentification et sécurité du compte', () => {
   describe('désactivée par défaut', () => {
@@ -33,9 +34,15 @@ describe('double authentification et sécurité du compte', () => {
     });
 
     it('un compte qui l’avait activée se connecte quand même avec son seul mot de passe (comme en v1)', async () => {
-      await appli.prisma.utilisateur.update({ where: { identifiant: 'admin' }, data: { totpActif: true } });
+      await appli.prisma.utilisateur.update({
+        where: { identifiant: 'admin' },
+        data: { totpActif: true },
+      });
       await appli.admin();
-      await appli.prisma.utilisateur.update({ where: { identifiant: 'admin' }, data: { totpActif: false } });
+      await appli.prisma.utilisateur.update({
+        where: { identifiant: 'admin' },
+        data: { totpActif: false },
+      });
     });
   });
 
@@ -57,28 +64,40 @@ describe('double authentification et sécurité du compte', () => {
     it('mise en place : un secret, un premier code juste, dix codes de secours', async () => {
       const v = await appli.admin();
       const autre = await appli.admin();
-      expect((await v.get('/securite')).body).toMatchObject({ totpDispo: true, totp: false, secours: 0 });
+      expect((await v.get('/securite')).body).toMatchObject({
+        totpDispo: true,
+        totp: false,
+        secours: 0,
+      });
 
-      const debut = (await v.post('/securite/totp/debut').expect(200)).body as { secret: string; uri: string };
+      const debut = (await v.post('/securite/totp/debut').expect(200)).body as {
+        secret: string;
+        uri: string;
+      };
       secret = debut.secret;
       expect(secret).toMatch(/^[A-Z2-7]{32}$/);
       expect(debut.uri).toBe(
         `otpauth://totp/Ma%20compta%3Aadmin?secret=${secret}&issuer=Ma%20compta&algorithm=SHA1&digits=6&period=30`,
       );
       // en base, le secret est chiffré
-      const enBase = await appli.prisma.utilisateur.findUniqueOrThrow({ where: { identifiant: 'admin' } });
+      const enBase = await appli.prisma.utilisateur.findUniqueOrThrow({
+        where: { identifiant: 'admin' },
+      });
       expect(enBase.totpEnAttente).toMatch(/^v1\./);
       expect(enBase.totpEnAttente).not.toContain(secret);
       expect(enBase.totpActif).toBe(false);
 
-      const faux = await v.post('/securite/totp/confirmer', { code: '000000' === code(secret) ? '000001' : '000000' });
+      const faux = await v.post('/securite/totp/confirmer', {
+        code: '000000' === code(secret) ? '000001' : '000000',
+      });
       expect(faux.status).toBe(400);
       expect(faux.body).toEqual({
         error: 'code',
         message: "Code incorrect : vérifie l'heure de ton téléphone et réessaie.",
       });
 
-      const ok = (await v.post('/securite/totp/confirmer', { code: code(secret) }).expect(200)).body;
+      const ok = (await v.post('/securite/totp/confirmer', { code: code(secret) }).expect(200))
+        .body;
       secours = ok.secours as string[];
       expect(secours).toHaveLength(10);
       for (const c of secours) expect(c).toMatch(/^[0-9A-F]{5}-[0-9A-F]{5}$/);
@@ -92,12 +111,17 @@ describe('double authentification et sécurité du compte', () => {
       await v.get('/moi').expect(200);
       // une seconde mise en place est refusée
       const deja = await v.post('/securite/totp/debut');
-      expect(deja.body).toEqual({ error: 'deja', message: 'La double authentification est déjà active.' });
+      expect(deja.body).toEqual({
+        error: 'deja',
+        message: 'La double authentification est déjà active.',
+      });
     });
 
     it('à la connexion, le mot de passe ne suffit plus : il faut le code', async () => {
       const v = appli.visiteur('203.0.113.80');
-      const etape = (await v.post('/auth/connexion', { motDePasse: MOT_DE_PASSE_ADMIN }).expect(200)).body;
+      const etape = (
+        await v.post('/auth/connexion', { motDePasse: MOT_DE_PASSE_ADMIN }).expect(200)
+      ).body;
       expect(etape.etape).toBe('code');
       expect(Object.keys(etape).sort()).toEqual(['etape', 'jeton']);
       // ce jeton d'étape n'ouvre aucune route
@@ -111,12 +135,19 @@ describe('double authentification et sécurité du compte', () => {
 
       // le pas précédent est accepté : le code de la mise en place, lui, ne ressert pas
       const bon = code(secret, 1);
-      const ouverte = (await v.post('/auth/code', { jeton: etape.jeton, code: ` ${bon} ` }).expect(200)).body;
+      const ouverte = (
+        await v.post('/auth/code', { jeton: etape.jeton, code: ` ${bon} ` }).expect(200)
+      ).body;
       v.jeton = ouverte.jeton;
       expect((await v.get('/moi').expect(200)).body).toMatchObject({ login: 'admin' });
       // le jeton d'étape ne sert qu'une fois
-      const rejoue = await appli.visiteur('203.0.113.80').post('/auth/code', { jeton: etape.jeton, code: bon });
-      expect(rejoue.body).toEqual({ error: 'expire', message: 'Ta connexion a expiré : recommence depuis le début.' });
+      const rejoue = await appli
+        .visiteur('203.0.113.80')
+        .post('/auth/code', { jeton: etape.jeton, code: bon });
+      expect(rejoue.body).toEqual({
+        error: 'expire',
+        message: 'Ta connexion a expiré : recommence depuis le début.',
+      });
 
       // un code déjà accepté ne passe pas une seconde fois
       const w = appli.visiteur('203.0.113.81');
@@ -132,7 +163,9 @@ describe('double authentification et sécurité du compte', () => {
       const v = appli.visiteur('203.0.113.82');
       const e1 = (await v.post('/auth/connexion', { motDePasse: MOT_DE_PASSE_ADMIN })).body;
       const secoursUtilise = (secours[0] as string).toLowerCase().replace('-', ' ');
-      v.jeton = (await v.post('/auth/code', { jeton: e1.jeton, code: secoursUtilise }).expect(200)).body.jeton;
+      v.jeton = (
+        await v.post('/auth/code', { jeton: e1.jeton, code: secoursUtilise }).expect(200)
+      ).body.jeton;
       expect((await v.get('/securite')).body).toMatchObject({ totp: true, secours: 9 });
 
       const w = appli.visiteur('203.0.113.83');
@@ -144,10 +177,14 @@ describe('double authentification et sécurité du compte', () => {
     it('les essais de code sont limités comme les mots de passe', async () => {
       const v = appli.visiteur('203.0.113.84');
       const e = (await v.post('/auth/connexion', { motDePasse: MOT_DE_PASSE_ADMIN })).body;
-      for (let i = 0; i < 10; i++) await v.post('/auth/code', { jeton: e.jeton, code: 'faux' }).expect(401);
+      for (let i = 0; i < 10; i++)
+        await v.post('/auth/code', { jeton: e.jeton, code: 'faux' }).expect(401);
       const r = await v.post('/auth/code', { jeton: e.jeton, code: secours[2] });
       expect(r.status).toBe(429);
-      expect(r.body).toEqual({ error: 'bloque', message: "Trop d'essais. Réessaie dans 15 minutes." });
+      expect(r.body).toEqual({
+        error: 'bloque',
+        message: "Trop d'essais. Réessaie dans 15 minutes.",
+      });
     });
 
     it('l’étape « code » expire au bout de 5 minutes', async () => {
@@ -168,14 +205,18 @@ describe('double authentification et sécurité du compte', () => {
     it('se désactive contre un code juste', async () => {
       const v = appli.visiteur('203.0.113.86');
       const e = (await v.post('/auth/connexion', { motDePasse: MOT_DE_PASSE_ADMIN })).body;
-      v.jeton = (await v.post('/auth/code', { jeton: e.jeton, code: secours[4] }).expect(200)).body.jeton;
+      v.jeton = (
+        await v.post('/auth/code', { jeton: e.jeton, code: secours[4] }).expect(200)
+      ).body.jeton;
 
       const faux = await v.post('/securite/totp/desactiver', { code: '1' });
       expect(faux.body).toEqual({ error: 'code', message: 'Code incorrect.' });
       await v.post('/securite/totp/desactiver', { code: secours[5] }).expect(200);
       expect((await v.get('/securite')).body).toMatchObject({ totp: false, secours: 0 });
       expect(await appli.prisma.codeSecours.count()).toBe(0);
-      const u = await appli.prisma.utilisateur.findUniqueOrThrow({ where: { identifiant: 'admin' } });
+      const u = await appli.prisma.utilisateur.findUniqueOrThrow({
+        where: { identifiant: 'admin' },
+      });
       expect(u).toMatchObject({ totpActif: false, totpSecret: null, totpEnAttente: null });
       // le mot de passe suffit de nouveau
       await appli.admin('203.0.113.87');
@@ -186,7 +227,9 @@ describe('double authentification et sécurité du compte', () => {
     let appli: Appli;
     beforeAll(async () => {
       appli = await Appli.demarrer();
-      await (await appli.admin()).post('/comptes', {
+      await (
+        await appli.admin()
+      ).post('/comptes', {
         login: 'lea@exemple.test',
         nom: 'Léa Exemple',
         password: 'Tournevis-bleu-42',
@@ -212,43 +255,73 @@ describe('double authentification et sécurité du compte', () => {
       await ici.get('/moi').expect(200);
       // les sessions des autres comptes ne sont pas touchées
       await admin.get('/moi').expect(200);
-      const journal = (await admin.get('/securite/journal')).body as { motif?: string; login: string }[];
-      expect(journal[0]).toMatchObject({ motif: 'tous les appareils déconnectés', login: 'lea@exemple.test' });
+      const journal = (await admin.get('/securite/journal')).body as {
+        motif?: string;
+        login: string;
+      }[];
+      expect(journal[0]).toMatchObject({
+        motif: 'tous les appareils déconnectés',
+        login: 'lea@exemple.test',
+      });
     });
 
     it('changer son mot de passe : l’actuel est exigé, le nouveau est contrôlé, les autres appareils sont déconnectés', async () => {
       const ici = await appli.visiteur().connecter('lea@exemple.test', 'Tournevis-bleu-42');
       const ailleurs = await appli.visiteur().connecter('lea@exemple.test', 'Tournevis-bleu-42');
 
-      const mauvais = await ici.post('/securite/mot-de-passe', { actuel: 'pas-le-bon', nouveau: 'Marteau-rouge-77' });
-      expect(mauvais.body).toEqual({ error: 'actuel', message: 'Ton mot de passe actuel est incorrect.' });
+      const mauvais = await ici.post('/securite/mot-de-passe', {
+        actuel: 'pas-le-bon',
+        nouveau: 'Marteau-rouge-77',
+      });
+      expect(mauvais.body).toEqual({
+        error: 'actuel',
+        message: 'Ton mot de passe actuel est incorrect.',
+      });
       for (const [nouveau, message] of [
         ['court', 'Le mot de passe doit faire 10 caractères au moins.'],
         ['aaaaaaaaaaaa', 'Mot de passe trop facile à deviner.'],
         ['lea-et-son-chat', 'Mot de passe trop facile à deviner.'],
         ['Tournevis-bleu-42', "Le nouveau mot de passe doit être différent de l'ancien."],
       ] as const) {
-        const r = await ici.post('/securite/mot-de-passe', { actuel: 'Tournevis-bleu-42', nouveau });
+        const r = await ici.post('/securite/mot-de-passe', {
+          actuel: 'Tournevis-bleu-42',
+          nouveau,
+        });
         expect(r.status, nouveau).toBe(400);
         expect(r.body.message, nouveau).toBe(message);
       }
 
-      await ici.post('/securite/mot-de-passe', { actuel: 'Tournevis-bleu-42', nouveau: 'Marteau-rouge-77' }).expect(200);
+      await ici
+        .post('/securite/mot-de-passe', {
+          actuel: 'Tournevis-bleu-42',
+          nouveau: 'Marteau-rouge-77',
+        })
+        .expect(200);
       await ailleurs.get('/moi').expect(401);
       await ici.get('/moi').expect(200);
       await appli
         .visiteur()
-        .post('/auth/connexion', { identifiant: 'lea@exemple.test', motDePasse: 'Tournevis-bleu-42' })
+        .post('/auth/connexion', {
+          identifiant: 'lea@exemple.test',
+          motDePasse: 'Tournevis-bleu-42',
+        })
         .expect(401);
       await appli.visiteur().connecter('lea@exemple.test', 'Marteau-rouge-77');
     });
 
     it('les essais sur le mot de passe actuel sont limités eux aussi', async () => {
-      const v = await appli.visiteur('203.0.113.90').connecter('lea@exemple.test', 'Marteau-rouge-77');
+      const v = await appli
+        .visiteur('203.0.113.90')
+        .connecter('lea@exemple.test', 'Marteau-rouge-77');
       for (let i = 0; i < 10; i++) {
-        await v.post('/securite/mot-de-passe', { actuel: 'faux', nouveau: 'Marteau-rouge-78' }).expect(400);
+        await v
+          .post('/securite/mot-de-passe', { actuel: 'faux', nouveau: 'Marteau-rouge-78' })
+          .expect(400);
       }
-      const r = await v.post('/securite/mot-de-passe', { actuel: 'Marteau-rouge-77', nouveau: 'Marteau-rouge-78' });
+      const r = await v.post('/securite/mot-de-passe', {
+        actuel: 'Marteau-rouge-77',
+        nouveau: 'Marteau-rouge-78',
+      });
       expect(r.status).toBe(429);
     });
   });

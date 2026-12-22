@@ -66,7 +66,9 @@ describe('mots de passe', () => {
     // règles ajoutées
     expect(robustesse('Password-2026!')).toBe(MESSAGES_MOT_DE_PASSE.facile);
     expect(robustesse('abababababab')).toBe(MESSAGES_MOT_DE_PASSE.facile);
-    expect(robustesse('Dupont-et-fils-99', { nom: 'Jean Dupont' })).toBe(MESSAGES_MOT_DE_PASSE.facile);
+    expect(robustesse('Dupont-et-fils-99', { nom: 'Jean Dupont' })).toBe(
+      MESSAGES_MOT_DE_PASSE.facile,
+    );
     expect(robustesse('Atelier-du-coin-99', { societe: 'Atelier Martin' })).toBe(
       MESSAGES_MOT_DE_PASSE.facile,
     );
@@ -74,7 +76,9 @@ describe('mots de passe', () => {
     expect(robustesse('Tournevis-bleu-sas', { nom: 'Léa', societe: 'Exemple SAS' })).toBeNull();
     // comme en v1, le début de l'e-mail est refusé quelle que soit sa longueur
     expect(robustesse('Tournevis-bleu-42', { identifiant: 'a@b.fr' })).toBeNull();
-    expect(robustesse('Marteau-rouge-77', { identifiant: 'a@b.fr' })).toBe(MESSAGES_MOT_DE_PASSE.facile);
+    expect(robustesse('Marteau-rouge-77', { identifiant: 'a@b.fr' })).toBe(
+      MESSAGES_MOT_DE_PASSE.facile,
+    );
     expect(robustesse('lea-et-son-chat', { identifiant: 'lea@exemple.test' })).toBe(
       MESSAGES_MOT_DE_PASSE.facile,
     );

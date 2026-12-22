@@ -57,14 +57,41 @@ export interface Forme {
 
 // ── écriture des formes ──
 
-export const texte = (col?: string): Simple => ({ sorte: 'simple', genre: 'texte', ...(col ? { col } : {}) });
-export const decimal = (col?: string): Simple => ({ sorte: 'simple', genre: 'decimal', ...(col ? { col } : {}) });
-export const entier = (col?: string): Simple => ({ sorte: 'simple', genre: 'entier', ...(col ? { col } : {}) });
-export const booleen = (col?: string): Simple => ({ sorte: 'simple', genre: 'booleen', ...(col ? { col } : {}) });
-export const textes = (col?: string): Simple => ({ sorte: 'simple', genre: 'textes', ...(col ? { col } : {}) });
-export const decimaux = (col?: string): Simple => ({ sorte: 'simple', genre: 'decimaux', ...(col ? { col } : {}) });
+export const texte = (col?: string): Simple => ({
+  sorte: 'simple',
+  genre: 'texte',
+  ...(col ? { col } : {}),
+});
+export const decimal = (col?: string): Simple => ({
+  sorte: 'simple',
+  genre: 'decimal',
+  ...(col ? { col } : {}),
+});
+export const entier = (col?: string): Simple => ({
+  sorte: 'simple',
+  genre: 'entier',
+  ...(col ? { col } : {}),
+});
+export const booleen = (col?: string): Simple => ({
+  sorte: 'simple',
+  genre: 'booleen',
+  ...(col ? { col } : {}),
+});
+export const textes = (col?: string): Simple => ({
+  sorte: 'simple',
+  genre: 'textes',
+  ...(col ? { col } : {}),
+});
+export const decimaux = (col?: string): Simple => ({
+  sorte: 'simple',
+  genre: 'decimaux',
+  ...(col ? { col } : {}),
+});
 export const paire = (a: string, b: string): Paire => ({ sorte: 'paire', cols: [a, b] });
-export const objet = (champs: Record<string, Simple & { col: string }>): Objet => ({ sorte: 'objet', champs });
+export const objet = (champs: Record<string, Simple & { col: string }>): Objet => ({
+  sorte: 'objet',
+  champs,
+});
 export const liste = (relation: string, champs: Record<string, Champ>): Liste => ({
   sorte: 'liste',
   relation,
@@ -76,11 +103,15 @@ export const unique = (relation: string, champs: Record<string, Champ>): Unique 
   forme: { champs },
 });
 /** Un champ d'objet à plat : sa colonne doit être nommée. */
-export const dans = <T extends Simple>(champ: T, col: string): T & { col: string } => ({ ...champ, col });
+export const dans = <T extends Simple>(champ: T, col: string): T & { col: string } => ({
+  ...champ,
+  col,
+});
 
 // ── valeurs ──
 
-const estObjet = (v: unknown): v is Fiche => typeof v === 'object' && v !== null && !Array.isArray(v);
+const estObjet = (v: unknown): v is Fiche =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Les colonnes décimales sont des DECIMAL(65,30) : 35 chiffres avant la virgule, 30 après. */
 const PLAFOND = new Prisma.Decimal('1e35');
@@ -112,8 +143,7 @@ function versColonne(genre: Genre, v: unknown): unknown {
   }
 }
 
-const nombre = (v: unknown): number =>
-  Prisma.Decimal.isDecimal(v) ? v.toNumber() : Number(v as number | string);
+const nombre = (v: unknown): number => (Prisma.Decimal.isDecimal(v) ? v.toNumber() : Number(v));
 
 /** La valeur d'une colonne remise dans la fiche, ou `undefined` si la colonne est vide. */
 function depuisColonne(genre: Genre, v: unknown): Json | undefined {
@@ -167,7 +197,9 @@ export function decomposer(forme: Forme, fiche: Fiche, racine?: Ligne): Ligne {
         break;
       case 'paire': {
         const [a, b] =
-          Array.isArray(v) && v.length === 2 ? [versDecimalExact(v[0]), versDecimalExact(v[1])] : [null, null];
+          Array.isArray(v) && v.length === 2
+            ? [versDecimalExact(v[0]), versDecimalExact(v[1])]
+            : [null, null];
         const entiere = a !== null && b !== null;
         ligne[champ.cols[0]] = entiere ? a : null;
         ligne[champ.cols[1]] = entiere ? b : null;
@@ -239,13 +271,15 @@ export function recomposer(forme: Forme, ligne: Ligne, racine: Ligne = ligne): F
       case 'liste': {
         const filles = racine[champ.relation];
         if (Array.isArray(filles) && filles.length) {
-          fiche[cle] = [...(filles as Ligne[])].sort(parRang).map((f) => recomposer(champ.forme, f, racine));
+          fiche[cle] = [...(filles as Ligne[])]
+            .sort(parRang)
+            .map((f) => recomposer(champ.forme, f, racine));
         }
         break;
       }
       case 'unique': {
         const fille = racine[champ.relation];
-        if (estObjet(fille)) fiche[cle] = recomposer(champ.forme, fille as Ligne, racine);
+        if (estObjet(fille)) fiche[cle] = recomposer(champ.forme, fille, racine);
         break;
       }
     }
@@ -261,7 +295,11 @@ export function relations(forme: Forme): { relation: string; forme: Forme; multi
   const liste: { relation: string; forme: Forme; multiple: boolean }[] = [];
   for (const champ of Object.values(forme.champs)) {
     if (champ.sorte === 'liste' || champ.sorte === 'unique') {
-      liste.push({ relation: champ.relation, forme: champ.forme, multiple: champ.sorte === 'liste' });
+      liste.push({
+        relation: champ.relation,
+        forme: champ.forme,
+        multiple: champ.sorte === 'liste',
+      });
       liste.push(...relations(champ.forme));
     }
   }
