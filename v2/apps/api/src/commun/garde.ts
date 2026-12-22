@@ -1,0 +1,98 @@
+import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { PrismaService } from '../prisma/prisma.service';
+import { LIMITES, Limites } from '../securite/limites.service';
+import { Sessions } from '../securite/sessions.service';
+import { Adresses } from './adresses';
+import { CLE_CALCUL, CLE_COMPTE, CLE_PUBLIC, CLE_SANS_DEBIT, CLE_SUPER } from './decorateurs';
+import { ErreurApi, MESSAGES, interdit, introuvable, nonConnecte } from './erreurs';
+import { ID_SOCIETE, type RequeteCompta, estSuper, peutVoir } from './requete';
+
+/** En-tête exigé sur toute écriture : une page d'un autre site ne peut pas l'envoyer (anti-CSRF, comme en v1). */
+export const ENTETE_ECRITURE = 'x-compta';
+
+/**
+ * Le contrôle d'accès, appliqué à CHAQUE requête, dans cet ordre :
+ *
+ * 1. pas plus de 900 requêtes par minute et par adresse ;
+ * 2. une session valide, sauf pour les routes publiques ;
+ * 3. l'en-tête anti-CSRF sur toute écriture ;
+ * 4. le rôle, pour les routes réservées aux super administrateurs ;
+ * 5. la société visée (`/societes/:societeId/…`) : il faut y avoir accès ;
+ * 6. pas d'écriture pour un compte en lecture seule.
+ *
+ * Rien n'est laissé au site : une requête envoyée directement à l'API passe
+ * par les mêmes contrôles.
+ */
+@Injectable()
+export class GardeAcces implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly adresses: Adresses,
+    private readonly limites: Limites,
+    private readonly sessions: Sessions,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async canActivate(contexte: ExecutionContext): Promise<boolean> {
+    const requete = contexte.switchToHttp().getRequest<RequeteCompta>();
+    const cibles = [contexte.getHandler(), contexte.getClass()];
+    const marque = (cle: string): boolean =>
+      this.reflector.getAllAndOverride<boolean | undefined>(cle, cibles) === true;
+
+    const ip = this.adresses.de(requete);
+    requete.compta = { ip, agent: String(requete.headers['user-agent'] ?? '').slice(0, 160) };
+
+    if (!marque(CLE_SANS_DEBIT) && (await this.limites.requete(ip)) > LIMITES.requetesParMinute) {
+      throw new ErreurApi(429, 'rate', MESSAGES.tropDeRequetes, { 'Retry-After': '60' });
+    }
+
+    const ecriture = !['GET', 'HEAD', 'OPTIONS'].includes(requete.method);
+    const csrf = (): void => {
+      if (ecriture && requete.headers[ENTETE_ECRITURE] !== '1') throw interdit();
+    };
+
+    if (marque(CLE_PUBLIC)) {
+      csrf();
+      return true;
+    }
+
+    const jeton = /^Bearer ([A-Za-z0-9_-]{20,200})$/.exec(requete.headers.authorization ?? '')?.[1];
+    const session = jeton ? await this.sessions.lire(jeton) : null;
+    if (!session) throw nonConnecte();
+    const { compte } = session;
+    requete.compta.compte = compte;
+    requete.compta.sessionId = session.sessionId;
+
+    csrf();
+
+    const reserve = this.reflector.getAllAndOverride<string | boolean | undefined>(
+      CLE_SUPER,
+      cibles,
+    );
+    if (reserve && !estSuper(compte)) {
+      throw interdit(typeof reserve === 'string' ? reserve : MESSAGES.superAdmin);
+    }
+
+    const societeId: unknown = requete.params.societeId;
+    if (societeId !== undefined) {
+      // sans droit sur cette société, on ne dit même pas si elle existe
+      if (
+        typeof societeId !== 'string' ||
+        !ID_SOCIETE.test(societeId) ||
+        !peutVoir(compte, societeId)
+      ) {
+        if (estSuper(compte)) throw introuvable(MESSAGES.societeIntrouvable, 'societe');
+        throw interdit(MESSAGES.societeInterdite);
+      }
+      if ((await this.prisma.societe.count({ where: { id: societeId } })) === 0) {
+        throw introuvable(MESSAGES.societeIntrouvable, 'societe');
+      }
+    }
+
+    if (ecriture && compte.lecture && !marque(CLE_COMPTE) && !marque(CLE_CALCUL)) {
+      throw new ErreurApi(403, 'read_only', MESSAGES.lectureSeule);
+    }
+    return true;
+  }
+}

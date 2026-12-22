@@ -43,6 +43,8 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
+    # à l'arrêt, la tâche de fond en cours a 20 secondes pour finir proprement
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,6 +54,17 @@ services:
       # mot de passe en lettres et chiffres seulement : il est repris dans cette adresse
       DATABASE_URL: postgresql://compta:${POSTGRES_PASSWORD}@postgres:5432/compta
       REDIS_URL: redis://redis:6379
+      AUTH_SECRET: ${AUTH_SECRET:?Crée le secret de l'application dans AUTH_SECRET (openssl rand -base64 32)}
+      COMPTA_PASSWORD: ${COMPTA_PASSWORD:?Choisis le mot de passe de l'administrateur principal dans COMPTA_PASSWORD (10 caractères au moins)}
+      COMPTA_INSCRIPTION: ${COMPTA_INSCRIPTION:-1}
+      COMPTA_2FA: ${COMPTA_2FA:-0}
+      # facultatif : banque Qonto, et lecture des justificatifs par l'IA
+      QONTO_LOGIN: ${QONTO_LOGIN:-}
+      QONTO_SECRET_KEY: ${QONTO_SECRET_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      # fichiers déposés : sur le volume, hors de l'image et hors du dossier web
+      COMPTA_DATA: /data
     volumes:
       - fichiers:/data
     expose:

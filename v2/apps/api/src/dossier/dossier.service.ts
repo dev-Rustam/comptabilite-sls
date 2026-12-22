@@ -1,0 +1,386 @@
+import { randomUUID } from 'node:crypto';
+import {
+  type Collection,
+  type Dossier,
+  type Modification,
+  type Reglage,
+  dossierVide,
+} from '@compta/engine';
+import { Injectable, Logger } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { ErreurApi } from '../commun/erreurs';
+import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
+import {
+  type Fiche,
+  type Forme,
+  type Ligne,
+  ValeurRefusee,
+  decomposer,
+  inclusions,
+  nettoyer,
+  pourCreation,
+  recomposer,
+  relations,
+} from './champs';
+import { COLLECTIONS, LISTES, REGLAGES } from './tables';
+
+/** Identifiant de fiche accepté (règle de la v1). */
+export const ID_FICHE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
+
+/** Un nouvel identifiant, comme la v1 les crée : 32 caractères hexadécimaux. */
+export const nouvelId = (): string => randomUUID().replace(/-/g, '');
+
+/** Demande d'écriture refusée (même code qu'en v1). */
+export const demandeInvalide = (): ErreurApi => new ErreurApi(400, 'invalid_argument');
+
+export const CODE_DOSSIER_CHANGE = 'conflict';
+/** Écriture refusée : le dossier a changé depuis la version annoncée. */
+export const dossierChange = (): ErreurApi =>
+  new ErreurApi(
+    409,
+    CODE_DOSSIER_CHANGE,
+    'Les données ont changé entre-temps : recharge la page et recommence.',
+  );
+
+/** Le dossier d'une société et son compteur de modifications. */
+export interface DossierLu {
+  version: number;
+  dossier: Dossier;
+}
+
+export interface ResultatEcriture {
+  version: number;
+  /** Pour chaque modification, l'identifiant de la fiche écrite (`null` pour un réglage). */
+  ids: (string | null)[];
+}
+
+/** Les opérations de Prisma dont le rangement a besoin, quelle que soit la table. */
+interface Table {
+  findMany(args: object): Promise<Ligne[]>;
+  findUnique(args: object): Promise<Ligne | null>;
+  create(args: object): Promise<Ligne>;
+  update(args: object): Promise<Ligne>;
+  deleteMany(args: object): Promise<{ count: number }>;
+}
+
+type Client = PrismaService | Prisma.TransactionClient;
+
+const table = (client: Client, modele: string): Table =>
+  (client as unknown as Record<string, Table>)[modele] as Table;
+
+/** Ordre des identifiants comme en v1 (`Object.keys(...).sort()`), quel que soit le réglage de la base. */
+const parId = (a: Ligne, b: Ligne): number =>
+  (a.id as string) < (b.id as string) ? -1 : (a.id as string) > (b.id as string) ? 1 : 0;
+
+/** Durée de garde d'un dossier lu, en secondes. Une écriture change la clé : il n'est jamais périmé. */
+const GARDE_CACHE = 3600;
+
+/**
+ * @param origine qui a écrit, quand c'est une tâche de fond (`rapprochement`, `qonto`…) ; rien pour une personne
+ */
+type Ecouteur = (societeId: string, collections: ReadonlySet<Collection>, origine?: string) => void;
+
+/** Options d'une écriture. */
+export interface OptionsEcriture {
+  /** N'écrire que si le dossier en est encore à cette version (sinon 409 `conflict`). */
+  siVersion?: number;
+  /** La tâche de fond qui écrit, dite aux écouteurs. */
+  origine?: string;
+}
+
+/**
+ * Lecture et écriture des données d'une société.
+ *
+ * Le moteur comptable travaille sur un « dossier » : les douze listes de la
+ * v1 et les quatre réglages. Ce service le reconstruit à partir des tables,
+ * et applique les modifications que le moteur (ou un écran) demande.
+ */
+@Injectable()
+export class DossierService {
+  private readonly console = new Logger(DossierService.name);
+  private readonly ecouteurs: Ecouteur[] = [];
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
+
+  /** Prévient après chaque écriture réussie (sert à relancer le rapprochement automatique). */
+  apresEcriture(ecouteur: Ecouteur): void {
+    this.ecouteurs.push(ecouteur);
+  }
+
+  private cleCache(societeId: string, version: number): string {
+    return `compta:dossier:${societeId}:${version}`;
+  }
+
+  async version(societeId: string): Promise<number> {
+    const s = await this.prisma.societe.findUnique({
+      where: { id: societeId },
+      select: { version: true },
+    });
+    if (!s) throw new ErreurApi(404, 'societe', 'Société introuvable');
+    return s.version;
+  }
+
+  /**
+   * Le dossier complet d'une société.
+   *
+   * Il est gardé dans Redis sous son numéro de version : tant que rien n'est
+   * écrit, les calculs suivants ne relisent pas la base.
+   */
+  async lire(societeId: string): Promise<DossierLu> {
+    const version = await this.version(societeId);
+    try {
+      const garde = await this.redis.client.get(this.cleCache(societeId, version));
+      if (garde) return { version, dossier: JSON.parse(garde) as Dossier };
+    } catch {
+      // Redis indisponible : on lit la base
+    }
+    // une seule photo de la base : toutes les listes sont lues dans le même état
+    const lu = await this.prisma.$transaction((tx) => this.lireDans(tx, societeId), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 30_000,
+    });
+    try {
+      await this.redis.client.set(
+        this.cleCache(societeId, lu.version),
+        JSON.stringify(lu.dossier),
+        'EX',
+        GARDE_CACHE,
+      );
+    } catch {
+      // sans cache, le résultat reste juste
+    }
+    return lu;
+  }
+
+  private async lireDans(client: Client, societeId: string): Promise<DossierLu> {
+    const societe = await table(client, 'societe').findUnique({ where: { id: societeId } });
+    if (!societe) throw new ErreurApi(404, 'societe', 'Société introuvable');
+    const dossier = dossierVide();
+    for (const collection of COLLECTIONS) {
+      const { modele, forme } = LISTES[collection];
+      const lignes = await table(client, modele).findMany({
+        where: { societeId },
+        ...(inclusions(forme) ? { include: inclusions(forme) } : {}),
+      });
+      // comme en v1 : fiches dans l'ordre de leur identifiant, et `id` en tête de fiche
+      (dossier[collection] as unknown[]) = lignes
+        .sort(parId)
+        .map((l) => ({ id: l.id as string, ...recomposer(forme, l) }));
+    }
+    dossier.cfg = recomposer(REGLAGES.societe.forme, societe);
+    for (const reglage of ['taux', 'ouverture', 'social'] as const) {
+      const { modele, forme, dossier: nom } = REGLAGES[reglage];
+      const ligne = await table(client, modele).findUnique({ where: { societeId } });
+      (dossier[nom] as Fiche) = ligne ? recomposer(forme, ligne) : {};
+    }
+    return { version: societe.version as number, dossier };
+  }
+
+  /** Une fiche d'une liste, ou `null`. */
+  async fiche(
+    societeId: string,
+    collection: Collection,
+    id: string,
+    client: Client = this.prisma,
+  ): Promise<Fiche | null> {
+    const { modele, forme } = LISTES[collection];
+    const ligne = await table(client, modele).findUnique({
+      where: { societeId_id: { societeId, id } },
+      ...(inclusions(forme) ? { include: inclusions(forme) } : {}),
+    });
+    return ligne ? recomposer(forme, ligne) : null;
+  }
+
+  /**
+   * Applique des modifications, toutes ou aucune, dans l'ordre donné.
+   *
+   * Les écritures d'une même société passent l'une après l'autre (comme en
+   * v1, où le serveur traitait une demande à la fois).
+   */
+  async appliquer(
+    societeId: string,
+    modifications: readonly Modification[],
+    { siVersion, origine }: OptionsEcriture = {},
+  ): Promise<ResultatEcriture> {
+    const propres = modifications.map((m) => this.verifier(m));
+    const resultat = await this.prisma.$transaction(
+      async (tx) => {
+        // ce changement de version verrouille la société jusqu'à la fin de la transaction
+        const { version } = await tx.societe.update({
+          where: { id: societeId },
+          data: { version: { increment: 1 } },
+          select: { version: true },
+        });
+        // demande faite d'après un dossier qui a changé depuis : rien n'est écrit
+        if (siVersion != null && version !== siVersion + 1) throw dossierChange();
+        const ids: (string | null)[] = [];
+        for (const m of propres) ids.push(await this.ecrire(tx, societeId, m));
+        return { version, ids };
+      },
+      { timeout: 60_000, maxWait: 20_000 },
+    );
+    const touchees = new Set<Collection>();
+    for (const m of propres) if (m.op !== 'regler') touchees.add(m.collection);
+    for (const ecouteur of this.ecouteurs) {
+      try {
+        ecouteur(societeId, touchees, origine);
+      } catch (erreur) {
+        this.console.warn(
+          `Après écriture : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+        );
+      }
+    }
+    return resultat;
+  }
+
+  /**
+   * Lit le dossier, calcule des modifications et les enregistre — seulement si
+   * rien n'a changé entre la lecture et l'écriture ; sinon le calcul est refait
+   * sur le dossier à jour. Sert aux tâches de fond (lecture d'un justificatif,
+   * rapprochement, Qonto), qui ne doivent jamais écraser ce qu'une personne
+   * vient d'enregistrer.
+   *
+   * @param calcul rend les modifications à enregistrer (aucune : rien n'est écrit) et ce qu'il veut rendre
+   */
+  async transformer<T>(
+    societeId: string,
+    calcul: (dossier: Dossier) => { modifications: readonly Modification[]; resultat: T },
+    origine?: string,
+    essais = 5,
+  ): Promise<T> {
+    for (let essai = 1; ; essai++) {
+      const { version, dossier } = await this.lire(societeId);
+      const { modifications, resultat } = calcul(dossier);
+      if (!modifications.length) return resultat;
+      try {
+        await this.appliquer(societeId, modifications, { siVersion: version, origine });
+        return resultat;
+      } catch (erreur) {
+        if (
+          !(erreur instanceof ErreurApi && erreur.code === CODE_DOSSIER_CHANGE) ||
+          essai >= essais
+        )
+          throw erreur;
+      }
+    }
+  }
+
+  /** Vérifie la forme d'une modification et nettoie ses données (voir `nettoyer`). */
+  private verifier(m: Modification): Modification {
+    try {
+      if (m.op === 'regler') {
+        if (!Object.hasOwn(REGLAGES, m.reglage)) throw new ValeurRefusee('réglage inconnu');
+        return { ...m, donnees: this.fichePropre(m.donnees) };
+      }
+      if (!Object.hasOwn(LISTES, m.collection)) throw new ValeurRefusee('liste inconnue');
+      if (m.op !== 'ajouter' && (typeof m.id !== 'string' || !ID_FICHE.test(m.id))) {
+        throw new ValeurRefusee('identifiant invalide');
+      }
+      return m.op === 'supprimer' ? m : { ...m, donnees: this.fichePropre(m.donnees) };
+    } catch (erreur) {
+      if (erreur instanceof ValeurRefusee) throw demandeInvalide();
+      throw erreur;
+    }
+  }
+
+  private fichePropre(donnees: unknown): Fiche {
+    if (typeof donnees !== 'object' || donnees === null || Array.isArray(donnees)) {
+      throw new ValeurRefusee('une fiche est un objet');
+    }
+    return nettoyer(donnees) as Fiche;
+  }
+
+  private async ecrire(
+    tx: Prisma.TransactionClient,
+    societeId: string,
+    m: Modification,
+  ): Promise<string | null> {
+    if (m.op === 'regler') {
+      await this.regler(tx, societeId, m.reglage, m.donnees as Fiche);
+      return null;
+    }
+    const { modele, forme } = LISTES[m.collection];
+    switch (m.op) {
+      case 'ajouter': {
+        const id = nouvelId();
+        await this.poser(tx, modele, forme, societeId, id, m.donnees as Fiche);
+        return id;
+      }
+      case 'remplacer':
+        await this.poser(tx, modele, forme, societeId, m.id, m.donnees as Fiche);
+        return m.id;
+      case 'modifier': {
+        const ancienne = await this.fiche(societeId, m.collection, m.id, tx);
+        // comme en v1 : on ne modifie pas une fiche qui n'existe pas
+        if (!ancienne) throw demandeInvalide();
+        // les champs donnés remplacent les anciens, en entier (ce que faisait l'écran de la v1)
+        await this.poser(tx, modele, forme, societeId, m.id, {
+          ...ancienne,
+          ...(m.donnees as Fiche),
+        });
+        return m.id;
+      }
+      case 'supprimer':
+        await table(tx, modele).deleteMany({ where: { societeId, id: m.id } });
+        return m.id;
+    }
+  }
+
+  /** Écrit une fiche entière à la place de l'ancienne (lignes filles comprises). */
+  private async poser(
+    tx: Prisma.TransactionClient,
+    modele: string,
+    forme: Forme,
+    societeId: string,
+    id: string,
+    fiche: Fiche,
+  ): Promise<void> {
+    const t = table(tx, modele);
+    const ancienne = await t.findUnique({
+      where: { societeId_id: { societeId, id } },
+      select: { creeLe: true },
+    });
+    if (ancienne) await t.deleteMany({ where: { societeId, id } });
+    await t.create({
+      data: {
+        ...pourCreation(forme, decomposer(forme, fiche)),
+        societeId,
+        id,
+        ...(ancienne ? { creeLe: ancienne.creeLe } : {}),
+      },
+    });
+  }
+
+  private async regler(
+    tx: Prisma.TransactionClient,
+    societeId: string,
+    reglage: Reglage,
+    fiche: Fiche,
+  ): Promise<void> {
+    const { modele, forme } = REGLAGES[reglage];
+    const donnees = pourCreation(forme, decomposer(forme, fiche));
+    if (reglage === 'societe') {
+      await table(tx, modele).update({ where: { id: societeId }, data: donnees });
+      return;
+    }
+    await table(tx, modele).deleteMany({ where: { societeId } });
+    await table(tx, modele).create({ data: { ...donnees, societeId } });
+  }
+}
+
+/** Toutes les formes connues, pour vérifier qu'elles collent au schéma de la base. */
+export function formesConnues(): {
+  modele: string;
+  forme: Forme;
+  filles: ReturnType<typeof relations>;
+}[] {
+  return [...Object.values(LISTES), ...Object.values(REGLAGES)].map(({ modele, forme }) => ({
+    modele,
+    forme,
+    filles: relations(forme),
+  }));
+}
