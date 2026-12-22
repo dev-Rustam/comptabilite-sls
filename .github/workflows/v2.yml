@@ -187,11 +187,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - name: Préparer des valeurs jetables (base, secret, administrateur)
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: v2/.nvmrc
+      - name: Préparer des valeurs jetables (base, secret, administrateurs)
         run: |
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
           echo "AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           echo "COMPTA_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "V1_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          # répétition de la bascule : où la v1 répond, et où est noté ce qu'elle contient
+          echo "V1_URL=http://127.0.0.1:3900" >> "$GITHUB_ENV"
+          echo "REPETITION_FICHIER=$RUNNER_TEMP/repetition.json" >> "$GITHUB_ENV"
       - name: Construire les images (API et site)
         run: docker compose build
       - name: Démarrer base, Redis, API et site, et attendre qu'ils répondent
@@ -208,9 +215,89 @@ jobs:
           docker compose exec -T -e ESSAI_PHOTO=/tmp/ticket.png api node --input-type=module - < apps/api/scripts/essai-api.mjs
       - name: Essayer le site dans son image (connexion à travers le site, dossier lu dans l'API)
         run: docker compose exec -T -e COMPTA_PASSWORD="$COMPTA_PASSWORD" web node --input-type=module - < apps/web/scripts/essai-site.mjs
+      # ── Répétition de la bascule. `jouer <nom>` tape un bloc de commandes du guide
+      #    v2/BASCULE.md tel qu'il y est écrit : ce sont donc ses commandes qui sont essayées. ──
+      - name: Bascule 1/5 — remplir la v1 (son image de production) avec des données inventées
+        run: |
+          docker build -q -t compta-v1 ..
+          docker run -d --name compta-v1 -p 127.0.0.1:3900:3000 \
+            -e COMPTA_PASSWORD="$V1_PASSWORD" -v ma-compta-data:/data compta-v1
+          timeout 90 sh -c 'until curl -fsS "$V1_URL/health" > /dev/null 2>&1; do sleep 1; done'
+          REPETITION=remplir node apps/api/scripts/repetition-bascule.mjs
+          # comme le jour de la bascule : la v1 est arrêtée avant la copie de ses données
+          docker stop compta-v1
+      - name: Bascule 2/5 — copier les données de la v1 et les reprendre dans la v2
+        run: |
+          set -o pipefail
+          . apps/api/scripts/jouer-le-guide.sh
+          jouer reperes
+          jouer volume-v1
+          jouer sauvegarde-v1
+          test "$(tar tzf ~/copies-compta/v1-*.tar.gz | grep -cx './db.json')" -eq 1
+          jouer copie
+          # la copie contient les données, pas les copies quotidiennes de la v1 ni son secret
+          docker exec "$API" sh -c 'test -f /tmp/v1/db.json && test ! -e /tmp/v1/sauvegardes && test ! -e /tmp/v1/.secret'
+          # la v2 a déjà servi aux essais ci-dessus : sans accord, la reprise refuse d'y toucher (code 2)
+          code=0; jouer essai || code=$?
+          test "$code" -eq 2
+          code=0; jouer reprise > /dev/null || code=$?
+          test "$code" -eq 2
+          # avec accord : essai à blanc, puis reprise
+          jouer essai-remplacer | grep -F "ESSAI À BLANC — rien n'a été écrit. La reprise est possible."
+          jouer reprise-remplacer | tee "$RUNNER_TEMP/reprise.txt"
+          test "$(grep -c '^REPRISE RÉUSSIE' "$RUNNER_TEMP/reprise.txt")" -ge 1
+          # rejouée telle quelle : les deux sociétés sont inchangées, rien n'est récrit
+          jouer reprise > "$RUNNER_TEMP/rejouee.txt"
+          test "$(grep -c 'inchangée depuis la dernière reprise' "$RUNNER_TEMP/rejouee.txt")" -eq 2
+          jouer menage
+          docker exec "$API" test ! -e /tmp/v1
+      - name: Bascule 3/5 — vérifier la v2 (mêmes fiches, même mot de passe, mêmes droits, même fichier)
+        run: |
+          docker compose cp "$REPETITION_FICHIER" api:/tmp/repetition.json
+          docker compose exec -T -e REPETITION=verifier -e REPETITION_FICHIER=/tmp/repetition.json \
+            api node --input-type=module - < apps/api/scripts/repetition-bascule.mjs
+      - name: Bascule 4/5 — sauvegarder la v2, puis la remettre en place à partir de sa copie
+        run: |
+          set -o pipefail
+          . apps/api/scripts/jouer-le-guide.sh
+          jouer reperes
+          # la copie automatique du jour existe, se relit, et se charge dans une base vide
+          jouer copies
+          docker exec "$COPIES" sh -c 'gunzip -t /sauvegardes/compta-*.sql.gz'
+          docker exec "$BASE" createdb -U compta essai_copie
+          docker exec "$COPIES" sh -c 'gunzip -c "$(ls /sauvegardes/compta-*.sql.gz | head -n 1)"' \
+            | docker exec -i "$BASE" psql -U compta -d essai_copie -q -v ON_ERROR_STOP=1
+          # le ménage : une copie de plus d'un mois est effacée, sauf celle du 1er du mois
+          docker exec "$COPIES" sh -c 'cd /sauvegardes && f="$(ls compta-*.sql.gz | head -n 1)" &&
+            for j in 2020-03-01 2020-03-15; do cp "$f" "compta-$j.sql.gz" && touch -d "$j 03:00" "compta-$j.sql.gz"; done'
+          docker restart "$COPIES"
+          timeout 60 sh -c "until docker exec $COPIES sh -c 'test ! -e /sauvegardes/compta-2020-03-15.sql.gz'; do sleep 1; done"
+          docker exec "$COPIES" test -s /sauvegardes/compta-2020-03-01.sql.gz
+          # une copie à la demande (base et fichiers)
+          jouer sauvegarde
+          COPIE_BASE="$(ls ~/copies-compta/base-*.sql.gz)"
+          COPIE_FICHIERS="$(ls ~/copies-compta/fichiers-*.tar.gz)"
+          # on perd les fichiers déposés, puis on remet tout en place à partir de la copie
+          docker exec "$API" sh -c 'rm -rf /data/justificatifs/* && test -z "$(ls /data/justificatifs)"'
+          jouer restaurer-fichiers
+          jouer restaurer-base
+          docker compose up -d --wait --wait-timeout 240
+          # la v2 remise en place rend toujours, à l'identique, les données reprises de la v1
+          docker compose exec -T -e REPETITION=verifier -e REPETITION_FICHIER=/tmp/repetition.json \
+            api node --input-type=module - < apps/api/scripts/repetition-bascule.mjs
+      - name: Bascule 5/5 — retour arrière (la v1 relancée retrouve ses données intactes)
+        run: |
+          docker start compta-v1
+          timeout 90 sh -c 'until curl -fsS "$V1_URL/health" > /dev/null 2>&1; do sleep 1; done'
+          REPETITION=retour node apps/api/scripts/repetition-bascule.mjs
       - name: Journaux en cas d'échec
         if: failure()
-        run: docker compose logs --no-color
+        run: |
+          docker compose logs --no-color
+          docker logs compta-v1 || true
       - name: Arrêter
         if: always()
-        run: docker compose down -v
+        run: |
+          docker compose down -v
+          docker rm -f compta-v1 || true
+          docker volume rm ma-compta-data || true

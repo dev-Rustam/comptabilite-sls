@@ -917,3 +917,30 @@ model EcritureInventaire {
   @@index([societeId, annee])
   @@map("ecritures_inventaire")
 }
+
+// ───────────────────────── Reprise de la v1 ─────────────────────────
+
+/// Ce que le script de reprise (`scripts/import-v1.ts`) a déjà repris de la
+/// v1 : une ligne par société et une par compte. Sert à rejouer la reprise
+/// sans risque :
+/// - une société ou un compte modifié dans la v2 depuis la dernière reprise
+///   n'est jamais écrasé sans accord explicite ;
+/// - un compte que la v1 n'a pas changé n'est pas retouché, et un compte
+///   repris puis retiré de la v1 est retiré de la v2.
+/// Sans clé étrangère : la ligne survit à la suppression du compte.
+model RepriseV1 {
+  /// `societe` ou `compte`.
+  sorte     String
+  /// Identifiant de la société, ou identifiant de connexion du compte.
+  cle       String
+  /// SHA-256 de ce qui a été repris : dit si la v1 a changé depuis.
+  empreinte String
+  /// Société : son compteur `version` juste après la reprise.
+  version   Int?
+  /// Compte : empreinte de son état dans la v2 juste après la reprise.
+  etat      String?
+  date      DateTime @default(now())
+
+  @@id([sorte, cle])
+  @@map("reprises_v1")
+}

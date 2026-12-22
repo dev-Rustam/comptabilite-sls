@@ -20,6 +20,7 @@ import { Secrets, empreinte, nouveauJeton } from '../securite/secrets';
 import { type SessionOuverte, Sessions } from '../securite/sessions.service';
 import {
   adresseOtp,
+  USAGE_TOTP,
   empreinteCodeSecours,
   nouveauSecret,
   nouveauxCodesSecours,
@@ -47,7 +48,6 @@ export const MESSAGES_AUTH = {
 
 /** Durée de vie de l'étape « code » après un mot de passe juste : 5 minutes, comme en v1. */
 const DUREE_ETAPE_CODE = 300;
-const USAGE_TOTP = 'secret-totp';
 
 export const schemaConnexion = z.object({
   identifiant: z.string().max(200).optional(),

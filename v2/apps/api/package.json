@@ -5,8 +5,9 @@
   "description": "API de Ma compta : NestJS, Prisma (PostgreSQL), Redis",
   "license": "UNLICENSED",
   "scripts": {
-    "build": "nest build",
+    "build": "nest build && tsc -p tsconfig.scripts.json",
     "start": "node dist/main.js",
+    "import-v1": "node dist/scripts/import-v1.js",
     "dev": "nest start --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

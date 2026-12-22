@@ -56,17 +56,19 @@ export interface ResultatEcriture {
 }
 
 /** Les opérations de Prisma dont le rangement a besoin, quelle que soit la table. */
-interface Table {
+export interface Table {
   findMany(args: object): Promise<Ligne[]>;
   findUnique(args: object): Promise<Ligne | null>;
   create(args: object): Promise<Ligne>;
+  createMany(args: object): Promise<{ count: number }>;
   update(args: object): Promise<Ligne>;
   deleteMany(args: object): Promise<{ count: number }>;
 }
 
-type Client = PrismaService | Prisma.TransactionClient;
+export type Client = PrismaService | Prisma.TransactionClient;
 
-const table = (client: Client, modele: string): Table =>
+/** La table d'un modèle, par son nom (les listes d'une société se rangent toutes de la même façon). */
+export const table = (client: Client, modele: string): Table =>
   (client as unknown as Record<string, Table>)[modele] as Table;
 
 /** Ordre des identifiants comme en v1 (`Object.keys(...).sort()`), quel que soit le réglage de la base. */
@@ -156,7 +158,11 @@ export class DossierService {
     return lu;
   }
 
-  private async lireDans(client: Client, societeId: string): Promise<DossierLu> {
+  /**
+   * Le dossier d'une société lu avec ce client, sans passer par le cache : sert
+   * à relire, dans une transaction en cours, ce qu'elle vient d'écrire.
+   */
+  async lireDans(client: Client, societeId: string): Promise<DossierLu> {
     const societe = await table(client, 'societe').findUnique({ where: { id: societeId } });
     if (!societe) throw new ErreurApi(404, 'societe', 'Société introuvable');
     const dossier = dossierVide();

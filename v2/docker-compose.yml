@@ -1,4 +1,4 @@
-# Ma compta v2 : base PostgreSQL, Redis, API et site.
+# Ma compta v2 : base PostgreSQL (avec sa copie quotidienne), Redis, API et site.
 #
 # Déployable tel quel par Coolify (type « Docker Compose », dossier de base `/v2`).
 # Aucun port n'est publié sur la machine : le proxy de Coolify parle directement
@@ -24,6 +24,54 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+
+  # Une copie de la base par jour, comme le dossier « sauvegardes » de la v1.
+  # La copie du jour est faite au premier passage de la journée (donc avec les
+  # données de la veille au soir). Pour ne pas remplir le disque, les copies de
+  # plus d'un mois sont effacées, sauf celle du 1er de chaque mois, gardée sans
+  # limite. Le service passe « unhealthy » si aucune copie n'a moins de deux jours.
+  # BASCULE.md explique comment récupérer les copies et comment en restaurer une.
+  sauvegarde:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: compta
+      PGDATABASE: compta
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Choisis le mot de passe de la base dans POSTGRES_PASSWORD}
+    volumes:
+      - sauvegardes:/sauvegardes
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        trap 'exit 0' TERM INT
+        while true; do
+          copie="/sauvegardes/compta-$$(date +%F).sql.gz"
+          attente=3600
+          if [ ! -s "$$copie" ]; then
+            if pg_dump --no-owner --compress=6 --file="$$copie.en-cours"; then
+              mv "$$copie.en-cours" "$$copie"
+              echo "Copie de la base faite : $$copie"
+            else
+              rm -f "$$copie.en-cours"
+              attente=60
+              echo "Copie de la base impossible pour l'instant : nouvel essai dans une minute."
+            fi
+          fi
+          find /sauvegardes -name 'compta-*.sql.gz' ! -name 'compta-*-01.sql.gz' -mtime +31 -delete
+          sleep "$$attente" &
+          wait $$!
+        done
+    healthcheck:
+      # en bonne santé tant qu'il existe une copie de moins de deux jours
+      test: ['CMD-SHELL', 'find /sauvegardes -name "compta-*.sql.gz" -mtime -2 | grep -q .']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   redis:
     image: redis:7-alpine
@@ -92,3 +140,5 @@ volumes:
   redis:
   # fichiers déposés (justificatifs, documents) : hors de l'image et hors du dossier web
   fichiers:
+  # une copie de la base par jour
+  sauvegardes:
