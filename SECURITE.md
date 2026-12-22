@@ -4,7 +4,7 @@
 
 - **Rien n'est servi sans connexion.** Le code de l'application est réparti en 14 fichiers (une page HTML sans code, une feuille de style, 12 fichiers de programme). Ces fichiers, les données et les justificatifs ne sont envoyés qu'après la connexion. Un visiteur non connecté ne voit que la page de connexion.
 - **Aucun code dans la page.** La politique de sécurité du navigateur n'autorise que les fichiers de programme du serveur, plus les bibliothèques PDF de cdnjs. Un code malveillant glissé dans une facture, un libellé bancaire ou un nom de client ne peut pas s'exécuter.
-- **Double authentification (TOTP).** Elle s'active dans Société, puis « Sécurité de mon compte ». Ensuite, il faut le mot de passe et le code à 6 chiffres du téléphone (Google Authenticator, Microsoft Authenticator, Authy). 10 codes de secours, à usage unique, sont fournis.
+- **Double authentification (TOTP)** : désactivée pour l'instant. Pour la remettre, ajoute `COMPTA_2FA=1` dans les variables de Coolify puis redéploie. Elle s'active alors dans Société, puis « Sécurité de mon compte ». Ensuite, il faut le mot de passe et le code à 6 chiffres du téléphone (Google Authenticator, Microsoft Authenticator, Authy). 10 codes de secours, à usage unique, sont fournis.
 - **Attaques de mots de passe.**
   - Au bout de 10 échecs en 15 minutes, l'adresse IP est bloquée.
   - Au bout de 20 échecs, le compte est bloqué, quelle que soit l'adresse IP.
@@ -23,7 +23,8 @@
   - chaque fichier est rattaché à sa société, et un client ne peut pas ouvrir les fichiers d'une autre société ;
   - les images et les fichiers XML sont servis dans un bac à sable ;
   - les fichiers Word et Excel sont proposés en téléchargement, jamais ouverts dans le site.
-- **Accès** : l'administrateur voit tout. Un client ne voit que sa société, et le comptable ne voit que les sociétés autorisées, éventuellement en lecture seule.
+- **Comptes** : chacun peut créer son compte depuis la page de connexion (« Créer un compte »). Sa société est créée en même temps, et il ne voit que celle-là. Pour fermer les inscriptions, ajoute `COMPTA_INSCRIPTION=0` dans Coolify. Au plus 5 inscriptions par heure et par adresse IP.
+- **Accès** : les super administrateurs (l'administrateur principal et les comptes passés « Super admin ») voient toutes les sociétés et tous les comptes. Un client ne voit que sa ou ses sociétés, et le comptable ne voit que les sociétés autorisées, éventuellement en lecture seule. Changer le rôle d'un compte ferme ses sessions ouvertes.
 - **Rafales de requêtes** : au-delà de 900 requêtes par minute et par adresse IP, les requêtes sont refusées. Des délais maximum protègent contre les connexions lentes.
 - **Journal des connexions** : il garde les réussites, les échecs, les adresses IP et les appareils. L'administrateur le consulte dans « Sécurité de mon compte ».
 - **Secrets** : les clés Qonto et Anthropic et le mot de passe administrateur restent dans les variables d'environnement de Coolify, jamais dans GitHub ni dans le navigateur.
