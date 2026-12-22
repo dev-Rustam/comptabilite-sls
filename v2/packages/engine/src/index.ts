@@ -1,9 +1,52 @@
 /**
- * Moteur comptable de Ma compta (v2).
+ * Moteur comptable de Ma compta : calculs purs, sans base de données ni écran.
  *
- * Fonctions pures : aucune dépendance au web ni à la base de données.
- * Chaque calcul reprend celui de la v1 et doit donner le même résultat,
- * au centime près, sur les mêmes données.
+ * Chaque fonction reprend un calcul de la v1 et donne le même résultat au
+ * centime près sur les mêmes données (voir les tests de non-régression).
  */
-export { num, r2 } from './nombres';
-export type { Nombre } from './nombres';
+export * from './accueil';
+export * from './achats';
+export * from './banque';
+export * from './banque-import';
+export * from './bilan';
+export * from './comptes-annuels';
+export * from './conventions';
+export * from './dates';
+export * from './documents';
+export * from './dsn';
+export * from './ecritures';
+export * from './encaissements';
+export * from './entreprise';
+export * from './exports';
+export * from './fin-annee';
+export * from './immobilisations';
+export * from './inventaire';
+export * from './justificatifs';
+export * from './lecture';
+export * from './listes';
+export * from './modifications';
+export * from './nombres';
+export * from './paie';
+export * from './pcg26';
+export * from './pdf/bulletin';
+export * from './pdf/comptes-annuels';
+export * from './pdf/facture';
+export * from './pdf/liasse';
+export * from './pdf/plaquette';
+export * from './pdf/registre';
+export * from './pdf/surface';
+export * from './pdf/tableau';
+export * from './plan-comptable';
+export * from './rapprochement';
+export * from './resultat';
+export * from './salaires';
+export * from './social';
+export * from './societe';
+export * from './stock';
+export * from './texte';
+export * from './totaux';
+export * from './tva';
+export * from './types';
+export * from './ventes';
+export * from './xml';
+export * from './zip';

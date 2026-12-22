@@ -1,0 +1,422 @@
+/**
+ * Écritures comptables : journaux VT (ventes), HA (achats), BQ (banque) et OD
+ * (opérations diverses), balance et fichier des écritures comptables (FEC).
+ *
+ * Repris de la v1 (`04-comptabilite`, `11-immobilisations`). Les numéros de
+ * pièce sont construits à partir des identifiants, comme en v1.
+ */
+import { endOfMonth, inYear } from './dates';
+import { amortAcc, dotAcc, immoLab, plan } from './immobilisations';
+import { OD_T, type TypeInventaire } from './inventaire';
+import { num, r2, type Nombre } from './nombres';
+import { CATS, JLIB, accLab, compteDe, keyOf } from './plan-comptable';
+import { stockValue } from './stock';
+import { cmp, eur } from './texte';
+import { buyT, invT } from './totaux';
+import { bankSale, bankTva } from './tva';
+import type { Bulletin, Dossier, EcritureInventaire } from './types';
+
+/** Une ligne d'écriture. */
+export interface Ecriture {
+  /** Journal : VT, HA, BQ ou OD. */
+  j: string;
+  /** Date AAAA-MM-JJ. */
+  d: string;
+  /** Numéro de pièce. */
+  p: string;
+  /** Numéro de compte. */
+  c: string;
+  /** Libellé. */
+  l: string;
+  /** Débit et crédit. */
+  de: number;
+  cr: number;
+  /** Nom du justificatif (« MANQUANT » pour un achat sans justificatif). */
+  ju: string;
+  /** Tiers : client, fournisseur ou salarié. */
+  aux: string;
+}
+
+/** Choisit les dates à garder. */
+export type FiltreDate = (date: string | undefined) => boolean;
+
+/** Totaux d'un bulletin de paie tels qu'ils sont comptabilisés. */
+export interface TotauxPaie {
+  brut: number;
+  net: number;
+  pas: number;
+  cotSal: number;
+  cotPat: number;
+  /** Coût total employeur. */
+  cout: number;
+  /** Écart entre le brut et net + impôt + cotisations salariales. */
+  ecart: number;
+}
+
+/** Totaux d'un bulletin. Sans cotisations salariales saisies : brut − net − impôt. */
+export function payT(x: Bulletin): TotauxPaie {
+  const brut = num(x.brut);
+  const net = num(x.net);
+  const pas = num(x.pas);
+  const cotPat = num(x.cotPat);
+  const cotSal = x.cotSal === '' || x.cotSal == null ? r2(brut - net - pas) : num(x.cotSal);
+  return {
+    brut,
+    net,
+    pas,
+    cotSal,
+    cotPat,
+    cout: r2(brut + cotPat),
+    ecart: r2(brut - net - pas - cotSal),
+  };
+}
+
+type Passer = (
+  j: string,
+  d: string,
+  p: string,
+  c: string,
+  l: string,
+  de: Nombre,
+  cr: Nombre,
+  ju?: string,
+  aux?: string,
+) => void;
+
+/** Écritures des immobilisations, du stock et de l'inventaire de fin d'année. */
+function odEntries(d: Dossier, f: FiltreDate, P: Passer): void {
+  d.immos.forEach((im) => {
+    const compte = String(im.compte ?? '');
+    const lib = im.libelle || immoLab(compte);
+    const pc = 'IM-' + String(im.id).slice(0, 6);
+    if (im.horsBanque && im.dateAcq && f(im.dateAcq)) {
+      const tv = num(im.tva);
+      P('OD', im.dateAcq, pc, compte, 'Acquisition ' + lib, num(im.valeur), 0);
+      if (tv) P('OD', im.dateAcq, pc, '44562', 'TVA sur immobilisation ' + lib, tv, 0);
+      P(
+        'OD',
+        im.dateAcq,
+        pc,
+        '404',
+        "Fournisseur d'immobilisation " + lib,
+        0,
+        r2(num(im.valeur) + tv),
+      );
+    }
+    plan(im).forEach((r) => {
+      const fin = r.y + '-12-31';
+      const dd =
+        im.sortie && im.sortie.date && +im.sortie.date.slice(0, 4) === r.y ? im.sortie.date : fin;
+      if (f(dd)) {
+        P('OD', dd, 'DOT-' + r.y, dotAcc(compte), 'Dotation aux amortissements ' + lib, r.dot, 0);
+        P('OD', dd, 'DOT-' + r.y, amortAcc(compte), 'Amortissement ' + lib, 0, r.dot);
+      }
+    });
+    if (im.sortie && im.sortie.date && f(im.sortie.date)) {
+      const date = im.sortie.date;
+      const cum = (plan(im).slice(-1)[0] || { cum: 0 }).cum;
+      const vnc = r2(num(im.valeur) - cum);
+      const prix = num(im.sortie.prix);
+      const pcs = 'CES-' + String(im.id).slice(0, 6);
+      if (cum) P('OD', date, pcs, amortAcc(compte), 'Sortie ' + lib + ' : amortissements', cum, 0);
+      if (vnc) P('OD', date, pcs, '657', 'Valeur nette comptable ' + lib, vnc, 0);
+      P('OD', date, pcs, compte, 'Sortie ' + lib, 0, num(im.valeur));
+      if (prix) {
+        P('OD', date, pcs, '462', 'Prix de cession ' + lib, prix, 0);
+        P('OD', date, pcs, '757', 'Prix de cession ' + lib, 0, prix);
+      }
+    }
+  });
+  // variation de stock de marchandises (stock initial annulé, stock final constaté)
+  const ys = [
+    ...new Set(
+      [...d.factures, ...d.achats, ...d.banque]
+        .map((x) => +String(x.date || '').slice(0, 4))
+        .filter(Boolean),
+    ),
+  ];
+  ys.forEach((y) => {
+    const date = y + '-12-31';
+    if (!f(date)) return;
+    const si = stockValue(d, y - 1 + '-12-31');
+    const sf = stockValue(d, date);
+    if (si) {
+      P('OD', date, 'STK-' + y, '6037', 'Annulation du stock initial', si, 0);
+      P('OD', date, 'STK-' + y, '37', 'Annulation du stock initial', 0, si);
+    }
+    if (sf) {
+      P('OD', date, 'STK-' + y, '37', 'Stock final de marchandises', sf, 0);
+      P('OD', date, 'STK-' + y, '6037', 'Stock final de marchandises', 0, sf);
+    }
+  });
+  // écritures d'inventaire saisies
+  const byKey = new Map<string, EcritureInventaire[]>();
+  [...d.odinv]
+    .sort((a, b) => Number(a.annee) - Number(b.annee))
+    .forEach((o) => {
+      if (!o.cle) return;
+      const liste = byKey.get(o.cle) ?? [];
+      liste.push(o);
+      byKey.set(o.cle, liste);
+    });
+  d.odinv.forEach((o) => {
+    const y = Number(o.annee);
+    const date = y + '-12-31';
+    const pc = 'INV-' + y + '-' + String(o.id).slice(0, 4);
+    const T: TypeInventaire | undefined = Object.hasOwn(OD_T, o.type ?? '')
+      ? OD_T[o.type ?? '']
+      : undefined;
+    if (!T) return;
+    const m = num(o.montant);
+    const tv = num(o.tva);
+    const l = o.libelle || T.l;
+    if (T.provision) {
+      const prev = ((o.cle ? byKey.get(o.cle) : undefined) ?? [])
+        .filter((x) => Number(x.annee) < y)
+        .slice(-1)[0];
+      const was = prev ? num(prev.montant) : 0;
+      const diff = r2(m - was);
+      if (o.type === 'depclient' && !prev && o.ttc && f(date)) {
+        P('OD', date, pc, '416', 'Créance douteuse ' + l, num(o.ttc), 0);
+        P('OD', date, pc, '411', 'Créance douteuse ' + l, 0, num(o.ttc));
+      }
+      if (diff > 0 && f(date)) {
+        P('OD', date, pc, T.dot, 'Dotation : ' + l, diff, 0);
+        P('OD', date, pc, T.cpt(o), 'Dotation : ' + l, 0, diff);
+      }
+      if (diff < 0 && f(date)) {
+        P('OD', date, pc, T.cpt(o), 'Reprise : ' + l, -diff, 0);
+        P('OD', date, pc, T.rep, 'Reprise : ' + l, 0, -diff);
+      }
+      return;
+    }
+    const lines = T.lines(o, m, tv);
+    if (f(date)) lines.forEach(([c, de, cr]) => P('OD', date, pc, c, l, de, cr));
+    if (T.extourne) {
+      const d2 = y + 1 + '-01-01';
+      if (f(d2))
+        lines.forEach(([c, de, cr]) => P('OD', d2, 'EXT-' + pc, c, 'Extourne : ' + l, cr, de));
+    }
+  });
+}
+
+/**
+ * Toutes les écritures dont la date passe le filtre, triées par date puis par
+ * numéro de pièce.
+ */
+export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
+  const E: Ecriture[] = [];
+  const P: Passer = (j, date, p, c, l, debit, credit, ju, aux) => {
+    const de = r2(debit);
+    const cr = r2(credit);
+    if (de || cr) E.push({ j, d: date, p, c, l, de, cr, ju: ju || '', aux: aux || '' });
+  };
+  d.factures
+    .filter((x) => f(x.date))
+    .forEach((x) => {
+      const t = invT(x);
+      const l = 'Facture ' + x.numero + ' ' + x.client;
+      const date = x.date ?? '';
+      const p = x.numero ?? '';
+      P('VT', date, p, '411', l, t.ttc, 0, '', x.client);
+      P('VT', date, p, '707', l, 0, t.ht);
+      P('VT', date, p, '44571', l, 0, t.tva);
+    });
+  d.achats
+    .filter((a) => f(a.date))
+    .sort((a, b) => cmp(a.date ?? '', b.date ?? ''))
+    .forEach((a) => {
+      const t = buyT(a);
+      const date = a.date ?? '';
+      const p = 'A-' + a.id.slice(0, 8);
+      const l = a.fournisseur + (a.libelle ? ' ' + a.libelle : '');
+      const ju = a.justif ? a.justif.name : 'MANQUANT';
+      if (a.type === 'import') {
+        P('HA', date, p, '607', l + ' marchandises', t.ht, 0, ju);
+        P('HA', date, p, '401', l, 0, t.ht, ju, a.fournisseur);
+        P('HA', date, p, '607', l + ' droits de douane', t.droits, 0, ju);
+        P('HA', date, p, '401', l + ' douane', 0, t.droits, ju, 'Douane');
+        P('OD', date, p, '44566', l + ' TVA import autoliquidée', t.auto, 0, ju);
+        P('OD', date, p, '4452', l + ' TVA import autoliquidée', 0, t.auto, ju);
+      } else {
+        const cat = a.cat ? CATS[a.cat] : undefined;
+        const charge = cat && /^6/.test(cat[1]) ? cat[1] : a.type === 'frais' ? '6241' : '607';
+        P('HA', date, p, charge, l, t.ht, 0, ju);
+        P('HA', date, p, '44566', l, t.tva, 0, ju);
+        P('HA', date, p, '401', l, 0, r2(t.ht + t.tva), ju, a.fournisseur);
+      }
+    });
+  d.paie
+    .filter((x) => x.mois && f(endOfMonth(x.mois)))
+    .forEach((x) => {
+      const t = payT(x);
+      const mois = x.mois ?? '';
+      const date = endOfMonth(mois);
+      const p = 'PAIE-' + mois + '-' + x.id.slice(0, 4);
+      const s = x.salarie || 'salarié';
+      P('OD', date, p, '641', 'Salaire brut ' + s, t.brut, 0);
+      P('OD', date, p, '645', 'Charges patronales ' + s, t.cotPat, 0);
+      P('OD', date, p, '421', 'Net à payer ' + s, 0, t.net, '', s);
+      P('OD', date, p, '431', 'Cotisations URSSAF ' + s, 0, r2(t.cotSal + t.cotPat));
+      P('OD', date, p, '4421', 'Prélèvement à la source ' + s, 0, t.pas);
+    });
+  d.banque
+    .filter((b) => f(b.date))
+    .forEach((b) => {
+      const m = num(b.montant);
+      const date = b.date ?? '';
+      const p = 'BQ-' + b.id.slice(1, 9);
+      const lib = b.libelle ?? '';
+      let c = '471';
+      let aux: string | undefined = '';
+      const lien = b.lien;
+      if (lien) {
+        if (lien.type === 'inv') {
+          c = '411';
+          aux = d.factures.find((i) => i.id === lien.id)?.client;
+        } else if (lien.type === 'buy') {
+          c = '401';
+          aux = d.achats.find((i) => i.id === lien.id)?.fournisseur;
+        } else c = compteDe(lien.id) || '471';
+      }
+      const tv = bankTva(d, b);
+      const sv = bankSale(b);
+      if (sv) {
+        P('BQ', date, p, '512', lib, m, 0);
+        P('BQ', date, p, '707', lib, 0, sv.ht);
+        P('BQ', date, p, '44571', b.libelle + ' TVA collectée', 0, sv.tva);
+      } else if (m > 0) {
+        P('BQ', date, p, '512', lib, m, 0);
+        P('BQ', date, p, c, lib, 0, m, '', aux);
+      } else {
+        P('BQ', date, p, c, lib, -m - tv, 0, '', aux);
+        if (tv) P('BQ', date, p, /^2/.test(c) ? '44562' : '44566', b.libelle + ' TVA', tv, 0);
+        P('BQ', date, p, '512', lib, 0, -m);
+      }
+    });
+  odEntries(d, f, P);
+  return E.sort((a, b) => cmp(a.d, b.d) || cmp(a.p, b.p));
+}
+
+/** Une ligne de la balance. */
+export interface LigneBalance {
+  c: string;
+  de: number;
+  cr: number;
+  solde: number;
+}
+
+/** Balance : total des débits et des crédits par compte, triée par numéro de compte. */
+export function balance(E: readonly Ecriture[]): LigneBalance[] {
+  const B = new Map<string, { c: string; de: number; cr: number }>();
+  E.forEach((e) => {
+    let b = B.get(e.c);
+    if (!b) {
+      b = { c: e.c, de: 0, cr: 0 };
+      B.set(e.c, b);
+    }
+    b.de += e.de;
+    b.cr += e.cr;
+  });
+  return [...B.values()]
+    .map((b) => ({ c: b.c, de: r2(b.de), cr: r2(b.cr), solde: r2(b.de - b.cr) }))
+    .sort((a, b) => cmp(a.c, b.c));
+}
+
+export interface EcranBalance {
+  /** Les comptes mouvementés dans l'année, avec leur intitulé. */
+  lignes: (LigneBalance & { intitule: string })[];
+  debit: number;
+  credit: number;
+  /** « Équilibrée » ou « Écart … ». */
+  etat: string;
+}
+
+export const AUCUNE_ECRITURE = 'Aucune écriture cette année.';
+
+/** La balance de l'année, avec ses totaux. */
+export function ecranBalance(d: Dossier, y: number): EcranBalance {
+  const B = balance(entries(d, (date) => inYear(date, y)));
+  const tot = B.reduce((s, b) => ({ de: s.de + b.de, cr: s.cr + b.cr }), { de: 0, cr: 0 });
+  return {
+    lignes: B.map((b) => ({ ...b, intitule: accLab(b.c) })),
+    debit: tot.de,
+    credit: tot.cr,
+    etat: Math.abs(tot.de - tot.cr) < 0.01 ? 'Équilibrée' : 'Écart ' + eur(tot.de - tot.cr),
+  };
+}
+
+/** Les 18 colonnes du fichier des écritures comptables (article A47 A-1 du LPF). */
+export const FEC_COLONNES = [
+  'JournalCode',
+  'JournalLib',
+  'EcritureNum',
+  'EcritureDate',
+  'CompteNum',
+  'CompteLib',
+  'CompAuxNum',
+  'CompAuxLib',
+  'PieceRef',
+  'PieceDate',
+  'EcritureLib',
+  'Debit',
+  'Credit',
+  'EcritureLet',
+  'DateLet',
+  'ValidDate',
+  'Montantdevise',
+  'Idevise',
+] as const;
+
+/** Fichier des écritures comptables de l'année `y` : texte tabulé, 18 colonnes. */
+export function fec(d: Dossier, y: number): string {
+  const E = entries(d, (date) => inYear(date, y));
+  const nums = new Map<string, number>();
+  let k = 0;
+  const d8 = (date: string): string => date.replace(/-/g, '');
+  const a = (v: number): string => v.toFixed(2).replace('.', ',');
+  const cl = (s: string): string => String(s || '').replace(/[\t\r\n|]/g, ' ');
+  const rows = E.map((e) => {
+    const key = e.j + '|' + e.p;
+    let n = nums.get(key);
+    if (!n) {
+      n = ++k;
+      nums.set(key, n);
+    }
+    const aux =
+      (e.c === '411' || e.c === '401' || e.c === '421') && e.aux
+        ? (e.c === '411' ? 'C' : e.c === '401' ? 'F' : 'S') +
+          keyOf(e.aux).replace(/ /g, '').toUpperCase().slice(0, 12)
+        : '';
+    return [
+      e.j,
+      JLIB[e.j],
+      e.j + String(n).padStart(6, '0'),
+      d8(e.d),
+      e.c,
+      accLab(e.c) || e.c,
+      aux,
+      aux ? cl(e.aux) : '',
+      cl(e.p),
+      d8(e.d),
+      cl(e.l),
+      a(e.de),
+      a(e.cr),
+      '',
+      '',
+      d8(e.d),
+      '',
+      '',
+    ].join('\t');
+  });
+  return [FEC_COLONNES.join('\t'), ...rows].join('\r\n');
+}
+
+/** Nom du fichier FEC : SIREN + FEC + date de clôture. */
+export function fecNom(d: Dossier, y: number): string {
+  const siren =
+    String(d.cfg.siret || '')
+      .replace(/\D/g, '')
+      .slice(0, 9) || '000000000';
+  return siren + 'FEC' + y + '1231.txt';
+}

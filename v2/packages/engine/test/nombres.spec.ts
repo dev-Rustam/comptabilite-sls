@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { num, r2 } from '../src';
-import { fonctionV1, lireScriptV1 } from './v1';
+import { chargerV1 } from './v1/charger';
 
-const base = lireScriptV1('01-base');
-const r2V1 = fonctionV1<(n: unknown) => number>(base, 'r2');
-const numV1 = fonctionV1<(v: unknown) => number>(base, 'num');
+const v1 = chargerV1();
+const r2V1 = (n: unknown): number => v1.appelerBrut<number>('r2', n);
+const numV1 = (v: unknown): number => v1.appelerBrut<number>('num', v);
+
+afterAll(() => v1.fermer());
 
 describe('r2 : arrondi au centime', () => {
   it('arrondit comme la v1 sur les cas connus', () => {
