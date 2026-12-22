@@ -1,4 +1,4 @@
-import { type FicheAnnuaire, connaitre } from './outils/annuaire';
+import { ENTREPRISE_INVENTEE, connaitre } from './outils/annuaire';
 import {
   appeler,
   aujourdhui,
@@ -15,28 +15,11 @@ import {
   test,
 } from './outils/parcours';
 
-/** Une entreprise inventée : ce SIREN n'existe pas (sa clé de contrôle est fausse). */
-const ENTREPRISE: FicheAnnuaire = {
-  nom: 'NÉGOCE DES PARCOURS',
-  siren: '123456789',
-  siret: '12345678900012',
-  adresse: '12 RUE DES ESSAIS',
-  ville: '75011 PARIS',
-  tva: 'FR32123456789',
-  forme: 'SAS, société par actions simplifiée',
-  rcs: 'Paris',
-  naf: '46.69B',
-  idcc: ['573'],
-  creation: '2019-04-01',
-  ferme: false,
-  dirigeant: 'Alex ESSAI',
-};
-
 test.describe('société', () => {
   test('la fiche se remplit par le SIRET, et la convention collective s’applique aux salariés en un clic', async ({
     page,
   }) => {
-    await connaitre(ENTREPRISE);
+    await connaitre(ENTREPRISE_INVENTEE);
     await connecter(page);
     await nouvelleSociete(page, 'Parcours Société');
 

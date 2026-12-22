@@ -163,6 +163,15 @@ jobs:
         run: npm run build
       - name: Parcours de bout en bout dans un vrai navigateur
         run: npm run e2e -w @compta/web -- --trace off
+      # La visite photographie chaque écran : le dossier « ecrans » se télécharge
+      # en bas de la page du passage (Artifacts), puis on ouvre index.html.
+      - name: Garder les captures de tous les écrans (dossier « ecrans » à télécharger)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ecrans
+          path: v2/apps/web/captures
+          if-no-files-found: ignore
       - name: Garder les captures d'écran en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v4

@@ -15,3 +15,5 @@ playwright-report/
 test-results/
 # fichiers de types générés par Next.js
 next-env.d.ts
+# captures d'écran de la visite des écrans (parcours Playwright)
+captures/

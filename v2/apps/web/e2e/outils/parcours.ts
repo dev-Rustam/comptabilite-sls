@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import {
   type Browser,
   type BrowserContext,
+  type BrowserContextOptions,
   type Locator,
   type Page,
   test as base,
@@ -155,15 +156,20 @@ export async function deposerFichier(
   return r.corps.id ?? '';
 }
 
-/** Un autre navigateur (une autre personne), avec sa propre adresse. */
+/**
+ * Un autre navigateur (une autre personne, ou un autre appareil), avec sa
+ * propre adresse. `reglages` précise par exemple la taille de son écran.
+ */
 export async function autreNavigateur(
   browser: Browser,
+  reglages: BrowserContextOptions = {},
 ): Promise<{ contexte: BrowserContext; page: Page; erreurs: string[] }> {
   const contexte = await browser.newContext({
     baseURL: ADRESSE_SITE,
     locale: 'fr-FR',
     timezoneId: 'Europe/Paris',
     extraHTTPHeaders: { 'X-Forwarded-For': adresseAuHasard() },
+    ...reglages,
   });
   const page = await contexte.newPage();
   const erreurs: string[] = [];

@@ -36,7 +36,16 @@ export default defineConfig({
     video: 'off',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        // un navigateur en français : les champs de date s'affichent jj/mm/aaaa, comme chez toi
+        launchOptions: { env: { ...process.env, LANGUAGE: 'fr_FR' } },
+      },
+    },
+  ],
   webServer: [
     {
       name: 'API',
