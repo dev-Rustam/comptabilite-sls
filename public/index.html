@@ -285,6 +285,7 @@ body.notadmin #socAdd,body.notadmin #socSel option[value=__new],body:not(.vps) .
       <p class="hint">Le solde bancaire sert à la trésorerie : indique le solde d'une date, l'outil ajoute ensuite les mouvements importés. Le taux réduit de 15 % s'applique jusqu'à 42 500 € de bénéfice si ta société remplit les conditions (chiffre d'affaires de moins de 10 millions d'euros, capital entièrement libéré et détenu à 75 % au moins par des personnes physiques).</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" type="submit">Enregistrer</button><button class="btn g vpsonly" type="button" id="socAdd">Ajouter une autre société</button></div>
     </form>
+    <div class="box vpsonly" id="secBox" hidden style="max-width:980px"><h3 style="margin:0 0 8px">Sécurité de mon compte</h3><div id="secBody"></div></div>
     <div class="box vpsonly" id="accBox" hidden style="max-width:980px"><div class="bar-actions"><h3 style="margin:0">Accès à tes dossiers</h3><button class="btn" type="button" id="accNew">Donner un accès</button></div>
       <p class="hint">Tu es administrateur : tu vois toutes les sociétés. Un client ne voit que la ou les sociétés que tu lui ouvres ; ton comptable aussi, en lecture seule si tu le souhaites. Chacun se connecte avec son identifiant et son mot de passe.</p><div id="accList"></div></div>
   </section>
@@ -2131,6 +2132,32 @@ function odForm(id){const o=S.odinv.find(x=>x.id===id),n=!o;const x=o||{type:'de
 function immoRows(){const rows=[['Immobilisation','Compte','Mise en service','Mode','Durée (ans)','Exercice','Valeur HT','Dotation','Amortissements cumulés','Valeur nette']];
   S.immos.forEach(im=>{const P0=plan(im);if(!P0.length)rows.push([im.libelle,im.compte,frDate(im.dateService||im.dateAcq),'non amortie','',String(S.Y),num(im.valeur),0,0,num(im.valeur)]);P0.forEach(r=>rows.push([im.libelle,im.compte,frDate(im.dateService||im.dateAcq),im.mode==='degressif'?'dégressif':'linéaire',String(im.duree),String(r.y),r.base,r.dot,r.cum,r.vnc]))});return rows}
 
+/* ---------- sécurité du compte : double authentification, appareils, journal des connexions ---------- */
+async function secJson(u,o){const r=await fetch(u,Object.assign({credentials:'same-origin'},o||{}));const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.message||'Action impossible');return j}
+const secPost=(u,b)=>secJson(u,{method:'POST',headers:{'Content-Type':'application/json','x-compta':'1'},body:JSON.stringify(b||{})});
+async function renderSecu(){
+  const box=$('#secBox');if(!box||!window.__VPS)return;let st;try{st=await secJson('/api/securite')}catch(e){return}
+  box.hidden=false;
+  $('#secBody').innerHTML=`<p>${st.totp?`<span class="tag ok">Double authentification active</span> Il reste ${st.secours} code${st.secours>1?'s':''} de secours.`:'<span class="tag no">Double authentification désactivée</span> Avec elle, ton mot de passe seul ne suffit plus pour entrer : il faut aussi le code de ton téléphone.'}</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">${st.totp?'<button class="btn g" type="button" id="secOff">Désactiver</button>':'<button class="btn" type="button" id="secOn">Activer la double authentification</button>'}<button class="btn g" type="button" id="secOut">Déconnecter tous mes autres appareils</button>${(typeof ME!=='undefined'&&ME.role==='admin')?'<button class="btn g" type="button" id="secLog">Journal des connexions</button>':''}</div>`;
+  if($('#secOn'))$('#secOn').onclick=secSetup;
+  if($('#secOff'))$('#secOff').onclick=()=>{open(`<h2>Désactiver la double authentification</h2><form id="fSo"><label>Code de ton application ou code de secours<input id="so_c" required autocomplete="one-time-code"></label><div style="display:flex;gap:10px"><button class="btn" type="submit">Désactiver</button><button class="btn g" type="button" id="cx">Annuler</button></div></form>`);$('#cx').onclick=close;
+    $('#fSo').addEventListener('submit',async e=>{e.preventDefault();try{await secPost('/api/securite/totp/disable',{code:$('#so_c').value});close();toast('Double authentification désactivée');renderSecu()}catch(err){toast(err.message)}})};
+  $('#secOut').onclick=async()=>{try{await secPost('/api/securite/deconnexion');toast('Tous tes autres appareils sont déconnectés')}catch(err){toast(err.message)}};
+  if($('#secLog'))$('#secLog').onclick=async()=>{let L=[];try{L=await secJson('/api/securite/journal')}catch(e){toast(e.message);return}
+    const ko=L.filter(x=>!x.ok).length;
+    open(`<h2>Journal des connexions</h2><p class="hint">Les 300 derniers événements. ${ko?ko+' échec'+(ko>1?'s':'')+' de connexion.':'Aucun échec de connexion.'} Une adresse que tu ne connais pas ? Change le mot de passe concerné et déconnecte tous les appareils.</p><div class="scroll" style="max-height:60vh"><table><thead><tr><th>Date</th><th>Compte</th><th>Résultat</th><th>Adresse IP</th><th>Appareil</th></tr></thead><tbody>${L.map(x=>`<tr><td>${esc(new Date(x.t).toLocaleString('fr-FR'))}</td><td>${esc(x.login)}</td><td>${x.ok?`<span class="tag ok">${esc(x.motif||'connexion')}</span>`:`<span class="tag no">échec : ${esc(x.motif||'')}</span>`}</td><td>${esc(x.ip)}</td><td style="font-size:12px">${esc(String(x.ua||'').slice(0,70))}</td></tr>`).join('')}</tbody></table></div><button class="btn" id="cx">Fermer</button>`);$('#cx').onclick=close};
+}
+async function secSetup(){let s;try{s=await secPost('/api/securite/totp/start')}catch(e){toast(e.message);return}
+  open(`<h2>Activer la double authentification</h2><ol style="padding-left:20px;margin:0 0 12px"><li>Installe une application d'authentification sur ton téléphone : Google Authenticator, Microsoft Authenticator ou Authy.</li><li>Scanne ce code, ou ajoute un compte à la main avec la clé ci-dessous.</li><li>Tape le code à 6 chiffres affiché par l'application.</li></ol>
+  <div id="qr" style="display:flex;justify-content:center;margin:8px 0"></div><p style="text-align:center;font:600 15px ui-monospace,monospace;letter-spacing:1px;word-break:break-all">${esc(s.secret.replace(/(.{4})/g,'$1 ').trim())}</p><p style="text-align:center"><a href="${esc(s.uri)}">Ouvrir dans l'application (sur le téléphone)</a></p>
+  <form id="fSt"><label>Code à 6 chiffres<input id="st_c" inputmode="numeric" autocomplete="one-time-code" required maxlength="6"></label><div style="display:flex;gap:10px"><button class="btn" type="submit">Activer</button><button class="btn g" type="button" id="cx">Annuler</button></div></form>`);
+  $('#cx').onclick=close;
+  addScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js').then(()=>{if(window.QRCode&&$('#qr'))new window.QRCode($('#qr'),{text:s.uri,width:180,height:180,correctLevel:window.QRCode.CorrectLevel.M})}).catch(()=>{});
+  $('#fSt').addEventListener('submit',async e=>{e.preventDefault();try{const r=await secPost('/api/securite/totp/confirm',{code:$('#st_c').value});
+    open(`<h2>Double authentification active</h2><p>Garde ces <b>codes de secours</b> en lieu sûr (imprimés ou dans un coffre-fort de mots de passe). Chacun sert une seule fois si tu perds ton téléphone. Ils ne seront plus affichés.</p><pre style="font:600 16px ui-monospace,monospace;background:#f4f4f4;padding:12px;border-radius:6px;columns:2">${r.secours.map(esc).join('\n')}</pre><div style="display:flex;gap:10px"><button class="btn" id="dlc">Télécharger les codes</button><button class="btn g" id="cx">J'ai noté mes codes</button></div>`);
+    $('#dlc').onclick=()=>save('codes-de-secours-ma-compta.txt','Codes de secours Ma compta (un seul usage chacun)\n\n'+r.secours.join('\n')+'\n');$('#cx').onclick=()=>{close();renderSecu()}}catch(err){toast(err.message)}});
+}
 /* ---------- plusieurs sociétés (version serveur) ---------- */
 async function loadSocietes(){
   const sel=$('#socSel');if(!window.__VPS||!sel)return;
@@ -2181,7 +2208,7 @@ function accForm(login){const u=ACC.U.find(x=>x.login===login);const n=!u;const 
 }
 $('#accNew').onclick=()=>accForm();
 $('#accList').addEventListener('click',e=>{const l=e.target.dataset.acc;if(l)accForm(l)});
-loadMe();
+loadMe().then(renderSecu);
 function setTab(t){S.tab=t;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));document.querySelectorAll('[data-v]').forEach(s=>s.hidden=s.dataset.v!==t);try{localStorage.setItem('tab',t)}catch(e){}}
 $('#tabs').addEventListener('click',e=>{const t=e.target.dataset.t;if(t)setTab(t)});
 const ys=$('#perY');for(let y=S.Y+1;y>=S.Y-3;y--)ys.insertAdjacentHTML('beforeend',`<option${y===S.Y?' selected':''}>${y}</option>`);
