@@ -22,10 +22,11 @@ Compte environ une heure pour l'installation de test, et une demi-heure le jour 
 ## Ce qu'il te faut
 
 - Coolify et ton VPS, comme pour la v1 (voir [INSTALLATION.md](../INSTALLATION.md)).
+- Un Coolify à jour, de préférence : ce guide décrit les écrans de la version de décembre 2026.
+  Si Coolify affiche **Update available** à côté de son numéro de version, fais la mise à jour
+  avant de commencer, à un moment calme.
 - Une ligne de commande sur le VPS. Depuis ton ordinateur : `ssh root@IP_DU_VPS`. Sous Windows,
   cherche « Invite de commandes » dans le menu Démarrer et tape la commande dans la fenêtre noire.
-- Le nom du volume de la v1 : dans Coolify, ouvre la v1, onglet **Persistent Storage**. Dans ce
-  guide, il s'appelle `ma-compta-data`.
 
 Dans ce guide, la v1 est à l'adresse `compta.tondomaine.fr` et la v2 de test à
 `v2.compta.tondomaine.fr` : remplace-les par tes adresses.
@@ -43,29 +44,34 @@ v1) :
 
 ### 2. Crée la v2 dans Coolify
 
-1. **Projects › ton projet › + New**, puis le même choix que pour la v1 (**Private Repository
-   (with GitHub App)**, ou **Public Repository** si ton dépôt est public). Choisis le même dépôt
-   que la v1, branche `main`.
-2. **Build Pack** : choisis **Docker Compose**.
-3. **Base Directory** : `/v2`.
-4. **Docker Compose Location** : `/docker-compose.yml`. Si Coolify propose
+1. Ouvre ton projet, clique sur **+ New**, puis fais le même choix que pour la v1 (**Private
+   Repository (with GitHub App)**, ou **Public Repository** si ton dépôt est public). Choisis le
+   même dépôt que la v1, branche `main`.
+2. **Base Directory** : `/v2`.
+3. **Build Pack** : choisis **Docker Compose**. Sur les versions récentes de Coolify, la ligne
+   s'appelle **Build strategy** et le choix **Compose** ; le bouton **Scan repository** le
+   propose aussi tout seul.
+4. **Docker Compose Location** : `/docker-compose.yml`, sans répéter `/v2`. Si Coolify propose
    `/docker-compose.yaml`, enlève le `a` de la fin.
-5. Valide. Coolify lit le fichier et affiche cinq services : `postgres` (la base de données),
+5. Si Coolify propose d'importer les variables du fichier `.env.example`, ne le fais pas : ce
+   fichier sert à lancer la v2 sans Coolify. Les variables utiles sont au point suivant.
+6. Valide. Coolify lit le fichier et affiche cinq services : `postgres` (la base de données),
    `sauvegarde` (une copie de la base par jour), `redis`, `api` et `web` (le site).
 
 La v2 a donc **sa propre base PostgreSQL et son propre Redis**. Elle ne partage rien avec la v1.
 
 ### 3. Remplis les variables
 
-Onglet **Environment Variables** :
+Page **Environment Variables**. Coolify y a déjà créé les variables que la v2 attend. Les trois
+premières sont obligatoires : Coolify refuse de déployer tant qu'elles sont vides.
 
 | Nom                               | Valeur                                                                                                                                                         |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POSTGRES_PASSWORD`               | Le mot de passe de la base : une trentaine de lettres et de chiffres au hasard, sans autre signe. Tu n'auras jamais à le taper.                                |
 | `AUTH_SECRET`                     | Le secret de l'application : au moins 32 caractères au hasard. **Ne le change plus jamais ensuite** : il protège les connexions et la double authentification. |
 | `COMPTA_PASSWORD`                 | Le mot de passe de l'administrateur principal, 10 caractères au moins. Mets le même que dans la v1 : tu n'en auras qu'un à retenir.                            |
-| `COMPTA_2FA`                      | La même valeur que dans la v1 (`1` si tu utilises la double authentification). Si la v1 n'a pas cette variable, ne mets rien.                                  |
-| `COMPTA_INSCRIPTION`              | La même valeur que dans la v1 (`0` si tu as fermé la création de compte). Si la v1 n'a pas cette variable, ne mets rien.                                       |
+| `COMPTA_2FA`                      | Coolify propose `0`. Mets `1` si la v1 a `COMPTA_2FA=1` (double authentification activée).                                                                     |
+| `COMPTA_INSCRIPTION`              | Coolify propose `1`. Mets `0` si la v1 a `COMPTA_INSCRIPTION=0` (création de compte fermée).                                                                   |
 | `ANTHROPIC_API_KEY`               | La même que dans la v1 si tu utilises la lecture par l'IA (et `ANTHROPIC_MODEL` si la v1 l'a). Sinon, laisse vide.                                             |
 | `QONTO_LOGIN`, `QONTO_SECRET_KEY` | **Laisse vide pour l'instant.** Tu les mettras le jour de la bascule.                                                                                          |
 
@@ -78,15 +84,19 @@ demanderait ton accord à chaque essai.
 
 ### 4. Donne son adresse au site
 
-Dans la configuration de l'appli, à la ligne du service **web**, champ **Domains** :
+Page **Domains** de l'appli : clique sur **Add domain**, puis remplis :
 
-```
-https://v2.compta.tondomaine.fr:3000
-```
+- **Protocol** : `https`
+- **Domain** : `v2.compta.tondomaine.fr`
+- **Port** : `3000`
+- **Service** : `web`
 
-Le `:3000` dit à Coolify sur quel port le site répond à l'intérieur de son conteneur. Ton adresse
-reste `https://v2.compta.tondomaine.fr`, sans numéro. Laisse les quatre autres services sans
-adresse : ils ne doivent pas être joignables depuis Internet.
+Sur une version plus ancienne de Coolify, il n'y a qu'une case par service. Dans celle du
+service **web**, écris alors `https://v2.compta.tondomaine.fr:3000`.
+
+Dans les deux cas, `3000` est le port du site à l'intérieur de son conteneur : ton adresse reste
+`https://v2.compta.tondomaine.fr`, sans numéro. Ne donne d'adresse à aucun autre service : ils
+ne doivent pas être joignables depuis Internet.
 
 ### 5. Déploie
 
@@ -129,18 +139,24 @@ echo "API : $API | base : $BASE | mémoire : $MEMOIRE | site : $SITE | copies : 
 La dernière ligne doit afficher **cinq identifiants** (des suites de lettres et de chiffres).
 S'il en manque un, arrête-toi : la v2 n'est pas démarrée. Regarde son état dans Coolify.
 
-### 3. Donne le nom du volume de la v1
+### 3. Retrouve le volume de la v1
 
 <!-- commandes : volume-v1 -->
 
 ```bash
-V1=ma-compta-data
-docker volume inspect "$V1" > /dev/null && echo "Volume de la v1 trouvé."
+V1=$(docker volume ls -q --filter name=ma-compta-data)
+echo "Volume de la v1 : $V1"
 ```
 
-Si la réponse est « No such volume », le nom n'est pas le bon (Coolify ajoute parfois un
-préfixe). Affiche les noms avec `docker volume ls`, puis recommence avec le bon nom à la place
-de `ma-compta-data`.
+La ligne doit afficher **un seul nom**, qui finit par `ma-compta-data` : Coolify met un
+identifiant devant le nom que tu avais choisi pour la v1.
+
+Si elle n'affiche aucun nom, ou plusieurs : ouvre la v1 dans Coolify, page **Persistent
+Storage**, et recopie le nom complet du volume dans cette commande :
+
+```bash
+V1=le-nom-complet-du-volume
+```
 
 ### 4. Copie les données de la v1 dans la v2
 
@@ -250,12 +266,19 @@ effacé par la reprise : évite d'en créer, ou supprime-les avant de basculer.
 Choisis un moment calme et préviens les personnes qui utilisent l'outil : il est indisponible
 pendant l'opération.
 
-1. **Arrête la v1** : dans Coolify, ouvre la v1 et clique sur **Stop**. Plus personne ne peut
-   rien y saisir : ses données ne bougent plus.
-2. **Ouvre une ligne de commande sur le VPS** et recolle les blocs
+1. **Vérifie un réglage de Coolify** : menu **Servers** › ton serveur › **Docker Cleanup**.
+   L'effacement des volumes inutilisés (**Delete unused volumes**) doit être désactivé : c'est
+   le réglage d'origine. Une fois la v1 arrêtée, son volume ne sert plus à aucun conteneur : avec
+   cette option, Coolify finirait par l'effacer.
+2. **Arrête la v1** : dans Coolify, ouvre la v1, clique sur **Stop** et confirme. Plus personne
+   ne peut rien y saisir. Son volume, avec toutes ses données, reste en place.
+3. **Coupe le déploiement automatique de la v1** : dans la v1, page **Advanced**, réglage
+   **Auto deploy** : choisis **Manual deployments only** (ou décoche la case **Auto Deploy**).
+   Sans cela, Coolify relancerait la v1 à la prochaine modification du code sur GitHub.
+4. **Ouvre une ligne de commande sur le VPS** et recolle les blocs
    [Retrouve la v2](#2-retrouve-la-v2) et
-   [Donne le nom du volume de la v1](#3-donne-le-nom-du-volume-de-la-v1).
-3. **Garde une copie de la v1**, par sécurité :
+   [Retrouve le volume de la v1](#3-retrouve-le-volume-de-la-v1).
+5. **Garde une copie de la v1**, par sécurité :
 
    <!-- commandes : sauvegarde-v1 -->
 
@@ -265,9 +288,9 @@ pendant l'opération.
    gunzip -t ~/copies-compta/v1-$(date +%F).tar.gz && ls -lh ~/copies-compta
    ```
 
-4. **Copie les données de la v1** : recolle le bloc
+6. **Copie les données de la v1** : recolle le bloc
    [Copie les données de la v1 dans la v2](#4-copie-les-données-de-la-v1-dans-la-v2).
-5. **Fais un essai à blanc**, avec ton accord pour remplacer ce que tes essais ont changé dans la
+7. **Fais un essai à blanc**, avec ton accord pour remplacer ce que tes essais ont changé dans la
    v2 :
 
    <!-- commandes : essai-remplacer -->
@@ -278,7 +301,7 @@ pendant l'opération.
 
    Le rapport doit commencer par `ESSAI À BLANC — rien n'a été écrit. La reprise est possible.`
 
-6. **Lance la reprise** :
+8. **Lance la reprise** :
 
    <!-- commandes : reprise-remplacer -->
 
@@ -287,22 +310,27 @@ pendant l'opération.
    ```
 
    Le rapport doit commencer par `REPRISE RÉUSSIE`, et chaque ligne du contrôle des totaux doit
-   finir par « identique ». **Si ce n'est pas le cas, ne bascule pas** : clique sur **Start**
-   dans la v1, elle repart comme avant, et rien n'est perdu.
+   finir par « identique ». **Si ce n'est pas le cas, ne bascule pas** : clique sur
+   **Deploy** dans la v1, elle repart comme avant, et rien n'est perdu.
 
-7. **Efface la copie** : recolle le bloc [Efface la copie](#7-efface-la-copie).
-8. **Branche la banque sur la v2**, si tu utilises Qonto : dans les **Environment Variables** de
-   la v2, mets `QONTO_LOGIN` et `QONTO_SECRET_KEY` (les mêmes que dans la v1). Ils seront pris en
-   compte au point suivant.
-9. **Donne l'adresse de la v1 à la v2** :
-   - dans la v1, champ **Domains** : remplace `https://compta.tondomaine.fr` par
-     `https://v1.compta.tondomaine.fr`. La v1 reste arrêtée : cela sert seulement à libérer son
-     adresse ;
-   - dans la v2, service **web**, champ **Domains** : mets `https://compta.tondomaine.fr:3000` ;
-   - clique sur **Redeploy** dans la v2.
-10. **Vérifie** : ouvre `https://compta.tondomaine.fr`, connecte-toi, regarde tes sociétés. Si
+9. **Efface la copie** : recolle le bloc [Efface la copie](#7-efface-la-copie).
+10. **Branche la banque sur la v2**, si tu utilises Qonto : dans les **Environment Variables** de
+    la v2, mets `QONTO_LOGIN` et `QONTO_SECRET_KEY` (les mêmes que dans la v1). Ils seront pris en
+    compte au point suivant.
+11. **Donne l'adresse de la v1 à la v2**, dans cet ordre :
+    - dans la v1, page **Domains** : remplace `compta.tondomaine.fr` par
+      `v1.compta.tondomaine.fr`. La v1 reste arrêtée : cela sert seulement à libérer son
+      adresse ;
+    - dans la v2, page **Domains**, service **web** : remplace `v2.compta.tondomaine.fr` par
+      `compta.tondomaine.fr`, en gardant le port `3000` ;
+    - clique sur **Redeploy** dans la v2.
+
+    Si Coolify affiche un avertissement de conflit d'adresse, c'est que l'adresse est encore
+    notée sur l'autre appli : corrige-la d'abord.
+
+12. **Vérifie** : ouvre `https://compta.tondomaine.fr`, connecte-toi, regarde tes sociétés. Si
     l'ancienne page s'affiche encore, recharge-la (Ctrl + F5).
-11. **Fais une première copie de la v2** : bloc
+13. **Fais une première copie de la v2** : bloc
     [Faire une copie maintenant](#faire-une-copie-maintenant).
 
 Ensuite, dis aux personnes concernées que c'est fait. Pour elles, rien ne change : même adresse,
@@ -312,8 +340,10 @@ seulement à se reconnecter une fois.
 **Après la bascule, ne relance plus jamais la reprise.** Avec `--remplacer`, elle remettrait les
 données de la v1 à la place de tout ce qui a été saisi depuis.
 
-**Ne supprime ni la v1 ni son volume.** Laisse la v1 arrêtée dans Coolify tant que tu n'es pas
-sûr de toi, par exemple jusqu'à ta prochaine déclaration de TVA faite avec la v2.
+**Ne supprime rien de la v1** tant que tu n'es pas sûr de toi, par exemple jusqu'à ta prochaine
+déclaration de TVA faite avec la v2 : ni l'appli v1 dans Coolify (laisse-la arrêtée), ni son
+volume, ni ses fichiers dans le dépôt GitHub (`server.js`, `public/`, `Dockerfile`). Coolify a
+besoin des trois pour la relancer.
 
 ## Revenir à la v1
 
@@ -322,17 +352,40 @@ sûr de toi, par exemple jusqu'à ta prochaine déclaration de TVA faite avec la
 **Après la bascule**, la v1 est arrêtée, avec toutes ses données telles qu'elles étaient au
 moment de l'arrêt. Pour y revenir :
 
-1. dans la v2, service **web**, champ **Domains** : remets `https://v2.compta.tondomaine.fr:3000`,
-   puis **Redeploy** ;
-2. dans la v1, champ **Domains** : remets `https://compta.tondomaine.fr` ;
-3. dans la v1, clique sur **Start** (ou **Deploy**).
+1. dans la v2, page **Domains**, service **web** : remets `v2.compta.tondomaine.fr` (port
+   `3000`), puis clique sur **Redeploy** ;
+2. dans la v1, page **Domains** : remets `compta.tondomaine.fr` ;
+3. dans la v1, clique sur **Deploy**.
 
-La v1 repart exactement où elle s'était arrêtée.
+La v1 repart exactement où elle s'était arrêtée. Si tu restes sur la v1, remets aussi son
+réglage **Auto deploy** comme avant.
 
 **Attention** : ce qui a été saisi dans la v2 après la bascule n'est pas dans la v1. Il n'existe
 pas de retour automatique des données de la v2 vers la v1 : il faudrait les saisir à nouveau.
 La v2 reste consultable à son adresse de test pour les retrouver. C'est pour cela qu'il vaut
 mieux décider vite, dans les premiers jours.
+
+### Si le volume de la v1 a disparu
+
+Cela ne doit pas arriver. Mais si le volume de la v1 a été effacé, toutes ses données sont dans
+la copie faite le jour de la bascule (`~/copies-compta/v1-…tar.gz`). La v1 étant arrêtée, donne
+le nom complet de son volume (dans Coolify : la v1, page **Persistent Storage**) et le nom de la
+copie :
+
+```bash
+V1=le-nom-complet-du-volume
+COPIE_V1=~/copies-compta/v1-2027-01-15.tar.gz
+```
+
+<!-- commandes : restaurer-v1 -->
+
+```bash
+gunzip -t "$COPIE_V1" \
+  && docker run --rm -i -v "$V1":/d alpine tar xzf - -C /d < "$COPIE_V1" \
+  && echo "Données de la v1 remises dans leur volume."
+```
+
+Puis reprends les trois points ci-dessus.
 
 ## Les sauvegardes de la v2
 
@@ -340,8 +393,8 @@ mieux décider vite, dans les premiers jours.
 
 Le service `sauvegarde` fait **une copie de la base par jour**, comme le dossier `sauvegardes` de
 la v1. La copie est faite au début de la journée : elle contient donc les données de la veille
-au soir. Les copies de plus d'un mois sont effacées, sauf celle du 1er de chaque mois, qui est
-gardée sans limite.
+au soir. La toute première est faite dès que la v2 a démarré. Les copies de plus d'un mois sont
+effacées, sauf celle du 1er de chaque mois, qui est gardée sans limite.
 
 Pour voir les copies :
 
@@ -355,9 +408,16 @@ Dans Coolify, le service `sauvegarde` passe à l'état « unhealthy » si aucune
 depuis deux jours : c'est le signe qu'il faut regarder ses **Logs**.
 
 Ces copies sont sur le même VPS que la v2 : elles protègent d'une erreur de saisie, pas d'une
-panne du VPS. **Garde aussi une copie ailleurs.** Le plus simple est d'activer l'option
-**Backup automatisé** du VPS dans l'espace client OVH. Sinon, fais une copie de temps en temps
-avec le bloc ci-dessous et rapatrie-la sur ton ordinateur.
+panne du VPS. **Garde aussi une copie ailleurs.** Trois façons de faire, de la plus simple à la
+plus manuelle :
+
+- activer l'option **Backup automatisé** du VPS dans l'espace client OVH ;
+- si ta version de Coolify a une page **Backups** dans l'appli : y ajouter une sauvegarde
+  (**Storage backups**) du volume dont le nom finit par `_sauvegardes` et une autre du volume
+  qui finit par `_fichiers`, vers un stockage extérieur. Ne choisis pas le volume `_postgres` :
+  l'archive d'une base en marche peut être inutilisable, et le volume `_sauvegardes` est là pour
+  ça ;
+- faire une copie de temps en temps avec le bloc ci-dessous, et la rapatrier sur ton ordinateur.
 
 ### Faire une copie maintenant
 
@@ -402,7 +462,9 @@ gunzip -t "$COPIE_FICHIERS" \
   && echo "Fichiers remis en place."
 ```
 
-Puis la base. Le site est arrêté pendant l'opération, qui dure moins d'une minute :
+Puis la base. Le site est arrêté pendant l'opération, qui dure moins d'une minute. La copie est
+chargée d'un seul coup : si une erreur s'affiche, la base reste vide et rien ne redémarre.
+Corrige (le plus souvent, un mauvais nom de fichier) et recolle le bloc.
 
 ```bash
 COPIE_BASE=~/copies-compta/base-2027-01-15.sql.gz
@@ -415,7 +477,7 @@ gunzip -t "$COPIE_BASE" \
   && docker stop "$SITE" "$API" \
   && docker exec "$BASE" dropdb -U compta --force compta \
   && docker exec "$BASE" createdb -U compta compta \
-  && gunzip -c "$COPIE_BASE" | docker exec -i "$BASE" psql -U compta -d compta -q -v ON_ERROR_STOP=1 \
+  && gunzip -c "$COPIE_BASE" | docker exec -i "$BASE" psql -U compta -d compta -q -1 -v ON_ERROR_STOP=1 > /dev/null \
   && docker exec "$MEMOIRE" redis-cli flushall \
   && docker start "$API" "$SITE" \
   && echo "Base remise en place : la v2 redémarre."
@@ -437,17 +499,17 @@ elle-même sa base à jour. Tes données, dans les volumes, ne sont pas touchée
 
 ## Si ça ne marche pas
 
-| Ce que tu vois                                                                                 | Ce qu'il faut faire                                                                                                             |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Coolify refuse de déployer et parle de `POSTGRES_PASSWORD`, `AUTH_SECRET` ou `COMPTA_PASSWORD` | Une de ces trois variables est vide : remplis-la dans **Environment Variables**.                                                |
-| Page « no available server » ou « Bad Gateway »                                                | Le site n'a pas démarré, ou le `:3000` manque à la fin de l'adresse du service **web**. Regarde l'onglet **Logs**.              |
-| Le bloc « Retrouve la v2 » n'affiche pas cinq identifiants                                     | La v2 n'est pas complètement démarrée. Regarde son état et ses **Logs** dans Coolify, puis recolle le bloc.                     |
-| « No such volume »                                                                             | Le nom du volume de la v1 n'est pas le bon : `docker volume ls` affiche les noms.                                               |
-| La reprise répond que le dossier « ne ressemble pas aux données de la v1 »                     | La copie est vide : le nom du volume n'était pas le bon. Reprends au [point 3](#3-donne-le-nom-du-volume-de-la-v1).             |
-| « La société … a été modifiée pendant la reprise »                                             | Quelqu'un utilisait la v2 au même moment. Rien n'a été écrit : relance la commande.                                             |
-| `REPRISE REFUSÉE`                                                                              | Voir [Si la reprise est refusée](#si-la-reprise-est-refusée).                                                                   |
-| Après la reprise, le téléphone de double authentification n'est plus reconnu                   | `COMPTA_2FA` n'a pas la même valeur que dans la v1, ou `AUTH_SECRET` a été changé depuis la reprise : remets l'ancienne valeur. |
-| Tu as oublié le mot de passe de l'administrateur principal                                     | Change `COMPTA_PASSWORD` dans **Environment Variables**, puis **Redeploy**.                                                     |
+| Ce que tu vois                                                                                        | Ce qu'il faut faire                                                                                                              |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Coolify refuse de déployer, ou le déploiement s'arrête sur « required variable … is missing a value » | `POSTGRES_PASSWORD`, `AUTH_SECRET` ou `COMPTA_PASSWORD` est vide : remplis-la dans **Environment Variables**, puis **Redeploy**. |
+| Page « no available server » ou « Bad Gateway »                                                       | Le site n'a pas démarré, ou le `:3000` manque à la fin de l'adresse du service **web**. Regarde l'onglet **Logs**.               |
+| Le bloc « Retrouve la v2 » n'affiche pas cinq identifiants                                            | La v2 n'est pas complètement démarrée. Regarde son état et ses **Logs** dans Coolify, puis recolle le bloc.                      |
+| Le bloc « Retrouve le volume de la v1 » n'affiche aucun nom, ou plusieurs                             | Recopie le nom complet du volume depuis la page **Persistent Storage** de la v1 : `V1=le-nom-complet`.                           |
+| La reprise répond que le dossier « ne ressemble pas aux données de la v1 »                            | La copie est vide : le volume n'était pas le bon. Reprends au [point 3](#3-retrouve-le-volume-de-la-v1).                         |
+| « La société … a été modifiée pendant la reprise »                                                    | Quelqu'un utilisait la v2 au même moment. Rien n'a été écrit : relance la commande.                                              |
+| `REPRISE REFUSÉE`                                                                                     | Voir [Si la reprise est refusée](#si-la-reprise-est-refusée).                                                                    |
+| Après la reprise, le téléphone de double authentification n'est plus reconnu                          | `COMPTA_2FA` n'a pas la même valeur que dans la v1, ou `AUTH_SECRET` a été changé depuis la reprise : remets l'ancienne valeur.  |
+| Tu as oublié le mot de passe de l'administrateur principal                                            | Change `COMPTA_PASSWORD` dans **Environment Variables**, puis **Redeploy**.                                                      |
 
 ## Ce qui est vérifié automatiquement, et ce qui ne l'est pas
 
@@ -458,10 +520,15 @@ inventées, **en tapant les commandes de ce guide telles qu'elles sont écrites 
    fichier) ;
 2. elle est arrêtée, ses données sont copiées, puis reprises dans la v2 ;
 3. la v2 est interrogée : mêmes fiches, même mot de passe, mêmes droits, même fichier ;
-4. la v2 est sauvegardée, vidée, puis remise en place à partir de sa copie, et interrogée à
+4. la copie automatique du jour est relue : elle contient bien les données reprises ;
+5. la v2 est sauvegardée, vidée, puis remise en place à partir de sa copie, et interrogée à
    nouveau ;
-5. la v1 est relancée : elle rend exactement les mêmes données qu'avant.
+6. la v1 est relancée : elle rend exactement les mêmes données qu'avant ;
+7. le volume de la v1 est effacé, reconstruit à partir de sa copie, et la v1 relancée rend
+   encore les mêmes données.
 
-Ce qui n'a **pas** pu être essayé automatiquement : les écrans de Coolify eux-mêmes (les noms des
-boutons et des champs peuvent changer un peu d'une version de Coolify à l'autre) et ton VPS. C'est
-pour cela que la v2 s'installe d'abord à une adresse de test.
+Ce qui n'a **pas** pu être essayé automatiquement : les écrans de Coolify eux-mêmes, et ton VPS.
+Les écrans et le comportement de Coolify (noms des volumes, variables obligatoires, bouton
+**Stop**) sont décrits d'après sa documentation officielle et son code de décembre 2026 : sur ta
+version, le nom d'un bouton ou d'un champ peut être un peu différent. C'est pour cela que la v2
+s'installe d'abord à une adresse de test.

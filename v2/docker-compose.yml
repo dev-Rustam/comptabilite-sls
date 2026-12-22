@@ -7,6 +7,10 @@
 #
 # Les secrets ne sont jamais écrits ici : ils viennent des variables
 # d'environnement (écran « Environment Variables » de Coolify, ou fichier `.env`).
+# Le signe `:?` après le nom d'une variable veut dire « obligatoire » : sans elle,
+# rien ne démarre, et Coolify la signale tant qu'elle est vide. `.env.example`
+# explique chacune d'elles. Il n'y a volontairement pas de texte après le `?` :
+# les anciennes versions de Coolify le prendraient pour la valeur de la variable.
 
 services:
   postgres:
@@ -15,7 +19,8 @@ services:
     environment:
       POSTGRES_DB: compta
       POSTGRES_USER: compta
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Choisis le mot de passe de la base dans POSTGRES_PASSWORD}
+      # obligatoire : le mot de passe de la base (lettres et chiffres seulement)
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
     volumes:
       - postgres:/var/lib/postgresql/data
     healthcheck:
@@ -27,9 +32,12 @@ services:
 
   # Une copie de la base par jour, comme le dossier « sauvegardes » de la v1.
   # La copie du jour est faite au premier passage de la journée (donc avec les
-  # données de la veille au soir). Pour ne pas remplir le disque, les copies de
-  # plus d'un mois sont effacées, sauf celle du 1er de chaque mois, gardée sans
-  # limite. Le service passe « unhealthy » si aucune copie n'a moins de deux jours.
+  # données de la veille au soir). Elle attend que l'API ait créé les tables de
+  # la base, et qu'elle ne soit pas en train de les modifier (mise à jour) : une
+  # copie prise à ce moment-là ne pourrait pas être remise en place telle quelle.
+  # Pour ne pas remplir le disque, les copies de plus d'un mois sont effacées,
+  # sauf celle du 1er de chaque mois, gardée sans limite. Le service passe
+  # « unhealthy » si aucune copie n'a moins de deux jours.
   # BASCULE.md explique comment récupérer les copies et comment en restaurer une.
   sauvegarde:
     image: postgres:16-alpine
@@ -41,25 +49,39 @@ services:
       PGHOST: postgres
       PGUSER: compta
       PGDATABASE: compta
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Choisis le mot de passe de la base dans POSTGRES_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
     volumes:
       - sauvegardes:/sauvegardes
     entrypoint: ['/bin/sh', '-c']
     command:
       - |
         trap 'exit 0' TERM INT
+        dite=""
         while true; do
           copie="/sauvegardes/compta-$$(date +%F).sql.gz"
           attente=3600
           if [ ! -s "$$copie" ]; then
-            if pg_dump --no-owner --compress=6 --file="$$copie.en-cours"; then
-              mv "$$copie.en-cours" "$$copie"
-              echo "Copie de la base faite : $$copie"
-            else
-              rm -f "$$copie.en-cours"
-              attente=60
-              echo "Copie de la base impossible pour l'instant : nouvel essai dans une minute."
-            fi
+            # deux nombres : les mises à jour de la base terminées, puis celles en cours
+            etat="$$(psql -Atqc "select count(*) filter (where finished_at is not null) || ' ' || count(*) filter (where finished_at is null and started_at > now() - interval '5 minutes') from _prisma_migrations" 2> /dev/null)"
+            case "$$etat" in
+              '' | '0 '* | *' '[1-9]*)
+                attente=15
+                if pg_isready -q; then raison="l'API prépare les tables de la base"; else raison="la base est injoignable"; fi
+                [ "$$raison" = "$$dite" ] || echo "Pas de copie pour l'instant : $$raison. Nouvel essai toutes les 15 secondes."
+                dite="$$raison"
+                ;;
+              *)
+                dite=""
+                if pg_dump --no-owner --compress=6 --file="$$copie.en-cours"; then
+                  mv "$$copie.en-cours" "$$copie"
+                  echo "Copie de la base faite : $$copie"
+                else
+                  rm -f "$$copie.en-cours"
+                  attente=60
+                  echo "Copie de la base impossible pour l'instant : nouvel essai dans une minute."
+                fi
+                ;;
+            esac
           fi
           find /sauvegardes -name 'compta-*.sql.gz' ! -name 'compta-*-01.sql.gz' -mtime +31 -delete
           sleep "$$attente" &
@@ -71,7 +93,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      # au tout premier démarrage, la première copie attend l'API
+      start_period: 120s
 
   redis:
     image: redis:7-alpine
@@ -102,8 +125,10 @@ services:
       # mot de passe en lettres et chiffres seulement : il est repris dans cette adresse
       DATABASE_URL: postgresql://compta:${POSTGRES_PASSWORD}@postgres:5432/compta
       REDIS_URL: redis://redis:6379
-      AUTH_SECRET: ${AUTH_SECRET:?Crée le secret de l'application dans AUTH_SECRET (openssl rand -base64 32)}
-      COMPTA_PASSWORD: ${COMPTA_PASSWORD:?Choisis le mot de passe de l'administrateur principal dans COMPTA_PASSWORD (10 caractères au moins)}
+      # obligatoire : le secret de l'application, 32 caractères au moins
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      # obligatoire : le mot de passe de l'administrateur principal, 10 caractères au moins
+      COMPTA_PASSWORD: ${COMPTA_PASSWORD:?}
       COMPTA_INSCRIPTION: ${COMPTA_INSCRIPTION:-1}
       COMPTA_2FA: ${COMPTA_2FA:-0}
       # facultatif : banque Qonto, et lecture des justificatifs par l'IA
@@ -113,6 +138,9 @@ services:
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       # fichiers déposés : sur le volume, hors de l'image et hors du dossier web
       COMPTA_DATA: /data
+      # fixé ici : Coolify donne les mêmes variables à tous les services, et une
+      # variable PORT commune ferait écouter l'API ailleurs que là où le site l'appelle
+      PORT: '3001'
     volumes:
       - fichiers:/data
     expose:
@@ -129,9 +157,11 @@ services:
     environment:
       # le même secret que l'API : il protège le cookie de session et signe
       # l'adresse du visiteur que le site transmet à l'API
-      AUTH_SECRET: ${AUTH_SECRET:?Crée le secret de l'application dans AUTH_SECRET (openssl rand -base64 32)}
+      AUTH_SECRET: ${AUTH_SECRET:?}
       # l'API n'est jamais publiée : seul le site lui parle, sur le réseau interne
       API_URL: http://api:3001
+      # fixé ici, pour la même raison que le port de l'API
+      PORT: '3000'
     expose:
       - '3000'
 
