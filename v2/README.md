@@ -12,7 +12,7 @@ production.
 | 1     | Fondations : monorepo, base de données, Docker, vérifications automatiques | faite   |
 | 2     | Moteur comptable : tous les calculs de la v1, au centime près              | faite   |
 | 3     | API : comptes, sociétés, fichiers, banque, lecture des justificatifs       | faite   |
-| 4     | Écrans : les 12 onglets, utilisables sur téléphone                         | à faire |
+| 4     | Écrans : les 12 onglets, utilisables sur téléphone                         | faite   |
 | 5     | Migration des données de la v1, déploiement et bascule                     | à faire |
 
 ## Ce qu'il y a dans ce dossier
@@ -21,20 +21,21 @@ production.
 v2/
   packages/engine/     moteur comptable en TypeScript pur (ni web, ni base de données)
   apps/api/            API : NestJS, Prisma (PostgreSQL), Redis et BullMQ (tâches de fond)
-  apps/web/            site : Next.js, Tailwind CSS, shadcn/ui
+  apps/web/            site : Next.js, Tailwind CSS, shadcn/ui, Auth.js, Recharts
+  apps/web/e2e/        parcours de bout en bout, joués dans un vrai navigateur (Playwright)
   docker-compose.yml   base, Redis, API et site, déployables par Coolify
   .env.example         la liste des variables d'environnement
 ```
 
 Les vérifications automatiques sont dans `.github/workflows/v2.yml` (à la racine du dépôt).
-Elles tournent à chaque pull request : types, lint, tests, puis construction et démarrage des
-images Docker.
+Elles tournent à chaque pull request : types, lint, tests, parcours dans un vrai navigateur,
+puis construction et démarrage des images Docker.
 
 ## Le moteur comptable (`packages/engine`)
 
 C'est le cœur de l'application : tout ce que la v1 calculait dans le navigateur, réécrit en
 TypeScript strict, sans aucune dépendance (ni web, ni base de données, ni bibliothèque).
-L'API et le site s'en serviront tous les deux.
+L'API et le site s'en servent tous les deux.
 
 | Sujet                     | Fichiers de `src/`                                                    |
 | ------------------------- | --------------------------------------------------------------------- |
@@ -103,7 +104,7 @@ Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
 
 L'API est le seul programme qui touche à la base de données et aux fichiers. Elle vérifie les
 droits **à chaque requête**, range les données de chaque société, fait les calculs avec le
-moteur et lance les tâches de fond. Le site (étape 4) ne fera que lui parler.
+moteur et lance les tâches de fond. Le site ne fait que lui parler.
 
 ### Ce qu'elle sait faire
 
@@ -221,6 +222,110 @@ données inventées :
 13. **Journal de sécurité** : effacé au bout de 12 mois (recommandation de la CNIL sur la
     journalisation : entre six mois et un an).
 
+## Le site (`apps/web`)
+
+Ce sont les écrans : la connexion, la création de compte et les 12 onglets de la v1 (Accueil,
+Ventes, Achats et imports, Stock, Banque, Justificatifs, Social, Documents, TVA, Résultat,
+Comptabilité, Société), avec les mêmes mots, les mêmes couleurs et les mêmes chiffres.
+
+- **Chaque onglet a son adresse** : `/s/<société>/<onglet>`. On peut donc garder un onglet en
+  favori ou revenir en arrière. Choisir une autre société l'ouvre dans un nouvel onglet du
+  navigateur, comme en v1.
+- **Les écrans calculent avec le moteur**, dans le navigateur, sur le dossier que l'API leur
+  donne : c'est immédiat, comme en v1, et ce sont exactement les mêmes calculs que ceux de l'API.
+  Ce qui est enregistré (et les PDF, les archives zip, la lecture des justificatifs) passe
+  toujours par l'API.
+- **Sur téléphone** (moins de 600 px de large), chaque liste devient une suite de fiches où
+  chaque valeur garde son titre, les onglets défilent sous le doigt et rien ne dépasse en
+  largeur.
+- **Partout** : tri en cliquant sur un titre de colonne, recherche sans accents ni majuscules,
+  filtre « montant minimum / maximum » sur la colonne choisie (`src/components/liste.tsx`).
+
+### Comment le site parle à l'API
+
+Le navigateur ne parle **qu'au site** ; l'API n'est jamais publiée sur Internet.
+
+1. À la connexion, le site donne le mot de passe à l'API. Si elle l'accepte, elle rend un jeton
+   de session que le site range dans un cookie chiffré (Auth.js) : `HttpOnly`, `Secure`,
+   `SameSite=Strict`, au nom préfixé par `__Host-`. Les scripts de la page ne peuvent pas le lire.
+2. Ensuite, tout passe par le relais `/api/compta/…` (`src/app/api/compta`) : il sort le jeton
+   du cookie, le joint à la demande et la passe à l'API, qui **revérifie la session et les
+   droits à chaque fois**. Une session fermée ou révoquée (« déconnecter tous mes autres
+   appareils », changement de mot de passe ou de rôle, accès retiré) est donc refusée à la
+   demande suivante.
+3. Le site transmet à l'API l'adresse du visiteur (la dernière de `X-Forwarded-For`, celle
+   qu'ajoute le proxy de Coolify), signée avec `AUTH_SECRET` : les limites d'essais de l'API
+   comptent bien par visiteur, et personne d'autre que le site ne peut se faire passer pour lui.
+
+Le relais ne laisse passer que les adresses utiles aux écrans, refuse toute écriture sans
+l'en-tête `X-Compta: 1` ou venue d'un autre site, et ne renvoie au navigateur que les en-têtes
+nécessaires.
+
+### En-têtes de sécurité
+
+Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politique de contenu
+**sans `unsafe-inline` pour les scripts** (un nonce différent à chaque page), `connect-src
+'self'`, `frame-ancestors 'none'`, `object-src 'none'`, HSTS en HTTPS, `Permissions-Policy`,
+`Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `X-Content-Type-Options`,
+`Referrer-Policy`. Les fichiers déposés sont servis par l'API avec leur propre bac à sable.
+
+### Les tests du site
+
+- **Tests unitaires** (`apps/web/test/`, `npm test`) : la politique de contenu et les
+  en-têtes, le relais (session, anti-CSRF, adresses permises, taille des envois), la signature
+  de l'adresse du visiteur (le même exemple est vérifié côté API), les listes (tri, recherche,
+  filtre), la recherche d'un compte du plan comptable, le QR code.
+- **Parcours de bout en bout** (`apps/web/e2e/`, `npm run e2e`) : Playwright lance l'API et le
+  site construits (le même serveur que dans l'image Docker), ouvre un vrai navigateur et joue
+  les parcours ci-dessous. Tout test échoue aussi si la page a une erreur de script ou si la
+  politique de contenu bloque quelque chose.
+
+| Fichier                   | Ce qui est joué                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connexion`               | renvoi à la connexion sans session, en-têtes de sécurité, mauvais mot de passe, cookie de session, déconnexion, écriture sans en-tête anti-CSRF refusée |
+| `inscription`             | création de compte ; **un client ne lit jamais une autre société ni ses fichiers** ; l'administrateur voit le compte et retire l'accès                  |
+| `double-authentification` | activation (clé et QR code), connexion avec le code, codes de secours                                                                                   |
+| `sessions`                | « déconnecter tous mes autres appareils », changement de mot de passe, journal des connexions                                                           |
+| `ventes`                  | factures, numérotation, recherche, filtre, tri, PDF, paiement, devis transformé en facture                                                              |
+| `achats-stock`            | import hors UE : TVA autoliquidée (44566 / 4452), droits de douane dans le coût moyen pondéré, marge                                                    |
+| `banque-justificatifs`    | relevé importé sans doublon, encaissement retrouvé, classement dans le plan de comptes, facture PDF lue, rattachée à son paiement puis passée en achat  |
+| `social`                  | fiche de salarié et bulletin : **24 h à 12,31 € donnent un net de 233,03 €**, PDF, registre du personnel                                                |
+| `comptabilite`            | une vente retrouvée dans l'accueil, la TVA, la CA3, le résultat, le FEC (18 colonnes, équilibré), la balance, le bilan équilibré                        |
+| `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, une société par onglet du navigateur              |
+| `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                |
+| `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                      |
+
+Pendant les parcours, la recherche par SIRET ne sort pas sur Internet : l'entreprise (inventée)
+est déposée d'avance dans le cache de l'annuaire. Chaque passage repart d'une base vide : le
+schéma PostgreSQL `parcours` et la base Redis n° 13 sont remis à zéro
+(`apps/api/scripts/table-rase-parcours.mjs`, qui refuse de toucher à autre chose).
+
+### Là où le site fait volontairement autrement que la v1
+
+1. **Une adresse par onglet** (la v1 gardait l'onglet ouvert dans le navigateur).
+2. **Plus aucun appel direct du navigateur vers l'extérieur** : la recherche par SIRET passe
+   par l'API, et le QR code de la double authentification est dessiné dans la page (la v1
+   demandait l'image à un autre site, qui voyait donc passer la clé).
+3. **Lecture des fichiers par le serveur** : PDF et photos des imports de ventes, relevés de
+   banque en PDF, relecture des anciens justificatifs. La v1 lisait les PDF dans le navigateur.
+4. **PDF et archives préparés par le serveur** : bulletins de paie, registre du personnel,
+   archives zip des documents. Ce sont les mêmes dessins que ceux de la v1, trait pour trait.
+5. **Enregistrements par lots** : l'import d'un relevé, d'une DSN ou « Valider les
+   propositions » partent en un seul envoi (la v1 enregistrait ligne par ligne).
+6. **Recherche d'un compte** : une liste où l'on tape le numéro ou quelques lettres, sans
+   accents ni majuscules, sur tout le plan de comptes 2026.
+7. **Suppressions en deux clics** (« Supprimer », puis « Confirmer la suppression ») aussi pour
+   une immobilisation, une écriture de fin d'année et un document, que la v1 supprimait d'un
+   seul clic. Retirer l'accès d'un compte reste en un clic, comme en v1.
+8. **Sécurité** : un bouton « Changer mon mot de passe » ; le journal montre aussi les actions
+   sensibles (compte créé, rôle changé, accès retiré, double authentification…).
+9. **Justificatifs** : quand un dépôt est refusé, la raison reste affichée à côté du résumé.
+   **Plaquette pour la banque** : le texte de présentation part avec la demande de
+   téléchargement, un compte en lecture seule peut donc la créer, comme en v1.
+10. **Détails d'affichage** : les mois se trient dans l'ordre du calendrier ; les lignes de
+    total gardent une marge sur téléphone ; les cookies de session sont `Secure`, donc le site
+    s'ouvre en HTTPS, ou sur `http://localhost` avec Chrome, Edge ou Firefox.
+
 ## Les règles du projet
 
 - **La v1 est la référence.** Chaque calcul de la v2 doit donner le même résultat que la v1, au
@@ -240,8 +345,8 @@ données inventées :
 
 ## Travailler sur la v2
 
-Il faut Node.js 22 et, pour les tests de l'API, PostgreSQL 16 et Redis 7 (par exemple avec
-Docker).
+Il faut Node.js 22 et, pour les tests de l'API et les parcours, PostgreSQL 16 et Redis 7 (par
+exemple avec Docker).
 
 ```bash
 cd v2
@@ -261,6 +366,11 @@ export COMPTA_PASSWORD="un mot de passe d'au moins 10 caractères"
 npm run db:deploy           # crée les tables
 ```
 
+Le site lit deux variables : `AUTH_SECRET` (la même valeur que l'API, sinon elle refuse ses
+demandes) et `API_URL` (l'adresse de l'API, `http://localhost:3001` par défaut). Lance
+`npm run dev:api` et `npm run dev:web` dans deux terminaux qui ont ces variables, puis ouvre
+http://localhost:3000.
+
 Pour lire les photos et les scans, l'API se sert de Tesseract, Poppler et ImageMagick. Ils
 sont dans son image Docker ; sans conteneur, sur Debian ou Ubuntu :
 
@@ -276,6 +386,7 @@ Les commandes de tous les jours :
 | `npm run lint`      | vérifie le style et les erreurs courantes                              |
 | `npm test`          | lance tous les tests (ceux de l'API ont besoin de la base et de Redis) |
 | `npm run verifier`  | mise en forme, types, lint et tests d'un coup                          |
+| `npm run e2e`       | construit tout, puis joue les parcours dans un vrai navigateur         |
 | `npm run dev:api`   | lance l'API sur http://localhost:3001                                  |
 | `npm run dev:web`   | lance le site sur http://localhost:3000                                |
 | `npm run build`     | construit le moteur, l'API et le site                                  |
@@ -283,6 +394,14 @@ Les commandes de tous les jours :
 
 Les tests de l'API ne salissent pas la base : ils créent un schéma PostgreSQL à part, y
 appliquent les migrations, et le suppriment à la fin.
+
+Les parcours (`npm run e2e`) ont besoin de `DATABASE_URL` et `REDIS_URL`, et du navigateur de
+Playwright, à installer une fois : `npx playwright install chromium`. Ils lancent eux-mêmes
+l'API (port 3201) et le site (port 3200), avec des réglages inventés pour l'occasion, dans le
+schéma `parcours` de la base et la base Redis n° 13 : ni tes données de développement ni une
+installation ne sont touchées. Pour ne jouer qu'un fichier :
+`npm run e2e -- e2e/ventes.spec.ts`. En cas d'échec, une capture d'écran est rangée dans
+`apps/web/test-results/`.
 
 ### Changer la base de données
 
@@ -314,5 +433,13 @@ COMPTA_PASSWORD="le mot de passe de l'administrateur" node scripts/essai-api.mjs
 
 GitHub Actions lance ce même essai dans l'image Docker, avec en plus la lecture d'une photo par
 OCR.
+
+Même chose pour le site et son lien avec l'API (page de connexion, connexion à travers le
+site, lecture du dossier, écriture sans en-tête anti-CSRF refusée) :
+
+```bash
+cd v2/apps/web
+COMPTA_PASSWORD="le mot de passe de l'administrateur" node scripts/essai-site.mjs
+```
 
 Le déploiement sur Coolify et la bascule depuis la v1 seront décrits pas à pas à l'étape 5.

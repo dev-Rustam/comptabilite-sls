@@ -1,0 +1,64 @@
+/** Ce que l'API dit du compte connecté (`GET /moi`). */
+export interface Moi {
+  login: string;
+  nom: string;
+  role: 'superadmin' | 'client' | 'comptable';
+  /** Administrateur principal (identifiant vide à la connexion). */
+  principal: boolean;
+  lecture: boolean;
+  /** Les sociétés que ce compte peut ouvrir. */
+  societes: ResumeSociete[];
+}
+
+export interface ResumeSociete {
+  id: string;
+  nom: string;
+  siret: string;
+}
+
+/** Identifiant d'une société : `main` ou un identifiant créé par l'API. */
+export const ID_SOCIETE = /^(main|[a-z0-9]{6,24})$/;
+
+/** Les onglets, dans l'ordre de la v1. Le premier (Accueil) est la page de la société elle-même. */
+export const ONGLETS = [
+  ['', 'Accueil'],
+  ['ventes', 'Ventes'],
+  ['achats', 'Achats et imports'],
+  ['stock', 'Stock'],
+  ['banque', 'Banque'],
+  ['justificatifs', 'Justificatifs'],
+  ['social', 'Social'],
+  ['documents', 'Documents'],
+  ['tva', 'TVA'],
+  ['resultat', 'Résultat'],
+  ['comptabilite', 'Comptabilité'],
+  ['societe', 'Société'],
+] as const;
+
+export type Onglet = (typeof ONGLETS)[number][0];
+
+/**
+ * Les noms d'onglets que le moteur met dans ses phrases cliquables (ceux de la
+ * v1 : `data-go="pieces"`), et la page qui leur correspond.
+ */
+const ONGLETS_V1: Readonly<Record<string, Onglet>> = {
+  accueil: '',
+  ventes: 'ventes',
+  achats: 'achats',
+  stock: 'stock',
+  banque: 'banque',
+  pieces: 'justificatifs',
+  social: 'social',
+  paie: 'social',
+  docs: 'documents',
+  tva: 'tva',
+  resultat: 'resultat',
+  export: 'comptabilite',
+  societe: 'societe',
+};
+
+/** Adresse d'un onglet d'une société. */
+export const adresseOnglet = (societeId: string, onglet: string): string => {
+  const page = ONGLETS_V1[onglet] ?? (ONGLETS.some(([o]) => o === onglet) ? onglet : '');
+  return `/s/${societeId}${page ? '/' + page : ''}`;
+};

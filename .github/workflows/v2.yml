@@ -111,6 +111,67 @@ jobs:
       - name: Construire l'API et le site
         run: npm run build
 
+  parcours:
+    name: Parcours
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: compta_test
+          POSTGRES_USER: compta
+          # base jetable, créée pour cette exécution et détruite ensuite
+          POSTGRES_PASSWORD: compta
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U compta -d compta_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://compta:compta@localhost:5432/compta_test
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: v2/.nvmrc
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - name: Installer les outils de lecture des justificatifs (OCR, PDF, images)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fra tesseract-ocr-eng poppler-utils imagemagick
+      - name: Installer les paquets
+        run: npm ci
+      - name: Générer le client Prisma
+        run: npm run db:generate
+      - name: Installer le navigateur des parcours (Chromium)
+        run: npx playwright install --with-deps chromium
+      - name: Construire l'API et le site
+        run: npm run build
+      - name: Parcours de bout en bout dans un vrai navigateur
+        run: npm run e2e -w @compta/web -- --trace off
+      - name: Garder les captures d'écran en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parcours-captures
+          path: v2/apps/web/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
   docker:
     name: Docker
     runs-on: ubuntu-24.04
@@ -136,6 +197,8 @@ jobs:
         run: |
           docker compose cp apps/api/test/donnees/ticket.png api:/tmp/ticket.png
           docker compose exec -T -e ESSAI_PHOTO=/tmp/ticket.png api node --input-type=module - < apps/api/scripts/essai-api.mjs
+      - name: Essayer le site dans son image (connexion à travers le site, dossier lu dans l'API)
+        run: docker compose exec -T -e COMPTA_PASSWORD="$COMPTA_PASSWORD" web node --input-type=module - < apps/web/scripts/essai-site.mjs
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose logs --no-color

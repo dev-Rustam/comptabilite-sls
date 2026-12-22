@@ -19,6 +19,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run build -w @compta/engine && npm run test --workspaces --if-present",
+    "e2e": "npm run build && npm run e2e -w @compta/web --",
     "db:generate": "npm run db:generate -w @compta/api",
     "db:migrate": "npm run db:migrate -w @compta/api",
     "db:deploy": "npm run db:deploy -w @compta/api",

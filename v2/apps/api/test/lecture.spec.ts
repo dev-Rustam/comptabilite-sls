@@ -660,6 +660,41 @@ describe('lecture des justificatifs par l’API', () => {
     expect(ia.appels).toHaveLength(0);
   });
 
+  it('lit un fichier sans rien enregistrer (import des factures de vente)', async () => {
+    const fichier = await deposer(
+      clientA,
+      a,
+      'Vente à importer.pdf',
+      facturePdf(FACTURE),
+      'application/pdf',
+    );
+    const avant = await dossier(admin, a);
+    const r = await clientA.post(`/societes/${a}/lecture`, { fichier }).expect(200);
+    expect(r.body).toMatchObject({
+      status: 'lue',
+      numero: 'FA-2026-0412',
+      date: '2026-03-02',
+      ht: 299.9,
+      tva: 59.98,
+      ttc: 359.88,
+      par: 'lecture du PDF',
+    });
+    // rien n'a été créé ni modifié : ni justificatif, ni rattachement
+    expect(await dossier(admin, a)).toEqual(avant);
+
+    for (const corps of [
+      {},
+      { fichier: { id: '../../etc/passwd', nom: 'x.pdf' } },
+      { fichier }.fichier,
+    ]) {
+      const refus = await clientA.post(`/societes/${a}/lecture`, corps);
+      expect({ statut: refus.status, code: (refus.body as { error: string }).error }).toEqual({
+        statut: 400,
+        code: 'invalid_argument',
+      });
+    }
+  });
+
   it('une facture électronique XML donne ses montants exacts', async () => {
     const fichier = await deposer(clientA, a, 'facture.xml', XML_UBL, 'text/xml');
     const r = (await clientA.post(`/societes/${a}/justificatifs`, { fichier }).expect(200))
@@ -1476,6 +1511,7 @@ describe('lecture des justificatifs par l’API', () => {
         ['post', `/societes/${b}/ia/lire`, { fileId: chezB.id }],
         ['get', `/societes/${b}/ocr/${chezB.id}`, undefined],
         ['post', `/societes/${b}/justificatifs`, { fichier: chezB }],
+        ['post', `/societes/${b}/lecture`, { fichier: chezB }],
         ['post', `/societes/${b}/justificatifs/relire-anciens`, undefined],
         ['post', `/societes/${b}/justificatifs/p1/relire`, undefined],
         ['post', `/societes/${b}/banque/releve`, undefined],
@@ -1499,6 +1535,11 @@ describe('lecture des justificatifs par l’API', () => {
         corps: { error: 'not_found', message: 'Fichier introuvable' },
       });
       expect((await dossier(admin, a)).pieces.some((p) => p.fileId === chezB.id)).toBe(false);
+      const lu = await clientA.post(`/societes/${a}/lecture`, { fichier: chezB });
+      expect({ statut: lu.status, corps: lu.body }).toEqual({
+        statut: 404,
+        corps: { error: 'not_found', message: 'Fichier introuvable' },
+      });
 
       expect(await dossier(admin, b)).toEqual(avant);
       expect(ia.appels).toHaveLength(0);
@@ -1519,6 +1560,7 @@ describe('lecture des justificatifs par l’API', () => {
         await anonyme.get(`/societes/${a}/ocr/${fichier.id}`),
         await anonyme.post(`/societes/${a}/ia/lire`, { fileId: fichier.id }),
         await anonyme.post(`/societes/${a}/justificatifs`, { fichier }),
+        await anonyme.post(`/societes/${a}/lecture`, { fichier }),
         await anonyme.post(`/societes/${a}/banque/releve`),
       ]) {
         expect({ statut: r.status, corps: r.body }).toEqual({
@@ -1531,6 +1573,7 @@ describe('lecture des justificatifs par l’API', () => {
       for (const r of [
         await lecteurA.post(`/societes/${a}/ia/lire`, { fileId: fichier.id }),
         await lecteurA.post(`/societes/${a}/justificatifs`, { fichier }),
+        await lecteurA.post(`/societes/${a}/lecture`, { fichier }),
         await lecteurA.post(`/societes/${a}/justificatifs/relire-anciens`),
         await lecteurA.post(`/societes/${a}/justificatifs/p1/relire`),
         await lecteurA.post(`/societes/${a}/banque/releve`),

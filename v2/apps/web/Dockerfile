@@ -11,14 +11,16 @@ COPY package.json package-lock.json .npmrc ./
 COPY packages/engine/package.json packages/engine/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
-RUN npm ci --workspace @compta/web --include-workspace-root
+RUN npm ci --workspace @compta/engine --workspace @compta/web --include-workspace-root
 
-# ── construction ──
+# ── construction du moteur comptable (les écrans calculent avec lui) puis du site ──
 FROM deps AS build
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY tsconfig.base.json ./
+COPY packages/engine packages/engine
 COPY apps/web apps/web
-RUN npm run build --workspace @compta/web
+RUN npm run build --workspace @compta/engine \
+ && npm run build --workspace @compta/web
 
 # ── image finale : seulement ce dont Next a besoin pour tourner ──
 FROM base AS run
