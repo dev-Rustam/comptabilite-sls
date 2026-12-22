@@ -1,0 +1,467 @@
+/**
+ * Les données d'une société, telles que la v1 les stockait.
+ *
+ * Les noms des champs sont ceux de la v1 : le moteur reprend ses calculs à
+ * l'identique et les mêmes données servent à comparer les deux versions.
+ * Presque tout est facultatif, parce que d'anciennes fiches peuvent être
+ * incomplètes : le moteur les accepte comme la v1 les acceptait.
+ */
+import type { Nombre } from './nombres';
+import type { Taux } from './paie';
+
+/** Fichier joint (justificatif, facture importée…). */
+export interface FichierJoint {
+  id: string;
+  name?: string;
+}
+
+// ───────────── Ventes ─────────────
+
+export interface LigneVente {
+  desc?: string;
+  qte?: Nombre;
+  pu?: Nombre;
+  /** Produit du stock, s'il y en a un. */
+  pid?: string | null;
+}
+
+export interface Totaux {
+  ht?: Nombre;
+  tva?: Nombre;
+  ttc?: Nombre;
+}
+
+export interface Facture {
+  id: string;
+  numero?: string;
+  client?: string;
+  clientSiret?: string;
+  clientTva?: string;
+  clientAdr?: string;
+  /** AAAA-MM-JJ. */
+  date?: string;
+  echeance?: string;
+  /** Taux de TVA en % (vide = 20). */
+  taux?: Nombre;
+  lignes?: LigneVente[];
+  payee?: boolean;
+  datePaiement?: string;
+  relances?: string[];
+  devisNum?: string;
+  fichier?: FichierJoint | null;
+  importee?: boolean;
+  /** Totaux lus sur une facture importée : ils priment sur le calcul des lignes. */
+  totaux?: Totaux | null;
+}
+
+export interface Devis {
+  id: string;
+  numero?: string;
+  client?: string;
+  clientSiret?: string;
+  clientTva?: string;
+  clientAdr?: string;
+  date?: string;
+  validite?: string;
+  taux?: Nombre;
+  lignes?: LigneVente[];
+  /** envoye, accepte, refuse ou facture. */
+  statut?: string;
+  factureNum?: string;
+}
+
+export interface Client {
+  id: string;
+  nom?: string;
+  siret?: string;
+  tva?: string;
+  email?: string;
+  tel?: string;
+  adresse?: string;
+}
+
+// ───────────── Achats et stock ─────────────
+
+export interface ProduitAchete {
+  pid?: string;
+  qte?: Nombre;
+  montant?: Nombre;
+}
+
+export interface Achat {
+  id: string;
+  /** import (hors UE), france (France et UE) ou frais (transitaire, transport…). */
+  type?: string;
+  date?: string;
+  fournisseur?: string;
+  libelle?: string;
+  ht?: Nombre;
+  tva?: Nombre;
+  droits?: Nombre;
+  /** Import : base de la TVA et TVA autoliquidée. */
+  base?: Nombre;
+  tvaImport?: Nombre;
+  /** Catégorie comptable choisie. */
+  cat?: string;
+  justif?: FichierJoint | null;
+  produits?: ProduitAchete[];
+  /** Justificatif d'origine. */
+  pieceId?: string;
+}
+
+export interface Produit {
+  id: string;
+  nom?: string;
+  ref?: string;
+  prixVente?: Nombre;
+  seuil?: Nombre;
+  stockInit?: Nombre;
+  coutInit?: Nombre;
+}
+
+// ───────────── Banque et justificatifs ─────────────
+
+export interface Lien {
+  /** inv (facture), buy (achat) ou other (catégorie ou compte). */
+  type: string;
+  id: string;
+  /** Un virement pour plusieurs factures. */
+  ids?: string[];
+  auto?: boolean;
+  lab?: string;
+}
+
+export interface LigneBanque {
+  id: string;
+  date?: string;
+  libelle?: string;
+  /** Positif pour un encaissement, négatif pour une dépense. */
+  montant?: Nombre;
+  lien?: Lien | null;
+  justif?: (FichierJoint & { pieceId?: string }) | null;
+  qontoId?: string;
+  tva?: Nombre;
+  operation?: string;
+  note?: string;
+}
+
+export interface Piece {
+  id: string;
+  fileId?: string;
+  name?: string;
+  mime?: string;
+  ajoute?: string;
+  /** a_lire, lue, a_saisir ou erreur. */
+  status?: string;
+  err?: string;
+  /** achat, vente, avoir ou autre. */
+  sens?: string;
+  fournisseur?: string;
+  numero?: string;
+  date?: string;
+  echeance?: string;
+  ht?: Nombre;
+  tva?: Nombre;
+  ttc?: Nombre;
+  ttcGuess?: Nombre;
+  devise?: string;
+  description?: string;
+  categorie?: string;
+  fiable?: boolean | null;
+  par?: string;
+  texte?: string | null;
+  montants?: number[];
+  bankId?: string | null;
+  achatId?: string;
+  qontoAttachmentId?: string;
+  qontoInvoiceId?: string;
+  iaPaiement?: string | null;
+}
+
+// ───────────── Social ─────────────
+
+export interface VisiteMedicale {
+  k?: string;
+  date?: string;
+  type?: string;
+  avis?: string;
+  prochaine?: string;
+}
+
+export interface CarteBtp {
+  numero?: string;
+  demande?: string;
+  recue?: string;
+  expiration?: string;
+  desactivee?: boolean;
+}
+
+export interface Salarie {
+  id: string;
+  nom?: string;
+  emploi?: string;
+  classification?: string;
+  entree?: string;
+  sortie?: string;
+  contrat?: string;
+  /** noncadre ou cadre. */
+  statut?: string;
+  sexe?: string;
+  naissance?: string;
+  nationalite?: string;
+  titreType?: string;
+  titreNum?: string;
+  /** vip, vipa ou sir. */
+  suivi?: string;
+  secu?: string;
+  salaireBase?: Nombre;
+  heures?: Nombre;
+  tauxHoraire?: Nombre;
+  pas?: Nombre;
+  at?: Nombre;
+  mutuelleSal?: Nombre;
+  mutuellePat?: Nombre;
+  prevSalPct?: Nombre;
+  prevPatPct?: Nombre;
+  prevSal?: Nombre;
+  prevPat?: Nombre;
+  visites?: VisiteMedicale[];
+  carte?: CarteBtp | null;
+}
+
+/** Variables du mois saisies pour calculer un bulletin. */
+export interface VariablesPaie {
+  mois?: string;
+  hs25?: Nombre;
+  hs50?: Nombre;
+  prime?: Nombre;
+  absence?: Nombre;
+  datePaie?: string;
+}
+
+/** Une ligne de cotisation d'un bulletin. */
+export interface LigneBulletin {
+  /** Groupe : Santé, Retraite, Famille… */
+  g: string;
+  lab: string;
+  /** Base de calcul (vide pour un montant forfaitaire). */
+  base: number | null;
+  /** Taux salarié et employeur, en %. */
+  ts: number | null;
+  tp: number | null;
+  /** Part salarié et part employeur, en euros. */
+  s: number;
+  p: number;
+}
+
+/** Résultat du calcul d'un bulletin. */
+export interface DetailBulletin {
+  brut: number;
+  base: number;
+  hs25: number;
+  hs50: number;
+  prime: number;
+  abs: number;
+  heures: number;
+  tauxH: number;
+  lignes: LigneBulletin[];
+  cotSal: number;
+  cotPat: number;
+  netAvant: number;
+  netImp: number;
+  /** Taux de l'impôt à la source, en %. */
+  pasT: number;
+  pas: number;
+  net: number;
+  netSocial: number;
+  cout: number;
+  pmss: number;
+}
+
+export interface Bulletin {
+  id: string;
+  /** AAAA-MM. */
+  mois?: string;
+  salarie?: string;
+  salId?: string;
+  brut?: Nombre;
+  net?: Nombre;
+  pas?: Nombre;
+  /** Vide ('' ou absent) : déduites du brut, du net et de l'impôt. */
+  cotSal?: Nombre;
+  cotPat?: Nombre;
+  genere?: boolean;
+  datePaie?: string;
+  variables?: VariablesPaie;
+  /** Résultat du calcul gardé avec le bulletin (`L` : ancien nom de `lignes`). */
+  detail?: (Partial<DetailBulletin> & { L?: LigneBulletin[] }) | null;
+  tauxMaj?: string;
+  dsn?: {
+    fichier?: string;
+    net?: number | null;
+    pas?: number | null;
+    rnf?: number | null;
+    brut?: number | null;
+  } | null;
+}
+
+// ───────────── Documents et comptabilité ─────────────
+
+export interface DocumentSociete {
+  id: string;
+  type?: string;
+  nom?: string;
+  dateDoc?: string;
+  expire?: string;
+  note?: string;
+  fichier?: (FichierJoint & { type?: string; size?: number }) | null;
+  ajoute?: string;
+  archive?: boolean;
+  lignee?: string;
+  remplaceLe?: string;
+}
+
+export interface Immobilisation {
+  id: string;
+  libelle?: string;
+  compte?: string;
+  valeur?: Nombre;
+  dateAcq?: string;
+  dateService?: string;
+  /** Durée en années. */
+  duree?: Nombre;
+  /** lineaire ou degressif. */
+  mode?: string;
+  horsBanque?: boolean;
+  tva?: Nombre;
+  bankId?: string;
+  sortie?: { date?: string; prix?: Nombre } | null;
+}
+
+/** Écriture d'inventaire saisie (`odinv`). */
+export interface EcritureInventaire {
+  id: string;
+  type?: string;
+  annee?: Nombre;
+  libelle?: string;
+  montant?: Nombre;
+  tva?: Nombre;
+  compte?: string;
+  taux?: Nombre;
+  ref?: string;
+  pct?: Nombre;
+  cle?: string;
+  ttc?: Nombre;
+  douteuse?: boolean;
+}
+
+// ───────────── Réglages ─────────────
+
+/** Fiche de la société (`config/societe`). */
+export interface ConfigSociete {
+  nom?: string;
+  forme?: string;
+  adr?: string;
+  /** Ancien nom de `adr`, encore lu par le registre du personnel en PDF. */
+  adresse?: string;
+  ville?: string;
+  siret?: string;
+  tvai?: string;
+  rcs?: string;
+  iban?: string;
+  mail?: string;
+  pref?: string;
+  next?: Nombre;
+  delai?: Nombre;
+  prefDevis?: string;
+  nextDevis?: Nombre;
+  soldeBanque?: Nombre;
+  soldeDate?: string;
+  isReduit?: string;
+  isPlafond?: Nombre;
+  naf?: string;
+  convention?: string;
+  idcc?: string[];
+  creation?: string;
+  dirigeant?: string;
+  presentation?: string;
+  demande?: string;
+  /** Prévoyance de la convention : [part salarié, part employeur] en % du brut. */
+  prevNc?: number[] | null;
+  prevCa?: number[] | null;
+}
+
+/** Bilan d'ouverture (`config/ouverture`). */
+export interface Ouverture {
+  annee?: Nombre;
+  capital?: Nombre;
+  reserveLegale?: Nombre;
+  reserves?: Nombre;
+  ran?: Nombre;
+  immoBrut?: Nombre;
+  immoAmort?: Nombre;
+  immoFin?: Nombre;
+  banque?: Nombre;
+  clients?: Nombre;
+  autresCreances?: Nombre;
+  emprunts?: Nombre;
+  fournisseurs?: Nombre;
+  cca?: Nombre;
+  autresDettes?: Nombre;
+}
+
+/** Organismes sociaux (`config/social`). */
+export interface ConfigSociale {
+  retraite?: string;
+  retraiteNum?: string;
+  prevoyance?: string;
+  prevoyanceNum?: string;
+  mutuelle?: string;
+  mutuelleNum?: string;
+  sante?: string;
+  santeTel?: string;
+  btp?: string;
+}
+
+/** Tout ce que le moteur lit pour une société (l'objet `S` de la v1). */
+export interface Dossier {
+  factures: Facture[];
+  achats: Achat[];
+  banque: LigneBanque[];
+  clients: Client[];
+  devis: Devis[];
+  paie: Bulletin[];
+  produits: Produit[];
+  pieces: Piece[];
+  salaries: Salarie[];
+  documents: DocumentSociete[];
+  immos: Immobilisation[];
+  odinv: EcritureInventaire[];
+  cfg: ConfigSociete;
+  /** Taux de paie modifiés par la société ; le reste vient des valeurs par défaut. */
+  taux: Partial<Taux>;
+  ouv: Ouverture;
+  soc: ConfigSociale;
+}
+
+/** Un dossier vide, à compléter. */
+export function dossierVide(): Dossier {
+  return {
+    factures: [],
+    achats: [],
+    banque: [],
+    clients: [],
+    devis: [],
+    paie: [],
+    produits: [],
+    pieces: [],
+    salaries: [],
+    documents: [],
+    immos: [],
+    odinv: [],
+    cfg: {},
+    taux: {},
+    ouv: {},
+    soc: {},
+  };
+}

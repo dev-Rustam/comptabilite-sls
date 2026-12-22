@@ -21,7 +21,10 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@types/jsdom": "21.1.7",
     "@types/node": "22.20.8",
+    "jsdom": "26.1.0",
+    "jspdf": "4.2.1",
     "vitest": "3.2.7"
   }
 }

@@ -10,7 +10,7 @@ production.
 | Étape | Contenu                                                                    | État    |
 | ----- | -------------------------------------------------------------------------- | ------- |
 | 1     | Fondations : monorepo, base de données, Docker, vérifications automatiques | faite   |
-| 2     | Moteur comptable : tous les calculs de la v1, au centime près              | à faire |
+| 2     | Moteur comptable : tous les calculs de la v1, au centime près              | faite   |
 | 3     | API : comptes, sociétés, fichiers, banque, lecture des justificatifs       | à faire |
 | 4     | Écrans : les 12 onglets, utilisables sur téléphone                         | à faire |
 | 5     | Migration des données de la v1, déploiement et bascule                     | à faire |
@@ -29,6 +29,78 @@ v2/
 Les vérifications automatiques sont dans `.github/workflows/v2.yml` (à la racine du dépôt).
 Elles tournent à chaque pull request : types, lint, tests, puis construction et démarrage des
 images Docker.
+
+## Le moteur comptable (`packages/engine`)
+
+C'est le cœur de l'application : tout ce que la v1 calculait dans le navigateur, réécrit en
+TypeScript strict, sans aucune dépendance (ni web, ni base de données, ni bibliothèque).
+L'API et le site s'en serviront tous les deux.
+
+| Sujet                     | Fichiers de `src/`                                                    |
+| ------------------------- | --------------------------------------------------------------------- |
+| Nombres, dates, textes    | `nombres`, `dates`, `texte`, `listes` (tri, recherche, filtres)       |
+| Plan de comptes 2026      | `pcg26`, `plan-comptable` (classement, propositions, apprentissage)   |
+| Ventes et achats          | `totaux`, `ventes`, `encaissements`, `achats`, `stock`                |
+| Banque                    | `banque`, `banque-import` (CSV, PDF), `rapprochement`                 |
+| Justificatifs             | `lecture`, `xml` (factures électroniques), `justificatifs`            |
+| TVA                       | `tva`                                                                 |
+| Paie et social            | `paie`, `salaires`, `social`, `dsn`, `conventions`                    |
+| Comptabilité              | `ecritures` (journal, grand livre, balance, FEC), `resultat`, `bilan` |
+| Fin d'année               | `immobilisations`, `inventaire`, `fin-annee`, `comptes-annuels`       |
+| Documents de la société   | `documents`, `societe`, `entreprise` (recherche par SIRET), `zip`     |
+| Téléchargements           | `exports` (CSV), `pdf/` (factures, bulletins, liasse, plaquette…)     |
+| Accueil                   | `accueil`                                                             |
+| Ce qu'il faut enregistrer | `modifications`                                                       |
+
+Trois principes :
+
+- **Le moteur ne lit et n'écrit rien.** On lui donne le dossier d'une société (ses factures,
+  sa banque, sa paie…), il rend des chiffres, des listes prêtes à afficher, ou la liste des
+  modifications à enregistrer (`modifications`). C'est l'API qui lira et écrira dans la base.
+- **Mêmes noms et mêmes résultats que la v1** partout où une fonction de la v1 existe, pour
+  pouvoir comparer directement.
+- **La date du jour, l'année et le trimestre sont toujours donnés en paramètre** : un même
+  calcul donne toujours le même résultat.
+
+### Comment la v2 est comparée à la v1
+
+Les tests de `packages/engine/test/v1/` chargent les **vrais fichiers de la v1**
+(`public/assets/*.js`) dans une page simulée, leur donnent des dossiers d'essai inventés,
+puis exigent que la v2 rende exactement la même chose : les écritures, la TVA, le résultat, le
+bilan, la liasse, les bulletins de paie, les amortissements, les écritures de fin d'année, mais
+aussi les listes affichées, les messages, ce que chaque formulaire enregistre et le contenu des
+PDF (les deux versions dessinent avec la même bibliothèque, et chaque trait est comparé).
+
+Le bulletin de référence y est : **24 h à 12,31 € donnent un net de 233,03 €**
+(`test/v1/bulletin-reference.spec.ts`).
+
+```bash
+cd v2
+npm test -w @compta/engine
+```
+
+### Là où la v2 fait volontairement autrement que la v1
+
+Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
+
+1. **Import d'une DSN** : un salarié présent deux fois dans le fichier est reconnu la seconde
+   fois (la v1 pouvait créer deux fiches).
+2. **Facture électronique dans un PDF** : un XML non compressé est relu avec ses accents.
+3. **Lecture d'un XML** : aucune entité déclarée par le fichier n'est suivie (sécurité).
+4. **Bulletin en PDF** : les anciens bulletins, enregistrés sous un autre format, s'ouvrent.
+5. **Listes** : « Effacer » remet tout de suite l'ordre d'origine.
+6. **Import de ventes** : un nouveau client n'est créé qu'une fois (la v1 pouvait le créer deux
+   fois pendant le même import).
+7. **Enregistrer une vente ou une fiche de salarié** : l'avertissement (stock insuffisant,
+   salaire sous le SMIC) est rendu à part du message de réussite, pour que l'écran puisse
+   montrer les deux (en v1 le second effaçait le premier).
+8. **Fiche d'un salarié** : un type de contrat venu d'une DSN et absent de la liste (par
+   exemple « Mandataire social ») est gardé. La v1 affichait « CDI » et l'enregistrait à la
+   place.
+9. **Écriture de fin d'année de type inconnu** : elle est affichée. La v1 bloquait tout l'écran.
+
+Les limites d'inscription suivront la consigne (5 inscriptions par heure et par adresse IP) à
+l'étape 3 : la v1 comptait sur 15 minutes.
 
 ## Les règles du projet
 
