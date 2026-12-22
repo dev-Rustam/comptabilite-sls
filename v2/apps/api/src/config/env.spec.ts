@@ -4,6 +4,7 @@ import { lireEnv } from './env';
 const complet = {
   DATABASE_URL: 'postgresql://compta:secret@localhost:5432/compta',
   REDIS_URL: 'redis://localhost:6379',
+  AUTH_SECRET: 'secret-invente-pour-les-tests-0123456789',
 };
 
 describe('lecture de la configuration', () => {
@@ -21,6 +22,31 @@ describe('lecture de la configuration', () => {
   it('refuse de démarrer sans base ni Redis, en nommant ce qui manque', () => {
     expect(() => lireEnv({})).toThrowError(/DATABASE_URL/);
     expect(() => lireEnv({ DATABASE_URL: complet.DATABASE_URL })).toThrowError(/REDIS_URL/);
+  });
+
+  it('exige un secret de session assez long, sans afficher sa valeur', () => {
+    const { AUTH_SECRET: _secret, ...sans } = complet;
+    expect(() => lireEnv(sans)).toThrowError(/AUTH_SECRET est obligatoire/);
+    let message = '';
+    try {
+      lireEnv({ ...complet, AUTH_SECRET: 'trop-court' });
+    } catch (erreur) {
+      message = (erreur as Error).message;
+    }
+    expect(message).toContain('32 caractères');
+    expect(message).not.toContain('trop-court');
+  });
+
+  it('une variable facultative laissée vide compte comme absente', () => {
+    const env = lireEnv({
+      ...complet,
+      QONTO_LOGIN: '',
+      ANTHROPIC_API_KEY: '  ',
+      COMPTA_2FA: ' 1 ',
+    });
+    expect(env.QONTO_LOGIN).toBeUndefined();
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(env.COMPTA_2FA).toBe('1');
   });
 
   it('refuse une adresse de base mal écrite sans afficher sa valeur', () => {

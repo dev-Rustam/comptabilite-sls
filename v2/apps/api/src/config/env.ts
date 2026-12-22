@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+/** Une variable laissée vide (`NOM=`) compte comme absente. */
+const facultatif = z
+  .string()
+  .optional()
+  .transform((v) => (v == null || v.trim() === '' ? undefined : v.trim()));
+
 /**
  * Variables d'environnement lues par l'API. Aucun secret n'est écrit dans le
  * dépôt : tout passe par ici, et l'API refuse de démarrer si une valeur manque.
@@ -13,6 +19,22 @@ const schemaEnv = z.object({
   REDIS_URL: z
     .string({ required_error: 'REDIS_URL est obligatoire' })
     .regex(/^rediss?:\/\/.+/, 'REDIS_URL doit commencer par redis://'),
+  /** Secret des sessions, partagé avec le site. Pour en créer un : openssl rand -base64 32 */
+  AUTH_SECRET: z
+    .string({ required_error: 'AUTH_SECRET est obligatoire (openssl rand -base64 32)' })
+    .min(32, 'AUTH_SECRET doit faire 32 caractères au moins (openssl rand -base64 32)'),
+  /** Mot de passe de l'administrateur principal (identifiant `admin`), comme en v1. */
+  COMPTA_PASSWORD: facultatif,
+  /** `0` ferme la création de compte publique. */
+  COMPTA_INSCRIPTION: facultatif,
+  /** `1` active la double authentification. */
+  COMPTA_2FA: facultatif,
+  QONTO_LOGIN: facultatif,
+  QONTO_SECRET_KEY: facultatif,
+  ANTHROPIC_API_KEY: facultatif,
+  ANTHROPIC_MODEL: facultatif,
+  /** Dossier des fichiers déposés, hors du dossier web (`/data` dans le conteneur, comme en v1). */
+  COMPTA_DATA: facultatif,
 });
 
 export type Environnement = z.infer<typeof schemaEnv>;

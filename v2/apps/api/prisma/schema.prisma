@@ -13,7 +13,12 @@
 //   v1 (une date lue par l'OCR peut être incomplète) ; les mois sont AAAA-MM ;
 // - les liens qui peuvent pointer dans le vide en v1 (paiement ↔ facture,
 //   justificatif ↔ paiement…) sont de simples identifiants, sans clé étrangère ;
-// - `extra` garde les champs inconnus d'anciennes versions, pour ne rien perdre.
+// - `extra` garde, en texte JSON, tout ce qui ne rentre pas tel quel dans une
+//   colonne (champ inconnu d'une ancienne version, texte dans un champ de
+//   montant…), pour ne rien perdre. C'est du texte et non du JSON de la base :
+//   Prisma arrondit certains nombres à 17 chiffres quand il transporte du JSON
+//   (153,32999999999998 devenait 153,33), alors qu'une fiche relue doit être
+//   exactement celle qui a été écrite.
 
 generator client {
   provider      = "prisma-client-js"
@@ -187,7 +192,7 @@ model Societe {
   prevNcPat     Decimal?
   prevCaSal     Decimal?
   prevCaPat     Decimal?
-  extra         Json?
+  extra         String?
   creeLe        DateTime @default(now())
   modifieLe     DateTime @updatedAt
 
@@ -232,7 +237,7 @@ model BilanOuverture {
   fournisseurs   Decimal?
   cca            Decimal?
   autresDettes   Decimal?
-  extra          Json?
+  extra          String?
   modifieLe      DateTime @updatedAt
 
   societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
@@ -253,7 +258,7 @@ model ConfigSociale {
   santeTel      String?
   /// Salariés sur des chantiers du BTP : `oui` ou `non`.
   btp           String?
-  extra         Json?
+  extra         String?
   modifieLe     DateTime @updatedAt
 
   societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
@@ -307,7 +312,7 @@ model TauxPaie {
   hsRedSal      Decimal?
   hsDeducPat    Decimal?
   cfpBulletin   Decimal?
-  extra         Json?
+  extra         String?
   modifieLe     DateTime @updatedAt
 
   societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
@@ -359,20 +364,21 @@ model Facture {
   echeance     String?
   /// Taux de TVA en % (vide = 20).
   taux         Decimal?
-  payee        Boolean  @default(false)
+  /// Vide = jamais renseigné (la v1 distingue « absent » de « non »).
+  payee        Boolean?
   datePaiement String?
   /// Dates des relances envoyées.
   relances     String[]
   /// Numéro du devis d'origine.
   devisNum     String?
   /// Facture importée (PDF, photo, XML, CSV) : fichier d'origine et totaux lus.
-  importee     Boolean  @default(false)
+  importee     Boolean?
   fichierId    String?
   fichierNom   String?
   totauxHt     Decimal?
   totauxTva    Decimal?
   totauxTtc    Decimal?
-  extra        Json?
+  extra        String?
   creeLe       DateTime @default(now())
   modifieLe    DateTime @updatedAt
 
@@ -394,7 +400,7 @@ model FactureLigne {
   pu        Decimal?
   /// Produit du stock, s'il y en a un.
   pid       String?
-  extra     Json?
+  extra     String?
 
   facture Facture @relation(fields: [societeId, factureId], references: [societeId, id], onDelete: Cascade)
 
@@ -417,7 +423,7 @@ model Devis {
   statut      String?
   /// Numéro de la facture créée à partir du devis.
   factureNum  String?
-  extra       Json?
+  extra       String?
   creeLe      DateTime @default(now())
   modifieLe   DateTime @updatedAt
 
@@ -437,7 +443,7 @@ model DevisLigne {
   qte       Decimal?
   pu        Decimal?
   pid       String?
-  extra     Json?
+  extra     String?
 
   devis Devis @relation(fields: [societeId, devisId], references: [societeId, id], onDelete: Cascade)
 
@@ -454,7 +460,7 @@ model Client {
   email     String?
   tel       String?
   adresse   String?
-  extra     Json?
+  extra     String?
   creeLe    DateTime @default(now())
   modifieLe DateTime @updatedAt
 
@@ -485,7 +491,7 @@ model Achat {
   /// Fichier joint.
   justifId    String?
   justifNom   String?
-  extra       Json?
+  extra       String?
   creeLe      DateTime @default(now())
   modifieLe   DateTime @updatedAt
 
@@ -505,7 +511,7 @@ model AchatProduit {
   pid       String?
   qte       Decimal?
   montant   Decimal?
-  extra     Json?
+  extra     String?
 
   achat Achat @relation(fields: [societeId, achatId], references: [societeId, id], onDelete: Cascade)
 
@@ -524,7 +530,7 @@ model Produit {
   /// Stock de départ et son coût unitaire.
   stockInit Decimal?
   coutInit  Decimal?
-  extra     Json?
+  extra     String?
   creeLe    DateTime @default(now())
   modifieLe DateTime @updatedAt
 
@@ -561,7 +567,7 @@ model LigneBanque {
   tva           Decimal?
   operation     String?
   note          String?
-  extra         Json?
+  extra         String?
   creeLe        DateTime @default(now())
   modifieLe     DateTime @updatedAt
 
@@ -614,7 +620,7 @@ model Piece {
   qontoInvoiceId    String?
   /// Paiement proposé par l'IA.
   iaPaiement        String?
-  extra             Json?
+  extra             String?
   creeLe            DateTime  @default(now())
   modifieLe         DateTime  @updatedAt
 
@@ -687,7 +693,7 @@ model Salarie {
   carteRecue      String?
   carteExpiration String?
   carteDesactivee Boolean?
-  extra           Json?
+  extra           String?
   creeLe          DateTime @default(now())
   modifieLe       DateTime @updatedAt
 
@@ -702,13 +708,13 @@ model VisiteMedicale {
   societeId String
   salarieId String
   /// Clé de la visite dans la fiche du salarié (`k` en v1).
-  k         String
+  k         String?
   rang      Int
   date      String?
   type      String?
   avis      String?
   prochaine String?
-  extra     Json?
+  extra     String?
 
   salarie Salarie @relation(fields: [societeId, salarieId], references: [societeId, id], onDelete: Cascade)
 
@@ -732,7 +738,7 @@ model Bulletin {
   cotSal      Decimal?
   cotPat      Decimal?
   /// Bulletin calculé par le logiciel.
-  genere      Boolean  @default(false)
+  genere      Boolean?
   datePaie    String?
   /// Date des taux utilisés.
   tauxMaj     String?
@@ -749,7 +755,7 @@ model Bulletin {
   dsnPas      Decimal?
   dsnRnf      Decimal?
   dsnBrut     Decimal?
-  extra       Json?
+  extra       String?
   creeLe      DateTime @default(now())
   modifieLe   DateTime @updatedAt
 
@@ -785,7 +791,7 @@ model BulletinDetail {
   netSocial  Decimal?
   cout       Decimal?
   pmss       Decimal?
-  extra      Json?
+  extra      String?
 
   bulletin Bulletin @relation(fields: [societeId, bulletinId], references: [societeId, id], onDelete: Cascade)
 
@@ -807,7 +813,7 @@ model BulletinLigne {
   tp         Decimal?
   s          Decimal?
   p          Decimal?
-  extra      Json?
+  extra      String?
 
   bulletin Bulletin @relation(fields: [societeId, bulletinId], references: [societeId, id], onDelete: Cascade)
 
@@ -834,10 +840,10 @@ model Document {
   /// Date de dépôt (date ISO complète).
   ajoute        String?
   /// Ancienne version gardée : identifiant de la lignée et date de remplacement.
-  archive       Boolean  @default(false)
+  archive       Boolean?
   lignee        String?
   remplaceLe    String?
-  extra         Json?
+  extra         String?
   creeLe        DateTime @default(now())
   modifieLe     DateTime @updatedAt
 
@@ -863,13 +869,13 @@ model Immobilisation {
   /// lineaire ou degressif.
   mode        String?
   /// Payée hors banque : l'écriture d'achat est passée par le logiciel.
-  horsBanque  Boolean  @default(false)
+  horsBanque  Boolean?
   tva         Decimal?
   bankId      String?
   /// Vente ou mise au rebut.
   sortieDate  String?
   sortiePrix  Decimal?
-  extra       Json?
+  extra       String?
   creeLe      DateTime @default(now())
   modifieLe   DateTime @updatedAt
 
@@ -901,7 +907,7 @@ model EcritureInventaire {
   cle       String?
   ttc       Decimal?
   douteuse  Boolean?
-  extra     Json?
+  extra     String?
   creeLe    DateTime @default(now())
   modifieLe DateTime @updatedAt
 

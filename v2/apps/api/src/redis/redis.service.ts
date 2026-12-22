@@ -1,10 +1,10 @@
-import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import Redis from 'ioredis';
 import { Configuration } from '../config/configuration';
 
 /** Accès à Redis : limites de requêtes, cache et tâches de fond. */
 @Injectable()
-export class RedisService implements OnModuleDestroy {
+export class RedisService implements OnApplicationShutdown {
   private readonly journal = new Logger(RedisService.name);
   readonly client: Redis;
 
@@ -16,7 +16,8 @@ export class RedisService implements OnModuleDestroy {
     });
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /** Fermé en dernier, comme la base : les tâches de fond en cours ont d'abord fini. */
+  async onApplicationShutdown(): Promise<void> {
     await this.client.quit().catch(() => undefined);
   }
 }
