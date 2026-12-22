@@ -3,9 +3,13 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
-/** Boutons de la v1 : plein (noir), contour, ou petit ; 44 px de haut pour le doigt. */
+/**
+ * Boutons de la v1 : plein (noir), contour, ou petit ; 44 px de haut pour le doigt.
+ * Sur téléphone, un libellé trop long passe à la ligne, comme en v1, au lieu de
+ * faire dépasser la page.
+ */
 const buttonVariants = cva(
-  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md border-[1.5px] text-[15px] font-semibold whitespace-nowrap transition-opacity outline-none hover:opacity-85 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40',
+  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md border-[1.5px] text-center text-[15px] font-semibold whitespace-nowrap max-tel:whitespace-normal transition-opacity outline-none hover:opacity-85 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-40',
   {
     variants: {
       variant: {

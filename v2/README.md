@@ -294,6 +294,14 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, une société par onglet du navigateur              |
 | `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                |
 | `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                      |
+| `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone         |
+
+**Voir les écrans sans rien installer.** La visite garde une capture de chaque écran (une
+soixantaine d'images) et une page `index.html` pour les feuilleter. Dans GitHub : onglet
+**Actions**, ouvrir le dernier passage « v2 », descendre jusqu'à **Artifacts**, télécharger
+`ecrans`, décompresser le dossier et ouvrir `index.html`. Chez soi, après `npm run e2e`, les
+mêmes images sont dans `apps/web/captures/`. Tout y est inventé : la société, ses clients, sa
+salariée, ses chiffres.
 
 Pendant les parcours, la recherche par SIRET ne sort pas sur Internet : l'entreprise (inventée)
 est déposée d'avance dans le cache de l'annuaire. Chaque passage repart d'une base vide : le

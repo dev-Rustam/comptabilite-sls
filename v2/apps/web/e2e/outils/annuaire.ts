@@ -33,3 +33,20 @@ export async function connaitre(fiche: FicheAnnuaire): Promise<void> {
     redis.disconnect();
   }
 }
+
+/** L'entreprise inventée des parcours : ce SIREN n'existe pas (sa clé de contrôle est fausse). */
+export const ENTREPRISE_INVENTEE: FicheAnnuaire = {
+  nom: 'NÉGOCE DES PARCOURS',
+  siren: '123456789',
+  siret: '12345678900012',
+  adresse: '12 RUE DES ESSAIS',
+  ville: '75011 PARIS',
+  tva: 'FR32123456789',
+  forme: 'SAS, société par actions simplifiée',
+  rcs: 'Paris',
+  naf: '46.69B',
+  idcc: ['573'],
+  creation: '2019-04-01',
+  ferme: false,
+  dirigeant: 'Alex ESSAI',
+};
