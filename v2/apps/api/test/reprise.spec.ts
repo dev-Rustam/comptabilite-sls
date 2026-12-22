@@ -759,6 +759,9 @@ describe('reprise des données de la v1', () => {
     const texte = texteRapport(refuse);
     expect(texte).toContain("REPRISE REFUSÉE — rien n'a été écrit dans la v2.");
     expect(texte).toContain('--remplacer');
+    // refusée avant d'avoir regardé les fichiers : le rapport ne promet aucune copie
+    expect(texte).toContain("Aucun n'a été copié.");
+    expect(texte).not.toMatch(/à copier|déjà en place/);
     expect(await compterTout()).toEqual(avant);
     expect(await lireComptes()).toEqual(comptesAvant);
 
@@ -927,6 +930,8 @@ describe('reprise des données de la v1', () => {
       "REPRISE ANNULÉE — le contrôle a trouvé des différences : rien n'a été gardé dans la v2.",
     );
     expect(texte).toContain('DIFFÉRENCES TROUVÉES');
+    // les fichiers, eux, ont bien été copiés avant le contrôle : le rapport le dit
+    expect(texte).toContain('copiés (ils resserviront à la prochaine reprise)');
     // la base est restée exactement comme elle était
     expect(await compterTout()).toEqual(avant);
     expect(await versions()).toEqual(compteurs);

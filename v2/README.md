@@ -403,7 +403,10 @@ a été modifiée), 3 si des différences ont été trouvées ou si des élémen
 - **GitHub Actions, contrôle « Docker »** : la v1 tourne dans son image de production, la v2
   dans les siennes, et la bascule est répétée du début à la fin **avec les commandes du guide,
   telles qu'elles y sont écrites** (`apps/api/scripts/jouer-le-guide.sh`) : copie, reprise,
-  vérification de la v2, sauvegarde puis remise en place de la v2, retour à la v1.
+  vérification de la v2, copie quotidienne relue, sauvegarde puis remise en place de la v2,
+  retour à la v1, y compris après la perte de son volume (reconstruit à partir de sa copie). Le
+  volume de la v1 y porte un nom comme ceux que Coolify donne, et tous les services reçoivent
+  les mêmes variables, comme sur Coolify.
 
 ## Les règles du projet
 
@@ -525,10 +528,23 @@ COMPTA_PASSWORD="le mot de passe de l'administrateur" node scripts/essai-site.mj
 
 Le service `sauvegarde` de `docker-compose.yml` fait une copie de la base par jour dans le
 volume `sauvegardes` (les copies de plus d'un mois sont effacées, sauf celle du 1er de chaque
-mois). [BASCULE.md](BASCULE.md) explique comment faire une copie à la demande, la rapatrier, et
-la remettre en place.
+mois). Il attend que l'API ait créé les tables, et ne copie jamais pendant une mise à jour de
+la base. [BASCULE.md](BASCULE.md) explique comment faire une copie à la demande, la rapatrier,
+et la remettre en place.
 
 ### Sur Coolify
 
 Le déploiement à une adresse de test, la reprise des données de la v1, la bascule et le retour
 arrière sont décrits pas à pas dans [BASCULE.md](BASCULE.md).
+
+`docker-compose.yml` tient compte de trois habitudes de Coolify, relevées dans sa documentation
+et dans son code (décembre 2026) :
+
+- il crée tout seul, dans **Environment Variables**, les variables citées dans le fichier. Celles
+  écrites `${NOM:?}` sont obligatoires : il refuse de déployer tant qu'elles sont vides. Il n'y
+  a pas de texte après le `?`, car d'anciennes versions le prenaient pour la valeur ;
+- il donne **toutes** les variables de l'appli à **tous** les services, plus `HOST=0.0.0.0`. Le
+  port de l'API et celui du site sont donc fixés dans le fichier ;
+- il renomme les volumes (un identifiant, puis `_postgres`, `_fichiers`, `_sauvegardes`…) et les
+  conteneurs. Les commandes du guide ne dépendent d'aucun nom : elles retrouvent les conteneurs
+  par leur contenu et par les étiquettes que Docker Compose pose toujours.

@@ -269,10 +269,20 @@ export function texteRapport(r: Rapport): string {
   l.push(
     titre('Fichiers déposés'),
     `Fichiers dans la v1 : ${f.v1} (${taille(f.octets)}).`,
-    ...tableau([
-      [futur ? 'à copier' : 'copiés', String(f.copies)],
-      ['déjà en place', String(f.dejaEnPlace)],
-    ]),
+    // refusée : la reprise s'arrête avant de regarder les fichiers, il n'y a rien à compter
+    ...(r.etat === 'refusee'
+      ? ["Aucun n'a été copié."]
+      : tableau([
+          [
+            r.etat === 'essai'
+              ? 'à copier'
+              : r.etat === 'ecarts'
+                ? 'copiés (ils resserviront à la prochaine reprise)'
+                : 'copiés',
+            String(f.copies),
+          ],
+          ['déjà en place', String(f.dejaEnPlace)],
+        ])),
   );
   if (f.ecarts.length) l.push('', 'DIFFÉRENCES TROUVÉES :', ...puces(f.ecarts));
   l.push('');
