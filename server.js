@@ -345,17 +345,41 @@ function checkUser(login, pw) {
   return a.length === b.length && crypto.timingSafeEqual(a, b) ? login : null;
 }
 const b64 = v => Buffer.from(v).toString('base64url');
-function makeToken(login = 'admin') { const exp = Date.now() + SESSION_DAYS * 864e5; const body = exp + '.' + b64(login); return body + '.' + sign(body); }
+// ---------- sécurité : double authentification (TOTP), générations de session, journal des connexions ----------
+const SEC_FILE = path.join(DATA, 'securite.json');
+let sec = { admin: { gen: 1 } };
+try { if (fs.existsSync(SEC_FILE)) sec = JSON.parse(fs.readFileSync(SEC_FILE, 'utf8')); } catch (e) { console.error('securite.json illisible'); }
+const saveSec = () => { const t = SEC_FILE + '.tmp'; fs.writeFileSync(t, JSON.stringify(sec), { mode: 0o600 }); fs.renameSync(t, SEC_FILE); };
+const acct = login => login === 'admin' ? (sec.admin = sec.admin || { gen: 1 }) : users[login];
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const b32enc = buf => { let bits = 0, val = 0, out = ''; for (const x of buf) { val = (val << 8) | x; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; };
+const b32dec = str => { let bits = 0, val = 0; const out = []; for (const ch of String(str).replace(/=+$/, '').toUpperCase()) { const i = B32.indexOf(ch); if (i < 0) continue; val = (val << 5) | i; bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return Buffer.from(out); };
+function hotp(secret, counter) { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(counter)); const h = crypto.createHmac('sha1', b32dec(secret)).update(b).digest(); const o = h[h.length - 1] & 15; return String(((h.readUInt32BE(o) & 0x7fffffff) % 1e6)).padStart(6, '0'); }
+function checkTotp(a, code, secret) {
+  code = String(code || '').replace(/\s/g, ''); secret = secret || (a.totp && a.totp.secret);
+  if (!secret || !/^\d{6}$/.test(code)) return false;
+  const step = Math.floor(Date.now() / 30000);
+  for (const d of [-1, 0, 1]) { const st = step + d; if (st <= (a.totp && a.totp.last || 0)) continue; const x = Buffer.from(hotp(secret, st)), y = Buffer.from(code); if (crypto.timingSafeEqual(x, y)) { if (a.totp) a.totp.last = st; return true; } }
+  return false;
+}
+function useRecovery(a, code) { const h = crypto.createHash('sha256').update(String(code || '').replace(/[\s-]/g, '').toUpperCase()).digest('hex'); const L = (a.totp && a.totp.recovery) || []; const i = L.indexOf(h); if (i < 0) return false; L.splice(i, 1); return true; }
+const persistAcct = login => login === 'admin' ? saveSec() : saveUsers();
+const LOG_FILE = path.join(DATA, 'connexions.log');
+function logLogin(ev) { try { if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 2e6) fs.renameSync(LOG_FILE, LOG_FILE + '.1'); fs.appendFileSync(LOG_FILE, JSON.stringify(Object.assign({ t: new Date().toISOString() }, ev)) + '\n', { mode: 0o600 }); } catch (e) {} }
+function makeToken(login = 'admin') { const exp = Date.now() + SESSION_DAYS * 864e5; const a = acct(login) || {}; const body = exp + '.' + b64(login) + '.' + (a.gen || 1); return body + '.' + sign(body); }
+const makePre = login => { const body = (Date.now() + 5 * 60e3) + '.' + b64(login) + '.pre'; return body + '.' + sign(body); };
+function preUser(t) { const p = String(t || '').split('.'); if (p.length !== 4 || p[2] !== 'pre' || Number(p[0]) < Date.now()) return null; const body = p.slice(0, 3).join('.'); const g = Buffer.from(sign(body)), x = Buffer.from(p[3]); return g.length === x.length && crypto.timingSafeEqual(g, x) ? Buffer.from(p[1], 'base64url').toString() : null; }
 function tokenUser(t) {
   if (!t) return null;
   const parts = t.split('.');
   let exp, login, body, sig;
-  if (parts.length === 2) { [exp, sig] = parts; body = exp; login = 'admin'; }
-  else if (parts.length === 3) { exp = parts[0]; login = Buffer.from(parts[1], 'base64url').toString(); body = parts[0] + '.' + parts[1]; sig = parts[2]; }
+  let gen;
+  if (parts.length === 4 && parts[2] !== 'pre') { exp = parts[0]; login = Buffer.from(parts[1], 'base64url').toString(); gen = Number(parts[2]); body = parts.slice(0, 3).join('.'); sig = parts[3]; }
   else return null;
   if (!exp || !sig || Number(exp) < Date.now()) return null;
   const good = Buffer.from(sign(body)), got = Buffer.from(sig);
   if (!(good.length === got.length && crypto.timingSafeEqual(good, got))) return null;
+  const a0 = acct(login); if (!a0 || (a0.gen || 1) !== gen) return null;
   if (login === 'admin') return { login: 'admin', role: 'admin', societes: null, lecture: false };
   const u = users[login]; if (!u) return null;
   return { login, role: u.role, societes: u.societes || [], lecture: !!u.lecture };
@@ -367,17 +391,26 @@ function passwordOk(p) {
   const a = crypto.createHash('sha256').update(String(p)).digest(), b = crypto.createHash('sha256').update(PASSWORD).digest();
   return crypto.timingSafeEqual(a, b);
 }
-const attempts = new Map(); // limite les essais de mot de passe par IP
-function tooMany(ip) {
-  const now = Date.now(), a = (attempts.get(ip) || []).filter(t => now - t < 15 * 60e3);
-  attempts.set(ip, a);
-  return a.length >= 10;
+const attempts = new Map(); // limite les essais par adresse IP et par compte (15 minutes)
+function tooMany(key, max = 10) {
+  const now = Date.now(), a = (attempts.get(key) || []).filter(t => now - t < 15 * 60e3);
+  attempts.set(key, a);
+  return a.length >= max;
 }
+const fail = key => { if (!attempts.has(key)) attempts.set(key, []); attempts.get(key).push(Date.now()); };
+const pause = ms => new Promise(r => setTimeout(r, ms));
+const hits = new Map(); // freine les rafales de requêtes (900 par minute et par IP)
+setInterval(() => hits.clear(), 60e3).unref();
 
 // ---------- utilitaires HTTP ----------
-const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' };
+const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Permitted-Cross-Domain-Policies': 'none' };
+const CSP_PAGE = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://recherche-entreprises.api.gouv.fr https://cdnjs.cloudflare.com; worker-src 'self' blob: https://cdnjs.cloudflare.com; frame-src 'self' blob:; object-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP_LOGIN = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 function send(res, code, body, type = 'application/json; charset=utf-8', extra = {}) {
-  res.writeHead(code, Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-store' }, SEC_HEADERS, extra));
+  const h = Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-store' }, SEC_HEADERS, extra);
+  if (res.__https) h['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  if (/^text\/html/.test(type) && !h['Content-Security-Policy']) h['Content-Security-Policy'] = CSP_LOGIN;
+  res.writeHead(code, h);
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 function readBody(req, limit) {
@@ -389,8 +422,32 @@ function readBody(req, limit) {
   });
 }
 const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
-const MIME = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.heic': 'image/heic', '.gif': 'image/gif', '.xml': 'text/plain; charset=utf-8' };
+const MIME = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.heic': 'image/heic', '.heif': 'image/heic', '.gif': 'image/gif', '.xml': 'text/plain; charset=utf-8', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.doc': 'application/msword', '.xls': 'application/vnd.ms-excel' };
+const ATTACH = new Set(['.docx', '.xlsx', '.doc', '.xls']);
+function contentOk(ext, b) {  // le contenu doit correspondre à l'extension (un faux PDF est refusé)
+  const h = b.subarray(0, 16), s = h.toString('latin1');
+  switch (ext) {
+    case '.pdf': return b.subarray(0, 1024).toString('latin1').includes('%PDF-');
+    case '.png': return h[0] === 0x89 && s.slice(1, 4) === 'PNG';
+    case '.jpg': case '.jpeg': return h[0] === 0xff && h[1] === 0xd8;
+    case '.gif': return s.startsWith('GIF8');
+    case '.webp': return s.startsWith('RIFF') && s.slice(8, 12) === 'WEBP';
+    case '.heic': case '.heif': return s.slice(4, 8) === 'ftyp';
+    case '.xml': return /^\s*(\ufeff)?\s*</.test(b.subarray(0, 200).toString('utf8'));
+    case '.docx': case '.xlsx': return s.startsWith('PK');
+    case '.doc': case '.xls': return h[0] === 0xd0 && h[1] === 0xcf;
+    default: return false;
+  }
+}
+// propriétaire de chaque fichier déposé : un client ne peut pas ouvrir les fichiers d'une autre société
+const OWN_FILE = path.join(DATA, 'fichiers-societes.json');
+let owners = {};
+try { if (fs.existsSync(OWN_FILE)) owners = JSON.parse(fs.readFileSync(OWN_FILE, 'utf8')); } catch (e) {}
+const saveOwners = () => { const t = OWN_FILE + '.tmp'; fs.writeFileSync(t, JSON.stringify(owners), { mode: 0o600 }); fs.renameSync(t, OWN_FILE); };
 
+const codePage = (err) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ma compta · code de sécurité</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#b8f5d0;font:16px/1.5 system-ui,sans-serif;color:#0b0b0b}form{background:#fff;padding:32px;border-radius:10px;width:min(360px,92vw)}h1{margin:0 0 8px;font-size:26px}input{display:block;width:100%;box-sizing:border-box;font-size:22px;letter-spacing:4px;text-align:center;padding:10px;margin:6px 0 16px;border:1.5px solid #ccc;border-radius:6px}button{width:100%;font:600 16px system-ui;padding:12px;border:0;border-radius:6px;background:#0b0b0b;color:#fff;cursor:pointer}.e{color:#c4261d;margin:0 0 12px}p{color:#444;font-size:14px}a{color:#0b0b0b}</style></head>
+<body><form method="post" action="/login/code"><h1>Code de sécurité</h1><p>Ouvre ton application d'authentification (Google Authenticator, Microsoft Authenticator…) et tape le code à 6 chiffres. Tu peux aussi utiliser un code de secours.</p>${err ? `<p class="e">${err}</p>` : ''}<input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus required maxlength="14"><button>Valider</button><p><a href="/login">Recommencer</a></p></form></body></html>`;
 const loginPage = (err) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ma compta · connexion</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#b8f5d0;font:16px/1.5 system-ui,sans-serif;color:#0b0b0b}form{background:#fff;padding:32px;border-radius:10px;width:min(360px,92vw)}h1{margin:0 0 16px;font-size:28px}input{display:block;width:100%;box-sizing:border-box;font-size:16px;padding:10px;margin:6px 0 16px;border:1.5px solid #ccc;border-radius:6px}button{width:100%;font:600 16px system-ui;padding:12px;border:0;border-radius:6px;background:#0b0b0b;color:#fff;cursor:pointer}.e{color:#c4261d;margin:0 0 12px}</style></head>
 <body><form method="post" action="/login"><h1>Ma compta</h1>${err ? `<p class="e">${err}</p>` : ''}<label>Identifiant <small>(laisse vide si tu es l'administrateur)</small><input name="login" autocomplete="username" autocapitalize="none"></label><label>Mot de passe<input type="password" name="password" required autocomplete="current-password"></label><button>Se connecter</button></form></body></html>`;
@@ -428,26 +485,46 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
-    const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
+    // adresse réelle : la dernière ajoutée par le proxy de Coolify (la première peut être inventée par l'attaquant)
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(x => x.trim()).filter(Boolean);
+    const ip = xff.length ? xff[xff.length - 1] : req.socket.remoteAddress;
     const secure = req.headers['x-forwarded-proto'] === 'https';
+    res.__https = secure;
+    const hn = (hits.get(ip) || 0) + 1; hits.set(ip, hn);
+    if (hn > 900) return send(res, 429, { error: 'rate', message: 'Trop de requêtes, réessaie dans une minute.' }, 'application/json; charset=utf-8', { 'Retry-After': '60' });
+    const ua = String(req.headers['user-agent'] || '').slice(0, 160);
+    const cookieOpts = `; HttpOnly; SameSite=Strict; Path=/${secure ? '; Secure' : ''}`;
+    const openSession = who => { logLogin({ ip, login: who, ok: true, ua }); res.writeHead(303, Object.assign({ Location: '/', 'Set-Cookie': [`compta=${makeToken(who)}${cookieOpts}; Max-Age=${SESSION_DAYS * 86400}`, `pre=${cookieOpts}; Max-Age=0`] }, SEC_HEADERS)); return res.end(); };
 
     if (p === '/health') return send(res, 200, { ok: true });
     if (p === '/login' && req.method === 'GET') return send(res, 200, loginPage(''), 'text/html; charset=utf-8');
     if (p === '/login' && req.method === 'POST') {
-      if (tooMany(ip)) return send(res, 429, loginPage('Trop d\'essais. Réessaie dans 15 minutes.'), 'text/html; charset=utf-8');
       const body = new URLSearchParams((await readBody(req, 10000)).toString());
-      const lg = String(body.get('login') || '').trim().toLowerCase();
-      const who = (!lg || lg === 'admin') ? (passwordOk(body.get('password') || '') ? 'admin' : null) : checkUser(lg, body.get('password') || '');
-      if (!who) { attempts.get(ip).push(Date.now()); return send(res, 401, loginPage('Identifiant ou mot de passe incorrect.'), 'text/html; charset=utf-8'); }
-      attempts.delete(ip);
-      res.writeHead(303, Object.assign({ Location: '/', 'Set-Cookie': `compta=${makeToken(who)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}` }, SEC_HEADERS));
-      return res.end();
+      const lg = String(body.get('login') || '').trim().toLowerCase() || 'admin';
+      if (tooMany(ip) || tooMany('compte:' + lg, 20)) { logLogin({ ip, login: lg, ok: false, motif: 'bloqué', ua }); return send(res, 429, loginPage('Trop d\'essais. Réessaie dans 15 minutes.'), 'text/html; charset=utf-8'); }
+      const who = lg === 'admin' ? (passwordOk(body.get('password') || '') ? 'admin' : null) : checkUser(lg, body.get('password') || '');
+      if (!who) { fail(ip); fail('compte:' + lg); logLogin({ ip, login: lg, ok: false, motif: 'mot de passe', ua }); await pause(600); return send(res, 401, loginPage('Identifiant ou mot de passe incorrect.'), 'text/html; charset=utf-8'); }
+      const a = acct(who);
+      if (a && a.totp && a.totp.enabled) { res.writeHead(303, Object.assign({ Location: '/login/code', 'Set-Cookie': `pre=${makePre(who)}${cookieOpts}; Max-Age=300` }, SEC_HEADERS)); return res.end(); }
+      attempts.delete(ip); return openSession(who);
     }
-    if (p === '/logout') { res.writeHead(303, { Location: '/login', 'Set-Cookie': 'compta=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' }); return res.end(); }
+    if (p === '/login/code') {
+      const who = preUser(cookies(req).pre);
+      if (!who) { res.writeHead(303, { Location: '/login' }); return res.end(); }
+      if (req.method === 'GET') return send(res, 200, codePage(''), 'text/html; charset=utf-8');
+      if (tooMany(ip) || tooMany('compte:' + who, 20)) return send(res, 429, codePage('Trop d\'essais. Réessaie dans 15 minutes.'), 'text/html; charset=utf-8');
+      const code = new URLSearchParams((await readBody(req, 2000)).toString()).get('code');
+      const a = acct(who);
+      if (a && (checkTotp(a, code) || useRecovery(a, code))) { persistAcct(who); attempts.delete(ip); return openSession(who); }
+      fail(ip); fail('compte:' + who); logLogin({ ip, login: who, ok: false, motif: 'code', ua }); await pause(600);
+      return send(res, 401, codePage('Code incorrect.'), 'text/html; charset=utf-8');
+    }
+    if (p === '/logout') { res.writeHead(303, { Location: '/login', 'Set-Cookie': `compta=${cookieOpts}; Max-Age=0` }); return res.end(); }
 
     const user = tokenUser(cookies(req).compta);
     if (!user) {
       if (p.startsWith('/api/') || p.startsWith('/_blob/')) return send(res, 401, { error: 'login' });
+      if (cookies(req).compta) res.setHeader('Set-Cookie', `compta=${cookieOpts}; Max-Age=0`);
       res.writeHead(303, { Location: '/login' }); return res.end();
     }
 
@@ -459,10 +536,45 @@ const server = http.createServer(async (req, res) => {
       if (!first) return send(res, 403, loginPage('Aucune société ne t\'est encore ouverte. Demande l\'accès à l\'administrateur.'), 'text/html; charset=utf-8');
       res.writeHead(303, { Location: '/?s=' + first }); return res.end();
     }
-    if (p === '/' || p === '/index.html') return send(res, 200, fs.readFileSync(path.join(PUBLIC, 'index.html')), 'text/html; charset=utf-8');
+    if (p === '/' || p === '/index.html') return send(res, 200, fs.readFileSync(path.join(PUBLIC, 'index.html')), 'text/html; charset=utf-8', { 'Content-Security-Policy': CSP_PAGE });
 
     const sid = req.headers['x-societe'] || url.searchParams.get('s') || 'main';
     const st = storeOf(sid);
+    if (p.startsWith('/api/securite')) {
+      const a = acct(user.login);
+      if (p === '/api/securite' && req.method === 'GET') return send(res, 200, { login: user.login, totp: !!(a.totp && a.totp.enabled), secours: ((a.totp && a.totp.recovery) || []).length });
+      const b = req.method === 'POST' ? JSON.parse((await readBody(req, 4000)).toString() || '{}') : {};
+      if (p === '/api/securite/totp/start' && req.method === 'POST') {
+        if (a.totp && a.totp.enabled) return send(res, 400, { error: 'deja', message: 'La double authentification est déjà active.' });
+        a.totpPending = b32enc(crypto.randomBytes(20)); persistAcct(user.login);
+        const label = encodeURIComponent('Ma compta:' + user.login);
+        return send(res, 200, { secret: a.totpPending, uri: `otpauth://totp/${label}?secret=${a.totpPending}&issuer=${encodeURIComponent('Ma compta')}&algorithm=SHA1&digits=6&period=30` });
+      }
+      if (p === '/api/securite/totp/confirm' && req.method === 'POST') {
+        if (!a.totpPending || !checkTotp({}, b.code, a.totpPending)) return send(res, 400, { error: 'code', message: 'Code incorrect : vérifie l\'heure de ton téléphone et réessaie.' });
+        const codes = Array.from({ length: 10 }, () => crypto.randomBytes(5).toString('hex').toUpperCase().replace(/(.{5})(.{5})/, '$1-$2'));
+        a.totp = { enabled: true, secret: a.totpPending, last: 0, recovery: codes.map(c => crypto.createHash('sha256').update(c.replace('-', '')).digest('hex')) };
+        delete a.totpPending; a.gen = (a.gen || 1) + 1; persistAcct(user.login); logLogin({ ip, login: user.login, ok: true, motif: 'double authentification activée', ua });
+        res.setHeader('Set-Cookie', `compta=${makeToken(user.login)}${cookieOpts}; Max-Age=${SESSION_DAYS * 86400}`);
+        return send(res, 200, { ok: true, secours: codes });
+      }
+      if (p === '/api/securite/totp/disable' && req.method === 'POST') {
+        if (!(a.totp && a.totp.enabled) || !(checkTotp(a, b.code) || useRecovery(a, b.code))) return send(res, 400, { error: 'code', message: 'Code incorrect.' });
+        delete a.totp; persistAcct(user.login); logLogin({ ip, login: user.login, ok: true, motif: 'double authentification désactivée', ua });
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/securite/deconnexion' && req.method === 'POST') {
+        a.gen = (a.gen || 1) + 1; persistAcct(user.login); logLogin({ ip, login: user.login, ok: true, motif: 'tous les appareils déconnectés', ua });
+        res.setHeader('Set-Cookie', `compta=${makeToken(user.login)}${cookieOpts}; Max-Age=${SESSION_DAYS * 86400}`);
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/securite/journal' && req.method === 'GET') {
+        if (user.role !== 'admin') return send(res, 403, { error: 'forbidden' });
+        let L = []; try { L = fs.readFileSync(LOG_FILE, 'utf8').trim().split('\n').slice(-300).reverse().map(l => JSON.parse(l)); } catch (e) {}
+        return send(res, 200, L);
+      }
+      return send(res, 404, { error: 'not_found' });
+    }
     if (p === '/api/moi' && req.method === 'GET') return send(res, 200, { login: user.login, role: user.role, lecture: user.lecture });
     if (p === '/api/societes' && req.method === 'GET') return send(res, 200, socList().filter(x => canSee(user, x.id)));
     if (p.startsWith('/api/utilisateurs')) {
@@ -476,7 +588,8 @@ const server = http.createServer(async (req, res) => {
         if (!old && String(b.password || '').length < 10) return send(res, 400, { error: 'invalid', message: 'Mot de passe : 10 caractères au moins' });
         if (b.password && String(b.password).length < 10) return send(res, 400, { error: 'invalid', message: 'Mot de passe : 10 caractères au moins' });
         const u = { role: b.role === 'comptable' ? 'comptable' : 'client', societes: (Array.isArray(b.societes) ? b.societes : []).filter(id => storeOf(id)), lecture: !!b.lecture };
-        if (b.password) { u.salt = crypto.randomBytes(16).toString('hex'); u.hash = hashPw(b.password, u.salt); } else { u.salt = old.salt; u.hash = old.hash; }
+        if (b.password) { u.salt = crypto.randomBytes(16).toString('hex'); u.hash = hashPw(b.password, u.salt); u.gen = ((old && old.gen) || 1) + 1; } else { u.salt = old.salt; u.hash = old.hash; u.gen = old.gen || 1; }
+        if (old && old.totp) u.totp = old.totp;
         users[login] = u; saveUsers(); return send(res, 200, { ok: true });
       }
       const dm = p.match(/^\/api\/utilisateurs\/([^/]+)$/);
@@ -533,9 +646,14 @@ const server = http.createServer(async (req, res) => {
       const name = decodeURIComponent(req.headers['x-filename'] || 'fichier');
       const ext = (path.extname(name).toLowerCase().match(/^\.[a-z0-9]{1,5}$/) || [''])[0];
       if (!MIME[ext]) return send(res, 400, { error: 'unsupported_type', message: 'Seuls les PDF, les images et les factures électroniques XML sont acceptés.' });
+      if (user.lecture) return send(res, 403, { error: 'read_only', message: 'Accès en lecture seule' });
+      const sidU = req.headers['x-societe'] || 'main';
+      if (!storeOf(sidU) || !canSee(user, sidU)) return send(res, 403, { error: 'forbidden' });
       const buf = await readBody(req, MAX_UPLOAD);
+      if (!contentOk(ext, buf)) return send(res, 400, { error: 'unsupported_type', message: 'Le contenu du fichier ne correspond pas à son extension.' });
       const id = crypto.randomBytes(16).toString('hex') + ext;
       fs.writeFileSync(path.join(UPLOADS, id), buf, { mode: 0o600 });
+      owners[id] = storeOf(sidU).id; saveOwners();
       return send(res, 200, { id, url: '/_blob/' + id, sizeBytes: buf.length });
     }
 
@@ -545,14 +663,19 @@ const server = http.createServer(async (req, res) => {
     if (m && req.method === 'GET') {
       const f = path.join(UPLOADS, m[1]);
       if (!fs.existsSync(f)) return send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
-      return send(res, 200, fs.readFileSync(f), MIME[path.extname(f)] || 'application/octet-stream', { 'Content-Disposition': 'inline', 'Cache-Control': 'private, max-age=86400' });
+      const own = owners[m[1]];
+      if (user.role !== 'admin' && !(own ? canSee(user, own) : canSee(user, 'main'))) return send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
+      const ext = path.extname(f), extra = { 'Content-Disposition': ATTACH.has(ext) ? 'attachment' : 'inline', 'Cache-Control': 'private, max-age=86400' };
+      if (ext !== '.pdf') extra['Content-Security-Policy'] = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+      return send(res, 200, fs.readFileSync(f), MIME[ext] || 'application/octet-stream', extra);
     }
 
     send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
   } catch (e) {
     if (e.message === 'too_large') return send(res, 413, { error: 'too_large', message: 'Fichier trop lourd (20 Mo maximum).' });
     console.error(e);
-    send(res, 500, { error: 'server', message: 'Erreur serveur : ' + (e.code || e.message) });
+    send(res, 500, { error: 'server', message: 'Erreur serveur, réessaie.' });
   }
 });
+server.headersTimeout = 20000; server.requestTimeout = 120000; server.keepAliveTimeout = 5000;
 server.listen(PORT, HOST, () => console.log(`Ma compta tourne sur http://${HOST}:${PORT} (données dans ${DATA})`));
