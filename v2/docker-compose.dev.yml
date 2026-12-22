@@ -1,0 +1,22 @@
+# Complément pour essayer la v2 sur son ordinateur : ouvre les ports en local.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# Pour développer sans conteneur pour l'API et le site, lance seulement la base
+# et Redis :
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
+
+services:
+  postgres:
+    ports:
+      - '127.0.0.1:5432:5432'
+  redis:
+    ports:
+      - '127.0.0.1:6379:6379'
+  api:
+    ports:
+      - '127.0.0.1:3001:3001'
+  web:
+    ports:
+      - '127.0.0.1:3000:3000'

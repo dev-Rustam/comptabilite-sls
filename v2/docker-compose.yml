@@ -1,0 +1,75 @@
+# Ma compta v2 : base PostgreSQL, Redis, API et site.
+#
+# Déployable tel quel par Coolify (type « Docker Compose », dossier de base `/v2`).
+# Aucun port n'est publié sur la machine : le proxy de Coolify parle directement
+# au service `web` (port 3000). Pour essayer sur ton ordinateur, ajoute le fichier
+# `docker-compose.dev.yml` (voir README.md).
+#
+# Les secrets ne sont jamais écrits ici : ils viennent des variables
+# d'environnement (écran « Environment Variables » de Coolify, ou fichier `.env`).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: compta
+      POSTGRES_USER: compta
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Choisis le mot de passe de la base dans POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U compta -d compta']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # les tâches de fond en attente survivent à un redémarrage
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      # mot de passe en lettres et chiffres seulement : il est repris dans cette adresse
+      DATABASE_URL: postgresql://compta:${POSTGRES_PASSWORD}@postgres:5432/compta
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - fichiers:/data
+    expose:
+      - '3001'
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    expose:
+      - '3000'
+
+volumes:
+  postgres:
+  redis:
+  # fichiers déposés (justificatifs, documents) : hors de l'image et hors du dossier web
+  fichiers:

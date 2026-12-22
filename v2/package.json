@@ -1,0 +1,40 @@
+{
+  "name": "ma-compta-v2",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Ma compta v2 : moteur comptable, API et écrans",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @compta/engine && npm run build -w @compta/api && npm run build -w @compta/web",
+    "build:engine": "npm run build -w @compta/engine",
+    "typecheck": "npm run build -w @compta/engine && npm run typecheck --workspaces --if-present",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run build -w @compta/engine && npm run test --workspaces --if-present",
+    "db:generate": "npm run db:generate -w @compta/api",
+    "db:migrate": "npm run db:migrate -w @compta/api",
+    "db:deploy": "npm run db:deploy -w @compta/api",
+    "dev:api": "npm run dev -w @compta/api",
+    "dev:web": "npm run dev -w @compta/web",
+    "verifier": "npm run format:check && npm run typecheck && npm run lint && npm run test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@next/eslint-plugin-next": "15.5.31",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.1",
+    "prettier": "3.10.3",
+    "prettier-plugin-tailwindcss": "0.8.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0"
+  }
+}

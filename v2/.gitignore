@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+# fichiers déposés et données locales : jamais dans le dépôt
+/donnees/
+/data/
+# rapports de tests
+playwright-report/
+test-results/
+# fichiers de types générés par Next.js
+next-env.d.ts
