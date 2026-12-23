@@ -120,11 +120,17 @@ test.describe('société', () => {
     const societe = await nouvelleSociete(page, nom);
     await ouvrirOnglet(page, 'Société');
     await ouvrirPage(page, 'Société', 'Utilisateurs et sécurité');
-    const comptes = page.getByTestId('comptes');
+    await page.getByRole('link', { name: 'Ouvrir le tableau de bord super admin' }).click();
 
-    // l'administrateur crée le compte, rattaché à cette société seulement
+    // l'administrateur retrouve la société, et crée le compte rattaché à elle seule
     const mail = `camille-${hasard()}@essai.example`;
-    await comptes.getByRole('button', { name: 'Créer un compte' }).click();
+    await page
+      .getByRole('searchbox', { name: 'Chercher un compte ou une société' })
+      .fill(nom.toUpperCase());
+    await page.getByTestId('societes').getByRole('link', { name: nom }).click();
+    const comptes = page.getByTestId('comptes');
+    await expect(comptes).toContainText('seul un super admin');
+    await page.getByRole('button', { name: 'Créer un compte pour elle' }).click();
     const fenetre = page.getByRole('dialog');
     await fenetre.getByLabel('Nom', { exact: true }).fill('Camille Comptable');
     await fenetre.getByLabel('E-mail ou identifiant').fill(mail);
@@ -141,7 +147,6 @@ test.describe('société', () => {
     await expect(ligne).toContainText('Camille Comptable');
     await expect(ligne).toContainText('Comptable');
     await expect(ligne).toContainText('lecture seule');
-    await expect(ligne).toContainText(nom);
 
     // le comptable se connecte : il arrive dans cette société, et seulement celle-là
     const comptable = await autreNavigateur(browser);
@@ -182,7 +187,9 @@ test.describe('société', () => {
     expect((await appeler(comptable.page, '/api/compta/comptes')).statut).toBe(403);
 
     // l'administrateur retire l'accès : la session du comptable tombe aussitôt
-    await ligne.getByRole('button', { name: 'Modifier' }).click();
+    await ligne.getByRole('link').click();
+    await expect(page.getByTestId('societes')).toContainText(nom);
+    await page.getByRole('button', { name: "Modifier l'accès" }).click();
     await page.getByRole('dialog').getByRole('button', { name: "Retirer l'accès" }).click();
     await dit(page, 'Accès retiré');
     await comptable.page.reload();

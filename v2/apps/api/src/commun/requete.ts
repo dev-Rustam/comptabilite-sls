@@ -9,7 +9,7 @@ export interface Compte {
   nom: string;
   role: Role;
   principal: boolean;
-  /** Lecture seule : aucune écriture (toujours faux pour un super administrateur). */
+  /** Lecture seule : aucune écriture (toujours faux pour un administrateur). */
   lecture: boolean;
   /** Sociétés autorisées ; `null` pour un super administrateur, qui les voit toutes. */
   societes: string[] | null;
@@ -32,6 +32,14 @@ export interface RequeteCompta extends Request {
 /** Un super administrateur voit toutes les sociétés et tous les comptes. */
 export const estSuper = (c: Pick<Compte, 'role'> | undefined): boolean => c?.role === 'SUPERADMIN';
 
+/**
+ * Super administrateur ou administrateur test : toutes les fonctions du
+ * logiciel, chacun dans les sociétés qu'il peut ouvrir. L'administrateur test
+ * ne voit ni les autres comptes ni les autres sociétés.
+ */
+export const estAdministrateur = (c: Pick<Compte, 'role'> | undefined): boolean =>
+  estSuper(c) || c?.role === 'ADMIN_TEST';
+
 /** Ce compte a-t-il le droit d'ouvrir cette société ? */
 export const peutVoir = (c: Compte | undefined, societeId: string): boolean =>
   !!c && (estSuper(c) || (c.societes ?? []).includes(societeId));
@@ -39,6 +47,13 @@ export const peutVoir = (c: Compte | undefined, societeId: string): boolean =>
 /** Identifiant d'une société : `main` pour la première, sinon des lettres et des chiffres (comme en v1). */
 export const ID_SOCIETE = /^(main|[a-z0-9]{6,24})$/;
 
-/** Rôle écrit comme en v1 : `superadmin`, `client` ou `comptable`. */
-export const roleV1 = (r: Role): 'superadmin' | 'client' | 'comptable' =>
-  r === 'SUPERADMIN' ? 'superadmin' : r === 'COMPTABLE' ? 'comptable' : 'client';
+/** Les rôles écrits comme en v1, plus `admintest` (v2). */
+const NOMS_ROLES = {
+  SUPERADMIN: 'superadmin',
+  CLIENT: 'client',
+  COMPTABLE: 'comptable',
+  ADMIN_TEST: 'admintest',
+} as const satisfies Record<Role, string>;
+export type NomRole = (typeof NOMS_ROLES)[Role];
+
+export const nomRole = (r: Role): NomRole => NOMS_ROLES[r];

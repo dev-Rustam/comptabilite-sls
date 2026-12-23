@@ -16,17 +16,18 @@ import { Input, Select } from '@/components/ui/input';
 import { Champ } from '@/components/ui/label';
 import { useMessage } from '@/components/ui/toast';
 import { useDossier } from '@/lib/client/dossier';
+import { estAdministrateur } from '@/lib/types';
 
 /** Fiche d'un salarié : les champs de la v1 et ceux du bulletin de la v2, par groupe. */
 export function FicheSalarie({ salarie, fermer }: { salarie: Salarie | null; fermer: () => void }) {
   const { d, moi, enregistrer, valider } = useDossier();
   const dire = useMessage();
-  const superAdmin = moi.role === 'superadmin';
+  const superAdmin = estAdministrateur(moi);
   const [fiche] = useState(() => ficheComplete(d, salarie));
   const [saisie, setSaisie] = useState<Record<string, string>>(() =>
     Object.fromEntries(fiche.groupes.flatMap((g) => g.champs.map((c) => [c.cle, c.valeur]))),
   );
-  /** Un super administrateur corrige une faute de frappe dans un champ définitif. */
+  /** Un administrateur corrige une faute de frappe dans un champ définitif. */
   const [corrige, setCorrige] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const verrous = fiche.groupes.some((g) => g.champs.some((c) => c.verrouille));
@@ -87,7 +88,7 @@ export function FicheSalarie({ salarie, fermer }: { salarie: Salarie | null; fer
                 </>
               )
             ) : (
-              <> Un super administrateur peut corriger une faute de frappe.</>
+              <> Un administrateur peut corriger une faute de frappe.</>
             ))}
         </p>
         {fiche.groupes.map((g) => (

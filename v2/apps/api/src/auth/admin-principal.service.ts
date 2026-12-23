@@ -2,6 +2,7 @@ import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common'
 import { ADMIN } from '../comptes/comptes.service';
 import { Configuration } from '../config/configuration';
 import { PrismaService } from '../prisma/prisma.service';
+import { Journal } from '../securite/journal.service';
 import { hacher } from '../securite/mots-de-passe';
 import { Secrets } from '../securite/secrets';
 import { SocietesService } from '../societes/societes.service';
@@ -13,6 +14,11 @@ import { SocietesService } from '../societes/societes.service';
  * L'administrateur principal a l'identifiant `admin` (champ laissé vide à la
  * connexion). Son mot de passe vient de COMPTA_PASSWORD : il est appliqué à la
  * création du compte, puis à nouveau chaque fois que la variable change.
+ *
+ * Quand un autre compte est super administrateur, `admin` peut devenir un
+ * administrateur test. Changer COMPTA_PASSWORD lui rend alors tous ses droits :
+ * c'est la clé de secours si le mot de passe du super administrateur est perdu
+ * (il faut déjà être maître du serveur pour changer cette variable).
  */
 @Injectable()
 export class AdminPrincipal implements OnApplicationBootstrap {
@@ -23,11 +29,36 @@ export class AdminPrincipal implements OnApplicationBootstrap {
     private readonly configuration: Configuration,
     private readonly secrets: Secrets,
     private readonly societes: SocietesService,
+    private readonly journal: Journal,
   ) {}
+
+  /** Ce que le serveur fait au compte `admin` se lit aussi dans le journal des connexions. */
+  private noter(
+    utilisateurId: string,
+    type: 'compte' | 'mot_de_passe',
+    motif: string,
+  ): Promise<void> {
+    return this.journal.noter(
+      { type, motif, identifiant: ADMIN, utilisateurId },
+      { ip: '', agent: 'serveur' },
+    );
+  }
 
   async onApplicationBootstrap(): Promise<void> {
     await this.societes.assurerPrincipale();
     await this.appliquer(this.configuration.env.COMPTA_PASSWORD);
+    await this.garantirUnSuper();
+  }
+
+  /** Une base sans aucun super administrateur (retouchée à la main) : `admin` le redevient. */
+  async garantirUnSuper(): Promise<void> {
+    if (await this.prisma.utilisateur.count({ where: { role: 'SUPERADMIN' } })) return;
+    const { id } = await this.prisma.utilisateur.update({
+      where: { identifiant: ADMIN },
+      data: { role: 'SUPERADMIN', generation: { increment: 1 } },
+    });
+    await this.noter(id, 'compte', "de nouveau super admin : il n'y en avait plus aucun");
+    this.console.warn("Aucun super administrateur : le compte « admin » l'est de nouveau.");
   }
 
   async appliquer(motDePasse: string | undefined): Promise<void> {
@@ -66,6 +97,13 @@ export class AdminPrincipal implements OnApplicationBootstrap {
       }),
       this.prisma.session.deleteMany({ where: { utilisateurId: admin.id } }),
     ]);
+    await this.noter(
+      admin.id,
+      'mot_de_passe',
+      admin.role === 'SUPERADMIN'
+        ? 'mot de passe changé sur le serveur (COMPTA_PASSWORD)'
+        : 'mot de passe changé sur le serveur (COMPTA_PASSWORD) : de nouveau super admin',
+    );
     this.console.log(
       "Mot de passe de l'administrateur principal mis à jour depuis COMPTA_PASSWORD.",
     );

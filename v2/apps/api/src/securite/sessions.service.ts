@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Compte } from '../commun/requete';
+import { type Compte, estAdministrateur, estSuper } from '../commun/requete';
 import { PrismaService } from '../prisma/prisma.service';
 import { empreinte, nouveauJeton } from './secrets';
 
@@ -62,7 +62,6 @@ export class Sessions {
       });
     }
     const u = s.utilisateur;
-    const superAdmin = u.role === 'SUPERADMIN';
     return {
       sessionId: s.id,
       compte: {
@@ -71,8 +70,8 @@ export class Sessions {
         nom: u.nom,
         role: u.role,
         principal: u.principal,
-        lecture: superAdmin ? false : u.lecture,
-        societes: superAdmin ? null : u.acces.map((a) => a.societeId).sort(),
+        lecture: estAdministrateur(u) ? false : u.lecture,
+        societes: estSuper(u) ? null : u.acces.map((a) => a.societeId).sort(),
       },
     };
   }

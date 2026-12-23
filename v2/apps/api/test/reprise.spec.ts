@@ -884,6 +884,35 @@ describe('reprise des données de la v1', () => {
     ]);
   });
 
+  it('le super administrateur séparé et l’administrateur test de la v2 restent en place', async () => {
+    const { utilisateur } = appli.prisma;
+    const admin = await utilisateur.update({
+      where: { identifiant: 'admin' },
+      data: { role: 'ADMIN_TEST', acces: { create: [{ societeId: 'main' }] } },
+    });
+    const chef = await utilisateur.create({
+      data: { identifiant: 'chef@exemple.test', role: 'SUPERADMIN', motDePasse: 'x' },
+    });
+    expect((await lancer({ remplacer: true })).etat).toBe('reussie');
+    const lire = (id: string): Promise<unknown> =>
+      utilisateur.findUnique({
+        where: { id },
+        select: { role: true, generation: true, acces: { select: { societeId: true } } },
+      });
+    expect(await lire(admin.id)).toEqual({
+      role: 'ADMIN_TEST',
+      generation: admin.generation,
+      acces: [{ societeId: 'main' }],
+    });
+    expect(await lire(chef.id)).toEqual({ role: 'SUPERADMIN', generation: 1, acces: [] });
+    // on remet la base comme avant pour la suite
+    await utilisateur.delete({ where: { id: chef.id } });
+    await utilisateur.update({
+      where: { id: admin.id },
+      data: { role: 'SUPERADMIN', acces: { deleteMany: {} } },
+    });
+  });
+
   it('une base retouchée à la main, sans passer par l’API, est remise d’aplomb', async () => {
     // (la société n'a pas été « modifiée dans la v2 » : son compteur n'a pas bougé)
     await table(appli.prisma, LISTES.clients.modele).deleteMany({

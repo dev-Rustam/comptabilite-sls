@@ -38,6 +38,7 @@ export const MESSAGES = {
   tropDeRequetes: 'Trop de requêtes, réessaie dans une minute.',
   lectureSeule: 'Accès en lecture seule',
   superAdmin: 'Réservé aux super administrateurs',
+  administrateur: 'Réservé aux administrateurs',
   societeIntrouvable: 'Société introuvable',
   societeInterdite: "Tu n'as pas accès à cette société",
 } as const;

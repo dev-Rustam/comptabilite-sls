@@ -11,7 +11,8 @@ import { Champ } from '@/components/ui/label';
 import { Table, Td, Th } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, appel, enregistrerSous } from '@/lib/client/api';
-import { useDossier } from '@/lib/client/dossier';
+import type { LigneJournal } from '@/lib/administration';
+import type { Moi } from '@/lib/types';
 
 interface EtatSecurite {
   login: string;
@@ -20,16 +21,6 @@ interface EtatSecurite {
   totp: boolean;
   /** Codes de secours restants. */
   secours: number;
-}
-
-interface LigneJournal {
-  t: string;
-  type: string;
-  ip: string;
-  login: string;
-  ok: boolean;
-  motif?: string;
-  ua: string;
 }
 
 type FenetreOuverte =
@@ -178,6 +169,51 @@ function MotDePasse({ fermer }: { fermer: () => void }) {
   );
 }
 
+/** Les événements du journal des connexions, en tableau. */
+export function TableJournal({
+  lignes,
+  compte = true,
+}: {
+  lignes: readonly LigneJournal[];
+  /** Faux quand tous les événements sont du même compte. */
+  compte?: boolean;
+}) {
+  return (
+    <Table>
+      <thead>
+        <tr>
+          <Th>Date</Th>
+          {compte && <Th>Compte</Th>}
+          <Th>Résultat</Th>
+          <Th>Adresse IP</Th>
+          <Th>Appareil</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {lignes.map((x, i) => {
+          // une connexion sans précision, ou ce que l'événement dit de lui-même
+          const quoi = x.motif || (EVENEMENTS[x.type] ?? x.type);
+          return (
+            <tr key={i}>
+              <Td className="whitespace-nowrap">{new Date(x.t).toLocaleString('fr-FR')}</Td>
+              {compte && <Td>{x.login}</Td>}
+              <Td>
+                {x.ok ? (
+                  <Badge variant="ok">{quoi}</Badge>
+                ) : (
+                  <Badge variant="no">échec : {quoi}</Badge>
+                )}
+              </Td>
+              <Td>{x.ip}</Td>
+              <Td className="text-xs">{x.ua.slice(0, 70)}</Td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </Table>
+  );
+}
+
 function Journal({ lignes, fermer }: { lignes: LigneJournal[]; fermer: () => void }) {
   const ko = lignes.filter((x) => !x.ok).length;
   return (
@@ -189,38 +225,7 @@ function Journal({ lignes, fermer }: { lignes: LigneJournal[]; fermer: () => voi
         appareils.
       </p>
       <div className="max-h-[60vh] overflow-auto">
-        <Table>
-          <thead>
-            <tr>
-              <Th>Date</Th>
-              <Th>Compte</Th>
-              <Th>Résultat</Th>
-              <Th>Adresse IP</Th>
-              <Th>Appareil</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {lignes.map((x, i) => {
-              // une connexion sans précision, ou ce que l'événement dit de lui-même
-              const quoi = x.motif || (EVENEMENTS[x.type] ?? x.type);
-              return (
-                <tr key={i}>
-                  <Td className="whitespace-nowrap">{new Date(x.t).toLocaleString('fr-FR')}</Td>
-                  <Td>{x.login}</Td>
-                  <Td>
-                    {x.ok ? (
-                      <Badge variant="ok">{quoi}</Badge>
-                    ) : (
-                      <Badge variant="no">échec : {quoi}</Badge>
-                    )}
-                  </Td>
-                  <Td>{x.ip}</Td>
-                  <Td className="text-xs">{x.ua.slice(0, 70)}</Td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table>
+        <TableJournal lignes={lignes} />
       </div>
       <Button className="mt-3" onClick={fermer}>
         Fermer
@@ -234,8 +239,7 @@ function Journal({ lignes, fermer }: { lignes: LigneJournal[]; fermer: () => voi
  * propose), déconnexion des autres appareils, changement de mot de passe, et
  * journal des connexions pour les super administrateurs.
  */
-export function SecuriteCompte() {
-  const { moi } = useDossier();
+export function SecuriteCompte({ moi }: { moi: Moi }) {
   const dire = useMessage();
   const [etat, setEtat] = useState<EtatSecurite | null>(null);
   const [fenetre, setFenetre] = useState<FenetreOuverte>(null);

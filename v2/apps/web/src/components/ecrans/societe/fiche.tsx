@@ -24,7 +24,7 @@ import { Input, Select } from '@/components/ui/input';
 import { Champ } from '@/components/ui/label';
 import { useMessage } from '@/components/ui/toast';
 import { useDossier } from '@/lib/client/dossier';
-import { adressePage } from '@/lib/types';
+import { adressePage, estAdministrateur } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /**
@@ -104,7 +104,7 @@ export function InfosSociete() {
         sauver={sauver}
         envoi={envoi}
         boutons={
-          moi.role === 'superadmin' && (
+          estAdministrateur(moi) && (
             <Button variant="outline" onClick={() => setAjout(true)}>
               Ajouter une autre société
             </Button>

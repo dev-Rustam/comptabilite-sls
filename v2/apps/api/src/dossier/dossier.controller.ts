@@ -3,7 +3,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from
 import { z } from 'zod';
 import { CompteConnecte } from '../commun/decorateurs';
 import { introuvable } from '../commun/erreurs';
-import type { Compte } from '../commun/requete';
+import { type Compte, estAdministrateur } from '../commun/requete';
 import { valider } from '../commun/validation';
 import type { Fiche } from './champs';
 import { DossierService, ID_FICHE } from './dossier.service';
@@ -52,9 +52,9 @@ const schemaLot = z.object({
 });
 
 /** Qui écrit : le nom montré dans l'historique, et s'il peut corriger les champs définitifs. */
-const qui = (c: Compte): { auteur: string; superAdmin: boolean } => ({
+const qui = (c: Compte): { auteur: string; administrateur: boolean } => ({
   auteur: c.nom || c.identifiant,
-  superAdmin: c.role === 'SUPERADMIN',
+  administrateur: estAdministrateur(c),
 });
 
 interface Ecrit {

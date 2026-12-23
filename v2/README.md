@@ -122,6 +122,7 @@ moteur et lance les tâches de fond. Le site ne fait que lui parler.
 | Connexion                  | `/auth/connexion`, `/auth/code` (double authentification), `/auth/inscription`, `/auth/deconnexion`, `/auth/reglages`           |
 | Mon compte                 | `/moi`, `/securite` (double authentification, mot de passe, « déconnecter tous mes autres appareils »)                          |
 | Comptes et sociétés        | `/comptes`, `/societes`, `/securite/journal` (réservés aux super administrateurs, sauf la liste de ses propres sociétés)        |
+| Tableau de bord            | `/administration` (chiffres), `…/recherche`, `…/comptes/:id`, `…/societes/:id` (réservés aux super administrateurs)             |
 | Données d'une société      | `/societes/:id/dossier`, `…/modifications`, `…/donnees/:liste`, `…/reglages/:reglage`, `…/version`, `…/historique/:liste/:id`   |
 | Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                     |
 | Calculs et téléchargements | `…/calculs/:nom` (TVA, résultat, bilan, journal…), `…/exports/:document` (PDF ou CSV), factures, devis et bulletins en PDF      |
@@ -141,7 +142,7 @@ Dans cet ordre, pour chaque requête (`src/commun/garde.ts`) :
 2. une session valide (sauf connexion, création de compte et surveillance) : le jeton est relu
    dans la base à chaque fois, donc une session fermée ou révoquée est refusée tout de suite ;
 3. l'en-tête `X-Compta: 1` sur toute écriture (protection CSRF) ;
-4. le rôle, pour ce qui est réservé aux super administrateurs ;
+4. le rôle, pour ce qui est réservé aux super administrateurs, ou aux administrateurs ;
 5. la société demandée : il faut y avoir accès, sinon « Tu n'as pas accès à cette société »
    (même réponse si la société n'existe pas : on ne peut pas deviner lesquelles existent) ;
 6. pas d'écriture pour un compte en lecture seule.
@@ -165,7 +166,7 @@ Et aussi :
 
 `test/acces.spec.ts` relit la liste des adresses **dans le serveur lui-même** et les essaie
 toutes : sans connexion, sans l'en-tête anti-CSRF, avec un compte d'une autre société, avec un
-compte en lecture seule. Une adresse ajoutée sans être rangée dans ce test le fait échouer.
+compte en lecture seule, avec l'administrateur test. Une adresse ajoutée sans être rangée dans ce test le fait échouer.
 
 ### Les tâches de fond
 
@@ -204,7 +205,8 @@ données inventées :
 2. **Mot de passe** : deux règles de plus qu'en v1 (pas un mot de ton nom ou de ta société, au
    moins 5 caractères différents).
 3. **Administrateur principal** : son mot de passe (`COMPTA_PASSWORD`) est rangé haché dans la
-   base, et réappliqué quand la variable change (toutes ses sessions sont alors fermées).
+   base, et réappliqué quand la variable change (toutes ses sessions sont alors fermées, et il
+   redevient super admin s'il ne l'était plus).
 4. **En-tête anti-CSRF** demandé aussi pour se connecter et pour créer un compte.
 5. **Fichiers** : la v1 ne vérifiait pas à qui appartenait le fichier pour l'OCR et l'IA ; la
    v2 le vérifie partout. Leur adresse devient `/fichiers/<nom>`.
@@ -361,6 +363,46 @@ vraie facture à côté de sa ventilation : vendeur, client, lignes, TVA, totaux
 - Un fichier piégé ne charge rien, n'exécute rien et ne bloque pas le serveur (entités refusées,
   éléments emboîtés sans fin refusés, 2 000 lignes montrées au plus).
 
+### Super admin, administrateur test et comptes classiques (nouveau, absent de la v1)
+
+La v1 n'avait qu'un compte pour tout faire. La v2 sépare celui qui **gère** de celui qui **essaie** :
+
+| Rôle                    | Ce qu'il voit                         | Ce qu'il peut faire                                                                  |
+| ----------------------- | ------------------------------------- | ------------------------------------------------------------------------------------ |
+| **Super admin**         | tous les comptes, toutes les sociétés | tout, depuis son tableau de bord (`/admin`)                                          |
+| **Administrateur test** | ses sociétés seulement                | toutes les fonctions : ajouter une société, corriger un champ définitif d'un salarié |
+| **Client**              | ses sociétés seulement                | tenir sa comptabilité                                                                |
+| **Comptable**           | ses sociétés seulement                | la même chose                                                                        |
+
+Un client ou un comptable peut aussi être mis en lecture seule.
+
+Le tableau de bord montre les chiffres, puis une recherche unique : e-mail, nom, SIREN ou SIRET
+(avec ou sans espaces), n° de TVA, ville, dirigeant. Chaque compte mène aux sociétés qu'il gère,
+chaque société aux comptes qui la gèrent.
+
+- Une société est **active** si quelque chose y a été enregistré, ou si un de ses comptes s'est
+  connecté, dans les 90 derniers jours (`JOURS_ACTIVE`). Les connexions de l'administrateur
+  test ne comptent pas : il passe pour vérifier.
+- La recherche part en `POST` : une adresse mail n'apparaît jamais dans l'adresse d'une page ni dans
+  les journaux du serveur.
+- Ni mot de passe, ni clé, ni IBAN ne sortent de ces pages.
+
+**Mise en place**, dans cet ordre (le tableau de bord montre l'étape suivante) :
+
+1. connecté avec `admin`, ouvre **Super admin** en haut de l'écran, puis **Créer mon compte super
+   admin**, avec ton adresse mail et un mot de passe à toi ;
+2. déconnecte-toi et reconnecte-toi avec ce compte, puis active la double authentification ;
+3. clique sur **En faire l'administrateur test** et choisis les sociétés que `admin` garde. Celles
+   d'un client ou d'un comptable ne sont pas cochées.
+
+`admin` garde tous ses droits jusqu'à l'étape 3 : à aucun moment tu ne peux te retrouver dehors.
+
+**Garde-fous** : personne ne change son propre rôle, il reste toujours au moins un super admin (même
+si deux d'entre eux se retirent au même instant), et `admin` ne peut pas être supprimé.
+
+**Clé de secours** : si tu perds le compte super admin, change `COMPTA_PASSWORD` sur le serveur et
+redéploie. `admin` retrouve tous ses droits, et le journal le note.
+
 ### Comment le site parle à l'API
 
 Le navigateur ne parle **qu'au site** ; l'API n'est jamais publiée sur Internet.
@@ -414,6 +456,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, Qonto connecté par un client (réponses inventées), relevé importé, une société par onglet du navigateur |
 | `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                      |
 | `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                            |
+| `super-admin`             | compte super admin séparé, recherche (e-mail, nom, SIREN), profils reliés, `admin` devenu administrateur test et limité à ses sociétés, écran de 390 px                                                       |
 | `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque                                                                              |
 | `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone                                                               |
 
@@ -458,6 +501,8 @@ schéma PostgreSQL `parcours` et la base Redis n° 13 sont remis à zéro
 12. **Détails d'affichage** : les mois se trient dans l'ordre du calendrier ; les lignes de
     total gardent une marge sur téléphone ; les cookies de session sont `Secure`, donc le site
     s'ouvre en HTTPS, ou sur `http://localhost` avec Chrome, Edge ou Firefox.
+13. **Comptes et sociétés** : la liste de la v1, au bas de l'onglet Société, est devenue le tableau de
+    bord du super admin.
 
 ## La reprise des données de la v1 (`apps/api/src/reprise`)
 

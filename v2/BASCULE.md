@@ -255,6 +255,12 @@ Ouvre `https://v2.compta.tondomaine.fr` et vérifie ce qui compte pour toi. Par 
 - un justificatif s'ouvre ;
 - une personne qui n'a accès qu'à une société ne voit que celle-là.
 
+**Si tu as déjà créé ton compte super admin** : la reprise ne touche ni à lui, ni au rôle de
+`admin`. Mais une société qui vient d'être reprise n'est pas donnée toute seule à l'administrateur
+test : ouvre-la avec ton compte super admin, ou coche-la dans le profil de `admin`. Le plus simple
+est de faire la reprise d'abord, et de séparer les comptes ensuite (voir « Super admin,
+administrateur test et comptes classiques » dans le [README](README.md)).
+
 Tu peux saisir des choses pour essayer. Ce que tu modifies dans la v2 de test sera remplacé par
 les données de la v1 le jour de la bascule.
 
@@ -513,6 +519,7 @@ elle-même sa base à jour. Tes données, dans les volumes, ne sont pas touchée
 | `REPRISE REFUSÉE`                                                                                     | Voir [Si la reprise est refusée](#si-la-reprise-est-refusée).                                                                    |
 | Après la reprise, le téléphone de double authentification n'est plus reconnu                          | `COMPTA_2FA` n'a pas la même valeur que dans la v1, ou `AUTH_SECRET` a été changé depuis la reprise : remets l'ancienne valeur.  |
 | Tu as oublié le mot de passe de l'administrateur principal                                            | Change `COMPTA_PASSWORD` dans **Environment Variables**, puis **Redeploy**.                                                      |
+| Tu n'arrives plus à entrer avec ton compte super admin                                                | Même chose : `admin` retrouve tous ses droits avec le nouveau mot de passe, et peut te redonner un accès.                        |
 
 ## Ce qui est vérifié automatiquement, et ce qui ne l'est pas
 

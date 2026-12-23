@@ -1,0 +1,120 @@
+import type { NomRole, ResumeSociete } from './types';
+
+/** Un événement du journal des connexions. */
+export interface LigneJournal {
+  t: string;
+  type: string;
+  ip: string;
+  login: string;
+  ok: boolean;
+  motif?: string;
+  ua: string;
+}
+
+/** Un compte et les sociétés qu'il gère (`/administration`, super administrateurs seulement). */
+export interface FicheCompte {
+  id: string;
+  login: string;
+  nom: string;
+  role: NomRole;
+  principal: boolean;
+  lecture: boolean;
+  inscrit: boolean;
+  cree: string;
+  derniere: string;
+  societes: ResumeSociete[];
+}
+
+/** Une société et les comptes qui la gèrent. */
+export interface FicheSociete extends ResumeSociete {
+  ville: string;
+  cree: string;
+  activite: string;
+  active: boolean;
+  comptes: { id: string; login: string; nom: string; role: NomRole; lecture: boolean }[];
+}
+
+export interface TableauDeBord {
+  societes: { total: number; actives: number; nouvelles: number; sansCompte: number };
+  comptes: {
+    total: number;
+    parRole: Record<NomRole, number>;
+    connectes: number;
+    nouveaux: number;
+  };
+  jours: { active: number; recent: number };
+  acces: {
+    principal: { id: string; superAdmin: boolean } | null;
+    autres: { id: string; login: string; dejaVenu: boolean }[];
+    /** `null` : la double authentification n'est pas proposée sur ce serveur. */
+    doubleAuth: boolean | null;
+  };
+}
+
+export interface ResultatRecherche {
+  comptes: FicheCompte[];
+  societes: FicheSociete[];
+  total: { comptes: number; societes: number };
+}
+
+export interface ProfilCompte extends FicheCompte {
+  doubleAuth: boolean;
+  appareils: number;
+  journal: LigneJournal[];
+}
+
+export interface ProfilSociete extends FicheSociete {
+  forme: string;
+  adresse: string;
+  tva: string;
+  rcs: string;
+  ape: string;
+  mail: string;
+  dirigeant: string;
+  creation: string;
+  qonto: boolean;
+  contenu: { ventes: number; achats: number; justificatifs: number; salaries: number };
+}
+
+/** Le nom de chaque rôle, tel qu'il s'affiche. */
+export const ROLES: Readonly<Record<NomRole, string>> = {
+  superadmin: 'Super admin',
+  admintest: 'Administrateur test',
+  client: 'Client',
+  comptable: 'Comptable',
+};
+
+/** « 1 compte », « 3 comptes », « aucun compte ». */
+export const nombre = (n: number, mot: string, aucun = 'aucun'): string =>
+  n === 0 ? `${aucun} ${mot}` : `${n} ${mot}${n > 1 ? 's' : ''}`;
+
+/** « 2 clients, 1 comptable » : les rôles présents, sans les autres. */
+export function detailRoles(parRole: Readonly<Record<NomRole, number>>): string {
+  const mots: readonly [NomRole, string, string][] = [
+    ['client', 'client', 'clients'],
+    ['comptable', 'comptable', 'comptables'],
+    ['admintest', 'admin test', 'admins test'],
+    ['superadmin', 'super admin', 'super admins'],
+  ];
+  return mots
+    .filter(([role]) => parRole[role] > 0)
+    .map(([role, un, plusieurs]) => `${parRole[role]} ${parRole[role] > 1 ? plusieurs : un}`)
+    .join(', ');
+}
+
+/** Une date de l'API (ISO), en jour français ; vide si elle manque. */
+export const jourFr = (iso: string): string =>
+  iso ? new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) : '';
+
+export const adresseCompte = (id: string): string => '/admin/comptes/' + encodeURIComponent(id);
+export const adresseProfilSociete = (id: string): string =>
+  '/admin/societes/' + encodeURIComponent(id);
+
+/**
+ * Les sociétés proposées à l'administrateur test : celles qu'aucun client ni
+ * comptable ne gère. Celles des clients restent hors de sa portée.
+ */
+export const societesSansClient = (societes: readonly FicheSociete[]): string[] =>
+  societes
+    .filter((s) => !s.comptes.some((c) => c.role === 'client' || c.role === 'comptable'))
+    .map((s) => s.id);

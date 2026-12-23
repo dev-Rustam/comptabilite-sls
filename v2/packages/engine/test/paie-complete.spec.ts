@@ -153,7 +153,7 @@ describe('fiche d’un salarié', () => {
     expect(enregistrerFiche(d, x, faux, false)).toEqual({
       ok: false,
       message:
-        "La date d'entrée, la date de naissance sont définitifs : seul un super administrateur peut corriger.",
+        "La date d'entrée, la date de naissance sont définitifs : seul un administrateur peut corriger.",
     });
     expect(enregistrerFiche(d, x, faux, true).ok).toBe(true);
     // un champ encore vide se remplit

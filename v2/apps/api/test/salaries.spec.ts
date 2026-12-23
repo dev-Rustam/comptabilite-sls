@@ -93,7 +93,7 @@ describe('salariés et bulletins de la v2', () => {
       ]) {
         expect(r.status).toBe(403);
         expect(r.body.error).toBe('definitif');
-        expect(r.body.message).toContain('seul un super administrateur peut corriger');
+        expect(r.body.message).toContain('seul un administrateur peut corriger');
       }
     }
     expect((await admin.get(`${base}/salaries/s1`)).body).toMatchObject(FICHE);

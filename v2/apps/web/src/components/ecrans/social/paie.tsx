@@ -66,6 +66,7 @@ import { nouvelId } from '@/lib/client/dates';
 import { useDossier } from '@/lib/client/dossier';
 import { enTexte } from '@/lib/client/saisie';
 import { useTelechargement } from '@/lib/client/telechargement';
+import { estAdministrateur } from '@/lib/types';
 import { FicheSalarie } from './fiche-salarie';
 
 /**
@@ -514,7 +515,7 @@ export function Paie() {
       dire(R.erreur);
       return;
     }
-    if (await enregistrer(enregistrerDsn(d, R, moi.role === 'superadmin')))
+    if (await enregistrer(enregistrerDsn(d, R, estAdministrateur(moi))))
       setOuverte({ type: 'dsn', compte: R });
   };
 

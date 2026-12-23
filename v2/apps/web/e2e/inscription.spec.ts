@@ -9,7 +9,6 @@ import {
   expect,
   inscrire,
   nouvelleSociete,
-  ouvrirOnglet,
   ouvrirPage,
   pdf,
   refus,
@@ -102,19 +101,22 @@ test.describe('création de compte', () => {
     await troisieme.contexte.close();
 
     // l'administrateur voit ce compte créé tout seul, et peut le retirer : sa session tombe aussitôt
-    await page.goto(`/s/${voisine}`);
-    await ouvrirOnglet(page, 'Société');
-    await ouvrirPage(page, 'Société', 'Utilisateurs et sécurité');
-    const ligne = page.getByTestId('comptes').locator('tr', { hasText: compte.mail });
-    await expect(ligne).toContainText('inscrit lui-même');
-    await expect(ligne).toContainText('Client');
-    await expect(ligne).toContainText('Menuiserie des Parcours');
-    await ligne.getByRole('button', { name: 'Modifier' }).click();
+    await page.goto('/admin');
+    const recherche = page.getByRole('searchbox', { name: 'Chercher un compte ou une société' });
+    await recherche.fill(compte.mail);
+    const lignes = page.getByTestId('comptes').locator('tbody tr');
+    await expect(lignes).toHaveCount(1);
+    await expect(lignes).toContainText('inscrit lui-même');
+    await expect(lignes).toContainText('Client');
+    await expect(lignes).toContainText('Menuiserie des Parcours');
+    await lignes.getByRole('link').first().click();
+    await expect(page.getByTestId('infos')).toContainText(compte.mail);
+    await page.getByRole('button', { name: "Modifier l'accès" }).click();
     await page.getByRole('dialog').getByRole('button', { name: "Retirer l'accès" }).click();
     await dit(page, 'Accès retiré');
-    await expect(page.getByTestId('comptes').locator('tr', { hasText: compte.mail })).toHaveCount(
-      0,
-    );
+    await expect(page).toHaveURL(/\/admin$/);
+    await recherche.fill(compte.mail);
+    await expect(page.getByTestId('comptes')).toContainText('Aucun compte trouvé');
 
     await client.page.reload();
     await expect(client.page).toHaveURL(/\/connexion/);

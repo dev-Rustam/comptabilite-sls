@@ -54,7 +54,7 @@ export function matriculeSuivant(d: Dossier): string {
 
 // ───────────── Champs définitifs ─────────────
 
-/** Une fois remplis et enregistrés, ces champs ne changent plus (sauf par un super administrateur). */
+/** Une fois remplis et enregistrés, ces champs ne changent plus (sauf par un administrateur). */
 export const CHAMPS_DEFINITIFS = {
   matricule: 'le matricule',
   entree: "la date d'entrée",
@@ -87,7 +87,7 @@ export const refusDefinitifs = (champs: readonly ChampDefinitif[]): string => {
     noms.charAt(0).toUpperCase() +
     noms.slice(1) +
     (champs.length > 1 ? ' sont définitifs' : ' est définitif') +
-    ' : seul un super administrateur peut corriger.'
+    ' : seul un administrateur peut corriger.'
   );
 };
 

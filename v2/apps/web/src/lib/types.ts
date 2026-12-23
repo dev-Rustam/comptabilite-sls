@@ -1,8 +1,11 @@
+/** Le rôle d'un compte. L'administrateur test a toutes les fonctions, dans ses seules sociétés. */
+export type NomRole = 'superadmin' | 'admintest' | 'client' | 'comptable';
+
 /** Ce que l'API dit du compte connecté (`GET /moi`). */
 export interface Moi {
   login: string;
   nom: string;
-  role: 'superadmin' | 'client' | 'comptable';
+  role: NomRole;
   /** Administrateur principal (identifiant vide à la connexion). */
   principal: boolean;
   lecture: boolean;
@@ -15,6 +18,10 @@ export interface ResumeSociete {
   nom: string;
   siret: string;
 }
+
+/** Super administrateur ou administrateur test (l'API vérifie elle aussi, à chaque requête). */
+export const estAdministrateur = (moi: Pick<Moi, 'role'>): boolean =>
+  moi.role === 'superadmin' || moi.role === 'admintest';
 
 /** Identifiant d'une société : `main` ou un identifiant créé par l'API. */
 export const ID_SOCIETE = /^(main|[a-z0-9]{6,24})$/;
