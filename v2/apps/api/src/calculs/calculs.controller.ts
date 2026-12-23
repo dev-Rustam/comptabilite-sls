@@ -25,6 +25,7 @@ import { SansEcriture } from '../commun/decorateurs';
 import { introuvable } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
 import { valider } from '../commun/validation';
+import { disposition } from '../commun/telechargement';
 import { DossierService } from '../dossier/dossier.service';
 import { NOMS_CALCULS, type Periode, calculer, estCalcul } from './calculs';
 import { DOCUMENTS, ExportsService, type Telechargement } from './exports.service';
@@ -63,15 +64,6 @@ const schemaBulletin = z.object({
   variables: fiche.optional(),
   taux: fiche.optional(),
 });
-
-/** Nom de fichier pour l'en-tête de téléchargement (repli sans accents, puis le vrai nom). */
-function disposition(nom: string): string {
-  const simple = nom
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Za-z0-9 ._()-]+/g, '_');
-  return `attachment; filename="${simple}"; filename*=UTF-8''${encodeURIComponent(nom)}`;
-}
 
 function envoyer(reponse: Response, f: Telechargement): StreamableFile {
   reponse.setHeader('Content-Type', f.type);

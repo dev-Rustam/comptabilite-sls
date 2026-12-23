@@ -1,11 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, type ReadStream } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { factureLisiblePdf, lireFactureXml } from '@compta/engine';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { Configuration } from '../config/configuration';
 import { introuvable, invalide } from '../commun/erreurs';
 import { type Compte, peutVoir } from '../commun/requete';
+import { disposition, nouveauPdf } from '../commun/telechargement';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CSP_FICHIER,
@@ -31,7 +34,7 @@ export interface FichierDepose {
 
 /** Un fichier prêt à être servi, avec ses en-têtes. */
 export interface FichierServi {
-  flux: ReadStream;
+  flux: Readable;
   taille: number;
   entetes: Record<string, string>;
 }
@@ -121,6 +124,32 @@ export class FichiersService implements OnModuleInit {
     // comme en v1 (la visionneuse du navigateur ne marche pas dans un bac à sable).
     if (ext !== '.pdf') entetes['Content-Security-Policy'] = CSP_FICHIER;
     return { flux: createReadStream(this.chemin(id)), taille: infos.size, entetes };
+  }
+
+  /**
+   * Un fichier sous une forme qu'on peut lire : une facture électronique (XML)
+   * devient un PDF, dessiné à la demande. Tout autre fichier est servi tel quel,
+   * comme un XML qui n'est pas une facture.
+   */
+  async servirLisible(id: string, compte: Compte): Promise<FichierServi> {
+    await this.societeDe(id, compte);
+    if (extension(id) !== '.xml') return this.servir(id, compte);
+    const octets = await readFile(this.chemin(id)).catch(() => null);
+    if (!octets) throw introuvable(MESSAGES_FICHIERS.introuvable);
+    const facture = lireFactureXml(new TextDecoder('utf-8').decode(octets));
+    const R = facture && factureLisiblePdf(nouveauPdf, facture);
+    if (!R?.ok) return this.servir(id, compte);
+    const pdf = Buffer.from(R.pdf.output('arraybuffer'));
+    return {
+      flux: Readable.from([pdf]),
+      taille: pdf.length,
+      entetes: {
+        'Content-Type': 'application/pdf',
+        'Content-Length': String(pdf.length),
+        'Content-Disposition': disposition(R.nom, 'inline'),
+        'Cache-Control': 'private, max-age=3600',
+      },
+    };
   }
 
   /**

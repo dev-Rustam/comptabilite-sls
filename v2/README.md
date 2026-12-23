@@ -344,6 +344,23 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
 - **Supprimer un achat** remet ses paiements à classer, au lieu de les laisser sur « Achat
   supprimé ».
 
+### Les factures électroniques, lisibles (nouveau, absent de la v1)
+
+Une facture reçue en XML (UBL ou CII, les deux formats de la norme EN 16931) s'affiche comme une
+vraie facture à côté de sa ventilation : vendeur, client, lignes, TVA, totaux, paiement et notes.
+
+- Le moteur lit le fichier en entier (`facture-lisible.ts`) et le dessine en PDF
+  (`pdf/facture-lisible.ts`) ; rien n'est recalculé, on montre ce qui est écrit. Les montants de la
+  comptabilité viennent toujours de la lecture de la v1, et un test compare les deux.
+- Écart connu, repris de la v1 : si une facture UBL donne sa TVA dans deux monnaies, la comptabilité
+  retient la première écrite, alors que la version lisible montre celle de la monnaie de la facture.
+- L'API le sert à la demande : `GET /fichiers/:id/lisible`, avec les mêmes droits que le fichier. Un
+  XML qui n'est pas une facture est servi tel quel, en texte.
+- Le fichier d'origine n'est jamais modifié : « Télécharger le fichier d'origine (XML) » rend celui
+  qui a été reçu, à l'octet près.
+- Un fichier piégé ne charge rien, n'exécute rien et ne bloque pas le serveur (entités refusées,
+  éléments emboîtés sans fin refusés, 2 000 lignes montrées au plus).
+
 ### Comment le site parle à l'API
 
 Le navigateur ne parle **qu'au site** ; l'API n'est jamais publiée sur Internet.

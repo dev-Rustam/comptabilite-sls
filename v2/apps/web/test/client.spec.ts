@@ -1,6 +1,12 @@
 import { ajouter, modifier, regler, remplacer, supprimer } from '@compta/engine';
 import { describe, expect, it } from 'vitest';
-import { ErreurApi, adresseFichier, cheminSociete, nomAnnonce } from '@/lib/client/api';
+import {
+  ErreurApi,
+  adresseFichier,
+  adresseOrigine,
+  cheminSociete,
+  nomAnnonce,
+} from '@/lib/client/api';
 import { aujourdhuiEnFrance, nouvelId, periodeDuJour } from '@/lib/client/dates';
 import { avecIdentifiants, messageEnregistrement } from '@/lib/client/dossier';
 import { enTexte } from '@/lib/client/saisie';
@@ -97,6 +103,13 @@ describe('adresses', () => {
     expect(cheminSociete('a/b', '/dossier')).toBe('/societes/a%2Fb/dossier');
     expect(adresseFichier('abc.pdf')).toBe('/api/compta/fichiers/abc.pdf');
     expect(adresseFichier('../moi')).toBe('/api/compta/fichiers/..%2Fmoi');
+  });
+
+  it('ouvre une facture électronique en version lisible, et garde le chemin de l’original', () => {
+    const lisible = adresseFichier('abc.xml');
+    expect(lisible).toBe('/api/compta/fichiers/abc.xml/lisible');
+    expect(adresseOrigine(lisible)).toBe('/api/compta/fichiers/abc.xml');
+    expect(adresseOrigine(adresseFichier('abc.pdf'))).toBe('');
   });
 });
 

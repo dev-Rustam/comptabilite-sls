@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { CompteConnecte } from '../commun/decorateurs';
 import { ErreurApi, MESSAGES } from '../commun/erreurs';
 import type { Compte } from '../commun/requete';
-import { type FichierDepose, FichiersService } from './fichiers.service';
+import { type FichierDepose, type FichierServi, FichiersService } from './fichiers.service';
 import { TAILLE_FICHIER_MAX } from './signatures';
 
 /** Lit le corps d'une requête sans jamais garder en mémoire plus que la limite. */
@@ -30,6 +30,13 @@ export function lireCorps(requete: Request, limite: number): Promise<Buffer> {
       if (!requete.complete) reject(tropLourd());
     });
   });
+}
+
+function envoyer(reponse: Response, { flux, entetes }: FichierServi): StreamableFile {
+  for (const [nom, valeur] of Object.entries(entetes)) reponse.setHeader(nom, valeur);
+  // la politique « rien ne se charge » de l'API ne vaut pas pour un PDF affiché
+  if (!entetes['Content-Security-Policy']) reponse.removeHeader('Content-Security-Policy');
+  return new StreamableFile(flux);
 }
 
 @Controller()
@@ -69,10 +76,16 @@ export class FichiersController {
     @CompteConnecte() compte: Compte,
     @Res({ passthrough: true }) reponse: Response,
   ): Promise<StreamableFile> {
-    const { flux, entetes } = await this.fichiers.servir(id, compte);
-    for (const [nom, valeur] of Object.entries(entetes)) reponse.setHeader(nom, valeur);
-    // la politique « rien ne se charge » de l'API ne vaut pas pour un PDF affiché
-    if (!entetes['Content-Security-Policy']) reponse.removeHeader('Content-Security-Policy');
-    return new StreamableFile(flux);
+    return envoyer(reponse, await this.fichiers.servir(id, compte));
+  }
+
+  /** Le même fichier, lisible : une facture électronique XML est rendue en PDF. */
+  @Get('fichiers/:id/lisible')
+  async lisible(
+    @Param('id') id: string,
+    @CompteConnecte() compte: Compte,
+    @Res({ passthrough: true }) reponse: Response,
+  ): Promise<StreamableFile> {
+    return envoyer(reponse, await this.fichiers.servirLisible(id, compte));
   }
 }

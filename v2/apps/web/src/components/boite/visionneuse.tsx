@@ -5,7 +5,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { enregistrerSous } from '@/lib/client/api';
+import { adresseOrigine, enregistrerSous } from '@/lib/client/api';
 import { ouvrirPdf } from '@/lib/client/pdf';
 
 /** Pages montrées d'abord : au-delà, on les demande (un relevé de 200 pages reste léger). */
@@ -78,7 +78,8 @@ const estImage = (o: Uint8Array): string => {
 
 /**
  * Le document, dans la page : un PDF dessiné sur place (aucun cadre, aucun
- * module extérieur), une photo, ou le texte d'une facture électronique.
+ * module extérieur) ou une photo. Une facture électronique (XML) arrive déjà
+ * mise en page en PDF ; un autre XML s'affiche en texte.
  */
 export function Visionneuse({
   adresse,
@@ -162,6 +163,8 @@ export function Visionneuse({
   };
   const visuel = contenu.etat === 'pdf' || contenu.etat === 'image';
   const total = contenu.etat === 'pdf' ? contenu.pdf.numPages : 0;
+  // une facture électronique montrée en version lisible : le fichier reçu reste à portée
+  const origine = contenu.etat === 'pdf' ? adresseOrigine(adresse) : '';
 
   return (
     <div
@@ -204,7 +207,9 @@ export function Visionneuse({
           size="sm"
           aria-label="Télécharger le document"
           disabled={!octets}
-          onClick={() => octets && enregistrerSous(nom, octets)}
+          onClick={() =>
+            octets && enregistrerSous(origine ? nom.replace(/\.xml$/i, '') + '.pdf' : nom, octets)
+          }
         >
           <Download aria-hidden="true" className="size-4" />
         </Button>
@@ -228,6 +233,14 @@ export function Visionneuse({
           <Maximize aria-hidden="true" className="size-4" />
         </Button>
       </div>
+      {origine && (
+        <p className="border-border bg-background text-muted-foreground m-0 border-b px-3 py-2 text-[13px]">
+          Facture électronique, affichée en version lisible (PDF).{' '}
+          <a href={origine} download={nom}>
+            Télécharger le fichier d&apos;origine (XML)
+          </a>
+        </p>
+      )}
       <div
         ref={cadre}
         className="h-[min(78vh,1000px)] flex-1 overflow-auto p-3 max-[1100px]:h-[60vh]"

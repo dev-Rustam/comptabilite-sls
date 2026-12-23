@@ -3,7 +3,6 @@ import {
   type DocumentExport,
   type Dossier,
   EXPORTS,
-  type FabriquePdf,
   type FichierZip,
   type FormatExport,
   type ModeZip,
@@ -28,8 +27,8 @@ import {
   rowsPdf,
 } from '@compta/engine';
 import { Injectable } from '@nestjs/common';
-import { jsPDF } from 'jspdf';
 import { introuvable, invalide } from '../commun/erreurs';
+import { nouveauPdf } from '../commun/telechargement';
 import { FichiersService } from '../fichiers/fichiers.service';
 
 /** Un fichier à télécharger. */
@@ -53,9 +52,6 @@ export const MESSAGES_EXPORTS = {
 
 /** Tout ce qui se télécharge depuis l'écran des exports. */
 export const DOCUMENTS: readonly DocumentExport[] = [...EXPORTS, 'comptes', 'plaquette', 'fec'];
-
-/** Les PDF sont dessinés par le moteur ; jsPDF (comme en v1) fournit la feuille. */
-const nouveauPdf: FabriquePdf = (options) => new jsPDF(options);
 
 function fichierPdf(r: ResultatPdf): Telechargement {
   if (!r.ok) throw invalide(r.erreur, 'export');
