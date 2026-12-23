@@ -1,15 +1,56 @@
 /** Bulletin de paie en PDF (`bulletinPdf` de la v1, même mise en page). */
 import { MOIS, endOfMonth, frDate } from '../dates';
 import { tauxDe } from '../paie';
+import { enJours, nomStatut, type SuiviPaie } from '../suivi-paie';
 import { montantPdf } from '../texte';
 import type { DetailBulletin, Dossier, LigneBulletin, Salarie, VariablesPaie } from '../types';
-import type { FabriquePdf, ResultatPdf } from './surface';
+import type { FabriquePdf, ResultatPdf, SurfacePdf } from './surface';
+
+/** Les deux petits tableaux du bas : congés payés à gauche, cumuls de l'année à droite. */
+function congesEtCumuls(P: SurfacePdf, S: SuiviPaie, depart: number): number {
+  let y = depart;
+  // il faut la place des tableaux et de la mention légale
+  if (y > 256) {
+    P.addPage();
+    y = 20;
+  }
+  const montant = (v: number | null): string => (v === null ? 'non connu' : montantPdf(v));
+  const { conges, cumuls } = S;
+  const tableau = (x: number, titre: string, lignes: [string, string][]): void => {
+    P.setFillColor(184, 245, 208);
+    P.rect(x - 1, y - 4, 88, 6, 'F');
+    P.setFont('helvetica', 'bold');
+    P.text(titre, x, y);
+    P.setFont('helvetica', 'normal');
+    lignes.forEach(([a, b], i) => {
+      P.text(a, x, y + 6 + i * 4.2);
+      P.text(b, x + 86, y + 6 + i * 4.2, { align: 'right' });
+    });
+  };
+  tableau(15, 'Congés payés (jours ouvrables)', [
+    ['Acquis depuis le ' + frDate(conges.debut), enJours(conges.acquis)],
+    ['Pris depuis le ' + frDate(conges.debut), enJours(conges.pris)],
+    ['Restants', enJours(conges.restants)],
+    ...(conges.caisse
+      ? ([['Compteur indicatif : congés gérés par la caisse', '']] as [string, string][])
+      : []),
+  ]);
+  tableau(109, 'Cumuls ' + S.annee, [
+    ['Salaire brut', montant(cumuls.brut)],
+    ['Net payé', montant(cumuls.net)],
+    ['Net imposable', montant(cumuls.netImp)],
+    ['Heures payées', cumuls.heures === null ? 'non connu' : enJours(cumuls.heures)],
+  ]);
+  return y + 6 + 4 * 4.2;
+}
 
 /**
  * @param sal le salarié (au moins son nom)
  * @param v les variables du mois (mois, date de paie, heures supplémentaires…)
  * @param detail le résultat du calcul du bulletin, tel qu'il est gardé avec lui
  *   (`L` est l'ancien nom de `lignes` : la v1 ne savait pas réimprimer ces bulletins-là)
+ * @param suivi numéro, congés et cumuls. Avec lui, le bulletin porte aussi les mentions de la
+ *   v2 (adresse, matricule, statut, ancienneté) ; sans lui, c'est exactement celui de la v1.
  */
 export function bulletinPdf(
   nouveau: FabriquePdf,
@@ -17,6 +58,7 @@ export function bulletinPdf(
   sal: Pick<Salarie, 'nom'> & Partial<Salarie>,
   v: VariablesPaie,
   detail: Partial<DetailBulletin> & { L?: LigneBulletin[] },
+  suivi?: SuiviPaie,
 ): ResultatPdf {
   const B = detail as DetailBulletin;
   const lignes = detail.lignes ?? detail.L ?? [];
@@ -28,6 +70,10 @@ export function bulletinPdf(
   P.setFont('helvetica', 'bold');
   P.setFontSize(15);
   P.text('BULLETIN DE PAIE', 15, 16);
+  if (suivi) {
+    P.setFontSize(10);
+    P.text('Bulletin n° ' + suivi.numero, 15, 21);
+  }
   P.setFontSize(10);
   P.text(
     'Période : ' +
@@ -57,16 +103,35 @@ export function bulletinPdf(
   ]
     .filter(Boolean)
     .forEach((l, i) => P.text(String(l), 15, 32 + i * 4));
-  [
+  const mentions = [
     sal.nom,
+    ...(suivi
+      ? [
+          sal.adr,
+          sal.ville,
+          [
+            sal.matricule ? 'Matricule : ' + sal.matricule : '',
+            sal.statut ? 'Statut : ' + nomStatut(sal.statut).toLowerCase() : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        ]
+      : []),
     sal.emploi ? 'Emploi : ' + sal.emploi : '',
     sal.classification ? 'Classification : ' + sal.classification : '',
-    sal.entree ? 'Entrée le ' + frDate(sal.entree) : '',
+    [
+      sal.entree ? 'Entrée le ' + frDate(sal.entree) : '',
+      suivi && (sal.anciennete || sal.entree)
+        ? "Date d'ancienneté : " + frDate(sal.anciennete || sal.entree)
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
     sal.secu ? 'N° SS : ' + sal.secu : '',
-  ]
-    .filter(Boolean)
-    .forEach((l, i) => P.text(String(l), 115, 32 + i * 4));
-  let y = 56;
+  ].filter(Boolean);
+  mentions.forEach((l, i) => P.text(String(l), 115, 32 + i * 4));
+  // les mentions de la v2 peuvent descendre plus bas que celles de la v1 (six lignes)
+  let y = Math.max(56, 32 + mentions.length * 4 + 4);
   const row = (
     a: string,
     b?: string | null,
@@ -136,6 +201,8 @@ export function bulletinPdf(
     String(B.pasT).replace('.', ',') + ' %',
     E(-B.pas),
   );
+  // une base à quatre chiffres passe à la ligne : la v1 la recouvrait du bandeau vert
+  if (suivi) y += 1.5;
   P.setFillColor(184, 245, 208);
   P.rect(14, y - 4, 182, 7, 'F');
   P.setFontSize(10.5);
@@ -148,6 +215,7 @@ export function bulletinPdf(
     .filter((l) => l.g === 'Exonérations et allègements')
     .reduce((s2, l) => s2 + l.p + l.s, 0);
   if (al) row('Allègements de cotisations', '', '', '', '', E(al));
+  if (suivi) y = congesEtCumuls(P, suivi, y + 2);
   P.setFontSize(7.5);
   P.setTextColor(80);
   y = Math.max(y + 6, 272);

@@ -51,8 +51,11 @@ const schemaLot = z.object({
   version: z.number().int().min(0).optional(),
 });
 
-/** Le nom montré dans l'historique des documents. */
-const auteur = (c: Compte): string => c.nom || c.identifiant;
+/** Qui écrit : le nom montré dans l'historique, et s'il peut corriger les champs définitifs. */
+const qui = (c: Compte): { auteur: string; superAdmin: boolean } => ({
+  auteur: c.nom || c.identifiant,
+  superAdmin: c.role === 'SUPERADMIN',
+});
 
 interface Ecrit {
   ok: true;
@@ -93,7 +96,7 @@ export class DossierController {
       ok: true,
       ...(await this.dossiers.appliquer(societeId, modifications, {
         siVersion: version,
-        auteur: auteur(compte),
+        ...qui(compte),
       })),
     };
   }
@@ -110,7 +113,7 @@ export class DossierController {
     const { version } = await this.dossiers.appliquer(
       societeId,
       [{ op: 'regler', reglage: r, donnees }],
-      { auteur: auteur(compte) },
+      qui(compte),
     );
     return { ok: true, version };
   }
@@ -164,7 +167,7 @@ export class DossierController {
     const { version, ids } = await this.dossiers.appliquer(
       societeId,
       [{ op: 'ajouter', collection: c, donnees }],
-      { auteur: auteur(compte) },
+      qui(compte),
     );
     return { ok: true, version, id: ids[0] as string };
   }
@@ -218,7 +221,7 @@ export class DossierController {
   }
 
   private async ecrire(societeId: string, compte: Compte, m: Modification): Promise<Ecrit> {
-    const { version } = await this.dossiers.appliquer(societeId, [m], { auteur: auteur(compte) });
+    const { version } = await this.dossiers.appliquer(societeId, [m], qui(compte));
     return { ok: true, version };
   }
 }

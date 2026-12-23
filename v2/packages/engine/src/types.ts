@@ -247,6 +247,36 @@ export interface Salarie {
   prevPat?: Nombre;
   visites?: VisiteMedicale[];
   carte?: CarteBtp | null;
+  // ajoutés par la v2 : mentions du bulletin
+  adr?: string;
+  /** Code postal et ville. */
+  ville?: string;
+  matricule?: string;
+  /** Date d'ancienneté, si elle n'est pas la date d'entrée. */
+  anciennete?: string;
+  /** Ce que le salarié avait déjà avant son premier bulletin fait ici. */
+  repriseBulletins?: Nombre;
+  /** Jours de congé qui lui restaient. */
+  repriseConges?: Nombre;
+  /** L'année des cumuls ci-dessous. */
+  repriseAnnee?: Nombre;
+  repriseBrut?: Nombre;
+  repriseNet?: Nombre;
+  repriseImposable?: Nombre;
+  repriseHeures?: Nombre;
+}
+
+/** L'identité du salarié au moment du bulletin (v2). */
+export interface FicheBulletin {
+  adr?: string;
+  ville?: string;
+  emploi?: string;
+  classification?: string;
+  statut?: string;
+  matricule?: string;
+  entree?: string;
+  anciennete?: string;
+  secu?: string;
 }
 
 /** Variables du mois saisies pour calculer un bulletin. */
@@ -323,6 +353,16 @@ export interface Bulletin {
     rnf?: number | null;
     brut?: number | null;
   } | null;
+  // ajoutés par la v2
+  /** Net imposable et heures payées d'un bulletin recopié à la main. */
+  netImp?: Nombre;
+  heures?: Nombre;
+  /** Jours de congé acquis et pris dans le mois. */
+  congesAcquis?: Nombre;
+  congesPris?: Nombre;
+  /** Lignes de banque choisies à la main comme virement de ce salaire. */
+  virements?: string[];
+  fiche?: FicheBulletin | null;
 }
 
 // ───────────── Documents et comptabilité ─────────────
@@ -412,6 +452,8 @@ export interface ConfigSociete {
   dirigeant?: string;
   presentation?: string;
   demande?: string;
+  /** Modèle des matricules des salariés, par exemple EMP000 (v2). */
+  matricule?: string;
   /** Règles de classement écrites dans Banque (v2). */
   regles?: RegleBanque[];
   /** Prévoyance de la convention : [part salarié, part employeur] en % du brut. */

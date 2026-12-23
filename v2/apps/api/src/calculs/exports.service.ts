@@ -10,6 +10,7 @@ import {
   type ResultatPdf,
   type TypeExport,
   bulletinPdf,
+  suiviPaie,
   choixExport,
   comptesPdf,
   csvOf,
@@ -140,8 +141,14 @@ export class ExportsService {
     const x = d.paie.find((p) => p.id === id);
     if (!x) throw introuvable(MESSAGES_EXPORTS.bulletinIntrouvable);
     if (!x.detail || !x.variables) throw invalide(MESSAGES_EXPORTS.bulletinSansDetail, 'export');
-    const sal = d.salaries.find((z) => z.id === x.salId) ?? { nom: x.salarie };
-    return fichierPdf(bulletinPdf(nouveauPdf, d, sal, x.variables, x.detail));
+    // l'identité gardée avec le bulletin, complétée par la fiche d'aujourd'hui
+    const sal = {
+      ...(d.salaries.find((z) => z.id === x.salId) ?? { id: '', nom: x.salarie }),
+      ...x.fiche,
+    };
+    // la v1 gardait aussi des bulletins sans mois : ils s'impriment sans numéro ni cumuls
+    const suivi = x.mois ? suiviPaie(d, sal, x) : undefined;
+    return fichierPdf(bulletinPdf(nouveauPdf, d, sal, x.variables, x.detail, suivi));
   }
 
   /**

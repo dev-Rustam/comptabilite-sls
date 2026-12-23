@@ -2,13 +2,13 @@
  * Rapprochement des justificatifs avec les paiements de la banque, contrôles
  * de cohérence et « ce qui manque » (`05-justificatifs` de la v1).
  */
-import { addDays, endOfMonth, inYear } from './dates';
-import { payT } from './ecritures';
+import { inYear } from './dates';
 import { num, r2 } from './nombres';
 import { CATS, SHORT, canonAcc, keyOf } from './plan-comptable';
 import { resultat } from './resultat';
 import { cmp, eur } from './texte';
 import type { Achat, Dossier, LigneBanque, Piece } from './types';
+import { virementsBulletin } from './virements-paie';
 
 /** Nombre de jours de `b` à `a` (comme `new Date(a) - new Date(b)` en v1). */
 export const daysBetween = (a: unknown, b: unknown): number =>
@@ -527,17 +527,7 @@ export function checks(d: Dossier, y: number, aujourdhui: string): Controles {
   );
   const payNo = d.paie.filter((x) => {
     const mois = x.mois;
-    return (
-      mois &&
-      +mois.slice(0, 4) === y &&
-      !d.banque.some(
-        (b) =>
-          num(b.montant) < 0 &&
-          Math.abs(-num(b.montant) - payT(x).net) < 0.011 &&
-          String(b.date).slice(0, 7) >= mois &&
-          String(b.date) <= addDays(endOfMonth(mois), 20),
-      )
-    );
+    return mois && +mois.slice(0, 4) === y && !virementsBulletin(d, x).lignes.length;
   });
   add(
     'warn',

@@ -389,6 +389,11 @@ describe('calculs et téléchargements', () => {
     const bulletin = await octets(admin.get(`/societes/${a}/bulletins/b-pdf/pdf`));
     expect(bulletin.status).toBe(200);
     expect((bulletin.body as Buffer).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    // la fiche de paie de la v2 : numéro, matricule, congés et cumuls y sont écrits
+    const texte = (bulletin.body as Buffer).toString('latin1');
+    for (const mention of ['Bulletin n\xb0 1', 'Cumuls 2026', 'Restants']) {
+      expect(texte, mention).toContain(mention);
+    }
     const main = await admin.get(`/societes/${a}/bulletins/b-main/pdf`);
     expect(main.status).toBe(400);
     expect(main.body).toEqual({

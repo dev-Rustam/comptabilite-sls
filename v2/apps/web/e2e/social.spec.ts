@@ -1,11 +1,15 @@
 import {
   aujourdhui,
+  compteInvente,
   connecter,
+  deposer,
   dit,
   estPdf,
   expect,
+  inscrire,
   nouvelleSociete,
   ouvrirOnglet,
+  releve,
   telecharger,
   test,
 } from './outils/parcours';
@@ -77,4 +81,121 @@ test('paie : 24 heures à 12,31 € donnent un net de 233,03 €, comme en v1', 
   await expect(registre).toContainText('Dupont Marie');
   await expect(registre).toContainText('Vendeuse');
   await expect(registre).toContainText('08/01/2024');
+});
+
+test('fiche de paie complète : matricule, champs définitifs, congés, cumuls et virement cherché', async ({
+  page,
+}) => {
+  const CAPTURES = process.env.CAPTURES;
+  const capture = async (nom: string): Promise<void> => {
+    if (CAPTURES) await page.screenshot({ path: `${CAPTURES}/${nom}.png`, fullPage: true });
+  };
+  // un client, pas un administrateur : les champs définitifs sont fermés pour lui
+  await inscrire(page, compteInvente('Atelier des Bulletins'));
+
+  // le modèle des matricules, dans Société
+  await ouvrirOnglet(page, 'Société');
+  const modele = page.getByRole('form', { name: 'Matricules des salariés' });
+  await expect(modele.getByTestId('exemple-matricule')).toContainText('EMP001, EMP002');
+  await modele.getByRole('textbox', { name: 'Préfixe' }).fill('SAL-');
+  await modele.getByLabel('Nombre de chiffres').selectOption('4');
+  await expect(modele.getByTestId('exemple-matricule')).toContainText('SAL-0001, SAL-0002');
+  await capture('matricules');
+  await modele.getByRole('button', { name: 'Enregistrer le modèle' }).click();
+  await dit(page, 'Modèle de matricule enregistré');
+
+  // un salarié qui avait déjà des bulletins ailleurs
+  await ouvrirOnglet(page, 'Social');
+  await page.getByRole('button', { name: 'Nouveau salarié' }).click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.getByLabel('Matricule')).toHaveValue('SAL-0001');
+  await fenetre.getByLabel('Nom et prénom').fill('Dupont Marie');
+  await fenetre.getByLabel('Adresse').fill('12 rue des Essais');
+  await fenetre.getByLabel('Code postal et ville').fill('75000 Paris');
+  await fenetre.getByLabel("Date d'entrée").fill('2024-01-08');
+  await fenetre.getByLabel("Date d'ancienneté").fill('2023-09-01');
+  await fenetre.getByLabel('Statut').selectOption('noncadre');
+  await fenetre.getByLabel('Salaire de base mensuel brut (€)').fill('295,44');
+  await fenetre.getByLabel('Heures par mois').fill('24');
+  await fenetre.getByLabel('Prévoyance part salarié (% du brut)').fill('0,248');
+  await fenetre.getByLabel('Prévoyance part employeur (% du brut)').fill('0,372');
+  await fenetre.getByLabel('Nombre de bulletins déjà faits').fill('14');
+  await fenetre.getByLabel('Jours de congé restants').fill('10');
+  await fenetre.getByLabel('Année des cumuls').fill(aujourdhui().slice(0, 4));
+  await fenetre.getByLabel('Cumul brut (€)').fill('1000');
+  await capture('fiche-salarie');
+  await fenetre.getByRole('button', { name: /Créer|Enregistrer/ }).click();
+  await dit(page, 'Salarié créé');
+
+  // rouverte, la fiche garde le matricule et la date d'entrée ; l'adresse se modifie
+  const salarie = page
+    .getByTestId('liste-salaries')
+    .locator('tbody tr', { hasText: 'Dupont Marie' });
+  await expect(salarie).toContainText('SAL-0001');
+  await salarie.getByRole('button', { name: 'Modifier' }).click();
+  await expect(fenetre.getByLabel('Matricule')).toBeDisabled();
+  await expect(fenetre.getByLabel("Date d'entrée")).toBeDisabled();
+  await expect(fenetre.getByLabel('Date de naissance')).toBeEnabled();
+  await expect(fenetre.getByRole('button', { name: 'Corriger une faute de frappe' })).toHaveCount(
+    0,
+  );
+  await fenetre.getByLabel('Adresse').fill('14 rue des Essais');
+  await capture('fiche-definitive');
+  await fenetre.getByRole('button', { name: /Enregistrer/ }).click();
+  await expect(fenetre).toHaveCount(0);
+
+  // le bulletin : 15e, congés et cumuls partent de ce qui a été recopié
+  await salarie.getByRole('button', { name: 'Faire le bulletin' }).click();
+  const suivi = fenetre.getByTestId('suivi-bulletin');
+  await expect(fenetre.getByLabel('Congés acquis (jours)')).toHaveValue('2,5');
+  await fenetre.getByLabel('Congés pris (jours)').fill('1');
+  await expect(suivi).toContainText('15');
+  await expect(suivi).toContainText('11,5');
+  await expect(suivi).toContainText(/1.295,44.€/);
+  await capture('bulletin');
+  const fichier = await telecharger(page, () =>
+    fenetre.getByRole('button', { name: 'Enregistrer et télécharger le bulletin' }).click(),
+  );
+  expect(fichier.octets.toString('latin1')).toContain('Bulletin n\xb0 15');
+  expect(fichier.octets.toString('latin1')).toContain('14 rue des Essais');
+
+  // le salaire a été viré en deux fois : rien n'est trouvé tout seul
+  await ouvrirOnglet(page, 'Banque');
+  await deposer(
+    page.getByTestId('import-banque'),
+    'releve.csv',
+    'text/csv',
+    releve([
+      ['VIR SEPA DUPONT MARIE ACOMPTE', '-100,00'],
+      ['VIR SEPA DUPONT MARIE SOLDE', '-133,00'],
+      ['CB PAPETERIE EXEMPLE', '-12,00'],
+    ]),
+  );
+  await dit(page, /3 lignes? ajoutées?/);
+  await ouvrirOnglet(page, 'Social');
+  const paie = page.getByTestId('liste-paie').locator('tbody tr', { hasText: 'Dupont Marie' });
+  await expect(paie).toContainText('Pas trouvé');
+  await paie.getByRole('button', { name: 'Chercher le virement' }).click();
+  const choix = fenetre.getByTestId('choix-paiements').locator('li');
+  await expect(choix).toHaveCount(2);
+  await expect(choix.first()).toContainText('nom du salarié');
+  await choix.filter({ hasText: 'ACOMPTE' }).getByRole('checkbox').check();
+  await expect(fenetre.getByTestId('ecart-paiements')).toContainText(/Il manque 133,03.€/);
+  await choix.filter({ hasText: 'SOLDE' }).getByRole('checkbox').check();
+  await expect(fenetre.getByTestId('ecart-paiements')).toContainText(/Il manque 0,03.€/);
+  await capture('virement');
+  // la recherche porte sur tous les paiements
+  await fenetre.getByLabel(/Chercher un paiement/).fill('papeterie');
+  await expect(choix).toHaveCount(1);
+  await fenetre.getByLabel(/Chercher un paiement/).fill('');
+  await fenetre.getByRole('button', { name: 'Relier malgré l’écart' }).click();
+  await dit(page, 'Virements reliés au bulletin');
+  await expect(paie).toContainText(/2 virements · il manque 0,03.€/);
+  await capture('paie');
+
+  // le lien se retire
+  await paie.getByRole('button', { name: 'Changer le virement' }).click();
+  await fenetre.getByRole('button', { name: 'Retirer le lien' }).click();
+  await dit(page, 'Lien retiré');
+  await expect(paie).toContainText('Pas trouvé');
 });

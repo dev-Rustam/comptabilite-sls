@@ -266,6 +266,26 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
 - **Banque** : les transactions se classent sur place, avec « Ventiler » sur chaque ligne ; les
   relevés sont résumés par mois ; une règle (« si le libellé contient… ») propose un compte.
 
+### La fiche de paie complète (nouveau, absent de la v1)
+
+- **Sur le bulletin** : numéro du bulletin, adresse, matricule, statut, date d'ancienneté, congés
+  acquis, pris et restants, cumuls de l'année (brut, net payé, net imposable, heures). Les calculs
+  du bulletin restent ceux de la v1. L'identité du salarié est gardée avec chaque bulletin : un
+  ancien bulletin garde l'adresse de l'époque.
+- **Numéro, congés et cumuls** se recalculent d'après les bulletins enregistrés
+  (`packages/engine/src/suivi-paie.ts`) ; rien n'est stocké en double. Pour un salarié déjà payé
+  ailleurs, la partie « Avant ce logiciel » de sa fiche donne les valeurs de départ.
+- **Congés** : 2,5 jours ouvrables par mois (Code du travail, L3141-3), modifiables sur chaque
+  bulletin ; la période part du 1er juin, ou du 1er avril avec une caisse de congés (R3141-4).
+  Avec une caisse (bâtiment), le compteur est seulement indicatif.
+- **Champs définitifs** : matricule, date d'entrée, date de naissance et n° de Sécurité sociale ne
+  changent plus une fois remplis. L'API le vérifie (403 `definitif`) ; seul un super
+  administrateur corrige une faute de frappe.
+- **Matricule** : son modèle (`EMP000`, ou le numéro seul) se choisit dans Société.
+- **Virement du salaire** : s'il n'est pas retrouvé tout seul, « Chercher le virement » propose les
+  paiements du même montant ou au nom du salarié. On peut en relier plusieurs ; l'écart est
+  affiché.
+
 ### Comment le site parle à l'API
 
 Le navigateur ne parle **qu'au site** ; l'API n'est jamais publiée sur Internet.
