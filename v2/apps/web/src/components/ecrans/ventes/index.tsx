@@ -5,6 +5,7 @@ import {
   DST,
   type Devis,
   type Facture,
+  type VenteRefusee,
   aucunDevis,
   changerEtatDevis,
   compteurRelances,
@@ -43,6 +44,7 @@ import { adressePage } from '@/lib/types';
 import { Clients } from './clients';
 import { DetailFacture } from './detail-facture';
 import { FormulaireVente } from './formulaire-vente';
+import { RefusImport } from './refus-import';
 import { Relances } from './relances';
 
 const ACCEPTE_VENTES = 'application/pdf,image/*,.xml,application/xml,text/xml,.csv,text/csv';
@@ -53,6 +55,7 @@ function Factures() {
   const telechargerPdf = useTelechargement();
   const [ouverte, setOuverte] = useState<{ facture: Facture | null } | null>(null);
   const [importEnCours, setImportEnCours] = useState(false);
+  const [refusees, setRefusees] = useState<VenteRefusee[]>([]);
   const L = useMemo(() => listeFactures(d, y, q, aujourdhui), [d, y, q, aujourdhui]);
   const classer = useClassementVente();
 
@@ -66,7 +69,10 @@ function Factures() {
         aujourdhui,
       );
       const r = importVentes(d, docs, aujourdhui);
-      if (await enregistrer(r.modifications)) dire(messageImportVentes(r.ok, r.skip, bad));
+      if (await enregistrer(r.modifications)) {
+        dire(messageImportVentes(r.ok, r.skip, bad));
+        setRefusees(r.refusees);
+      }
     } catch (e) {
       dire(e instanceof ErreurApi ? e.message : 'Import impossible');
     } finally {
@@ -92,6 +98,7 @@ function Factures() {
         Importe tes factures déjà faites ailleurs : PDF, photos, factures électroniques XML ou
         Factur-X, ou une liste en CSV (numéro, date, client, HT, TVA, TTC).
       </p>
+      <RefusImport refusees={refusees} changer={setRefusees} />
       <BoiteDocuments
         nom="factures"
         collection="factures"
