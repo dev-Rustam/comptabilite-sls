@@ -15,6 +15,26 @@ export interface FichierJoint {
   name?: string;
 }
 
+/** Une part du montant d'un document, rangée dans un compte (nouveauté de la v2). */
+export interface LigneVentilation {
+  /** Numéro de compte : 6063, 707… */
+  compte: string;
+  libelle?: string;
+  /** Hors taxe. Négatif pour une remise ou une commission retenue. */
+  ht: Nombre;
+  /** TVA de la ligne : seulement pour une opération bancaire. */
+  tva?: Nombre;
+}
+
+/** Ce que la v2 ajoute aux documents de la v1. Absent : le document se comporte comme en v1. */
+export interface SuiviDocument {
+  ventilation?: LigneVentilation[] | null;
+  /** pret, a_valider ou archive (vide : dans la boîte de réception). */
+  suivi?: string;
+  /** Note libre sur le document. */
+  remarque?: string;
+}
+
 // ───────────── Ventes ─────────────
 
 export interface LigneVente {
@@ -31,7 +51,7 @@ export interface Totaux {
   ttc?: Nombre;
 }
 
-export interface Facture {
+export interface Facture extends SuiviDocument {
   id: string;
   numero?: string;
   client?: string;
@@ -88,7 +108,7 @@ export interface ProduitAchete {
   montant?: Nombre;
 }
 
-export interface Achat {
+export interface Achat extends SuiviDocument {
   id: string;
   /** import (hors UE), france (France et UE) ou frais (transitaire, transport…). */
   type?: string;
@@ -131,7 +151,7 @@ export interface Lien {
   lab?: string;
 }
 
-export interface LigneBanque {
+export interface LigneBanque extends SuiviDocument {
   id: string;
   date?: string;
   libelle?: string;
@@ -145,7 +165,7 @@ export interface LigneBanque {
   note?: string;
 }
 
-export interface Piece {
+export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
   id: string;
   fileId?: string;
   name?: string;
@@ -357,6 +377,12 @@ export interface EcritureInventaire {
 
 // ───────────── Réglages ─────────────
 
+/** Une règle de classement de la banque : un mot du libellé, et le compte à proposer. */
+export interface RegleBanque {
+  mot: string;
+  compte: string;
+}
+
 /** Fiche de la société (`config/societe`). */
 export interface ConfigSociete {
   nom?: string;
@@ -386,6 +412,8 @@ export interface ConfigSociete {
   dirigeant?: string;
   presentation?: string;
   demande?: string;
+  /** Règles de classement écrites dans Banque (v2). */
+  regles?: RegleBanque[];
   /** Prévoyance de la convention : [part salarié, part employeur] en % du brut. */
   prevNc?: number[] | null;
   prevCa?: number[] | null;

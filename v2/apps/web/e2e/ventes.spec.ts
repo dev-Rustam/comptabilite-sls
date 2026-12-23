@@ -8,6 +8,7 @@ import {
   expect,
   nouvelleSociete,
   ouvrirOnglet,
+  ouvrirPage,
   telecharger,
   test,
 } from './outils/parcours';
@@ -96,13 +97,12 @@ test('ventes : factures, recherche et tri, PDF, paiement, devis transformé en f
   await expect(premiere).toContainText('Payée ' + aujourdhuiFr());
 
   // les clients sont enregistrés tout seuls
-  const parties = page.getByRole('group', { name: 'Ventes', exact: true });
-  await parties.getByRole('button', { name: 'Clients' }).click();
+  await ouvrirPage(page, 'Ventes', 'Clients');
   await expect(page.getByTestId('liste-clients').locator('tbody tr')).toHaveCount(2);
   await expect(page.getByTestId('liste-clients')).toContainText('Menuiserie Exemple');
 
   // un devis, transformé en facture d'un clic
-  await parties.getByRole('button', { name: 'Devis', exact: true }).click();
+  await ouvrirPage(page, 'Ventes', 'Devis');
   await page.getByRole('button', { name: 'Nouveau devis' }).click();
   const devis = page.getByRole('dialog');
   await devis.getByLabel('Choisir un client déjà enregistré').selectOption('Menuiserie Exemple');
@@ -116,7 +116,7 @@ test('ventes : factures, recherche et tri, PDF, paiement, devis transformé en f
   await ligneDevis.getByRole('button', { name: 'Facturer' }).click();
   await dit(page, `Facture F-${annee()}-0003 créée à partir du devis D-${annee()}-0001`);
   await expect(ligneDevis).toContainText(`Facturé F-${annee()}-0003`);
-  await parties.getByRole('button', { name: 'Factures' }).click();
+  await ouvrirPage(page, 'Ventes', 'Factures');
   await expect(lignes).toHaveCount(3);
   await expect(lignes.filter({ hasText: `F-${annee()}-0003` })).toContainText('1 440,00 €');
 });

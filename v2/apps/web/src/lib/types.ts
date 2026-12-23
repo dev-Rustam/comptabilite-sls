@@ -57,6 +57,10 @@ const ONGLETS_V1: Readonly<Record<string, Onglet>> = {
   societe: 'societe',
 };
 
+/** Adresse d'une page à l'intérieur d'un onglet : la fiche d'un achat, les règles de la banque… */
+export const adressePage = (societeId: string, onglet: Onglet, ...suite: string[]): string =>
+  ['/s', societeId, onglet, ...suite.map(encodeURIComponent)].filter(Boolean).join('/');
+
 /** Adresse d'un onglet d'une société. */
 export const adresseOnglet = (societeId: string, onglet: string): string => {
   const page = ONGLETS_V1[onglet] ?? (ONGLETS.some(([o]) => o === onglet) ? onglet : '');

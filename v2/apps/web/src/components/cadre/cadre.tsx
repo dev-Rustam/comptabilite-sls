@@ -43,6 +43,10 @@ export function Cadre({ children }: { children: ReactNode }) {
   const racine = `/s/${societeId}`;
   const courant = chemin === racine ? '' : (chemin.slice(racine.length + 1).split('/')[0] ?? '');
 
+  // les listes à menu latéral ont besoin de largeur
+  const large = ['ventes', 'achats', 'banque', 'justificatifs'].includes(courant);
+  const page = cn('page', large && 'max-w-[1600px]');
+
   const changerSociete = (id: string): void => {
     if (id === NOUVELLE) setCreation(true);
     else if (id !== societeId) window.open(`/s/${id}`, '_blank', 'noopener');
@@ -57,7 +61,7 @@ export function Cadre({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="bande border-border border-b pt-5">
-        <div className="page">
+        <div className={page}>
           <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
             <div>
               <h1>Ma compta</h1>
@@ -114,14 +118,14 @@ export function Cadre({ children }: { children: ReactNode }) {
             </div>
           </div>
           <nav aria-label="Onglets" className="sans-barre mt-4 flex gap-1 overflow-x-auto">
-            {ONGLETS.map(([page, nom]) => (
+            {ONGLETS.map(([o, nom]) => (
               <Link
-                key={page}
-                href={page ? `${racine}/${page}` : racine}
-                aria-current={page === courant ? 'page' : undefined}
+                key={o}
+                href={o ? `${racine}/${o}` : racine}
+                aria-current={o === courant ? 'page' : undefined}
                 className={cn(
                   'focus-visible:outline-ring flex-none border-b-[3px] px-3 pt-2.5 pb-3 text-[15px] font-medium whitespace-nowrap no-underline outline-none focus-visible:outline-[3px] focus-visible:outline-offset-[-3px]',
-                  page === courant
+                  o === courant
                     ? 'border-foreground text-foreground'
                     : 'text-muted-foreground border-transparent',
                 )}
@@ -133,7 +137,7 @@ export function Cadre({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="bande pt-6 pb-16">
-        <div className="page">
+        <div className={page}>
           {moi.lecture && (
             <div className="text-muted-foreground mb-4 text-sm" data-testid="lecture-seule">
               Accès en lecture seule ({moi.role === 'comptable' ? 'comptable' : 'client'}) : tu peux

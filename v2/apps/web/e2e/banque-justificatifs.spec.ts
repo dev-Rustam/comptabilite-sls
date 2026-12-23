@@ -46,12 +46,9 @@ test('banque et justificatifs : import sans doublon, encaissement retrouvé, cla
     page.getByTestId('liste-factures').locator('tbody tr', { hasText: 'Boulangerie Essai' }),
   ).toContainText('Payée ' + aujourdhuiFr());
 
-  // le classement se fait dans Justificatifs, avec la recherche dans tout le plan comptable
+  // le classement se fait sur place, avec la recherche dans tout le plan comptable
   await ouvrirOnglet(page, 'Banque');
-  await page.getByRole('link', { name: 'Classer dans Justificatifs' }).click();
-  await expect(page).toHaveURL(/\/justificatifs$/);
-  const classement = page.getByTestId('liste-classement');
-  const amazon = classement.locator('tr', { hasText: 'AMAZON' });
+  const amazon = page.getByTestId('liste-banque').locator('tr', { hasText: 'AMAZON' });
   const compte = amazon.getByRole('combobox');
   await compte.fill('fournitures bureau');
   const trouves = page.getByRole('listbox').getByRole('option');
@@ -63,6 +60,7 @@ test('banque et justificatifs : import sans doublon, encaissement retrouvé, cla
   await expect(amazon.getByRole('button', { name: 'Changer' })).toBeVisible();
   await expect(amazon).toContainText('6064');
 
+  await ouvrirOnglet(page, 'Justificatifs');
   // dépôt d'une facture d'achat : elle est lue par le serveur et rattachée au paiement par carte
   await deposer(
     page.getByTestId('depot-justificatifs'),

@@ -17,7 +17,9 @@ import { num, r2, type Nombre } from './nombres';
 import type { Etiquette } from './social';
 import { stockAt } from './stock';
 import { eur, normTxt } from './texte';
+import { sansVentilation } from './plan-comptable';
 import { invT, type TotauxVente } from './totaux';
+import { champsGardes, messagesVentilation } from './ventilation';
 import type {
   Client,
   Devis,
@@ -303,6 +305,12 @@ export function enregistrerVente(
   ) {
     body.totaux = source.totaux;
   }
+  if (!isDev) {
+    const garde = champsGardes(fac, invT(body).ht);
+    Object.assign(body, garde.champs);
+    if (garde.perdue)
+      alerte = [alerte, 'Attention : ' + messagesVentilation.perdue].filter(Boolean).join(' · ');
+  }
   const modifications: Modification[] = [];
   let message: string;
   const manual = n && !isDev && (saisie.numero || '').trim();
@@ -381,7 +389,7 @@ export const marquerPayee = (id: string, aujourdhui: string): Modification =>
  * reliée, et la facture qu'elle payait redevient à encaisser.
  */
 export function delierBanque(b: LigneBanque): Modification[] {
-  const m: Modification[] = [modifier('banque', b.id, { lien: null })];
+  const m: Modification[] = [modifier('banque', b.id, { lien: null, ...sansVentilation(b) })];
   if (b.lien && b.lien.type === 'inv' && b.lien.id) {
     m.push(modifier('factures', b.lien.id, { payee: false, datePaiement: '' }));
   }

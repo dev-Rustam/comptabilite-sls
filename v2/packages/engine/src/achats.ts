@@ -8,6 +8,7 @@ import { TYPES } from './plan-comptable';
 import { eur } from './texte';
 import { buyT, type TotauxAchat } from './totaux';
 import type { Achat, Dossier, FichierJoint, ProduitAchete } from './types';
+import { champsGardes, messagesVentilation } from './ventilation';
 
 export interface LigneAchat {
   a: Achat;
@@ -86,8 +87,15 @@ export function enregistrerAchat(a: Achat | null | undefined, s: SaisieAchat): R
             .filter((l) => l.pid && num(l.qte) > 0)
             .map((l) => ({ pid: l.pid, qte: num(l.qte), montant: num(l.montant) })),
   };
+  const garde = champsGardes(a, num(s.ht));
+  Object.assign(body, garde.champs);
   return a
-    ? { ok: true, modifications: [remplacer('achats', a.id, body)], message: 'Achat enregistré' }
+    ? {
+        ok: true,
+        modifications: [remplacer('achats', a.id, body)],
+        message: 'Achat enregistré',
+        ...(garde.perdue ? { alerte: 'Attention : ' + messagesVentilation.perdue } : {}),
+      }
     : { ok: true, modifications: [ajouter('achats', body)], message: 'Achat ajouté' };
 }
 

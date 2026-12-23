@@ -19,7 +19,7 @@ import { num, r2, type Nombre } from './nombres';
 import { CATS, accLab, canonAcc, pickLab, pickVal } from './plan-comptable';
 import { eur, normTxt } from './texte';
 import { invT } from './totaux';
-import { bankTva } from './tva';
+import { bankTva, ventilationBanque } from './tva';
 import type { Dossier, EcritureInventaire, Facture, Immobilisation, LigneBanque } from './types';
 
 const pluriel = (n: number): string => (n > 1 ? 's' : '');
@@ -58,6 +58,10 @@ export interface EcranImmos {
 export function ecranImmos(d: Dossier, y: number): EcranImmos {
   const { rows, tot } = immoSituation(d, y);
   const sansFiche = d.banque.filter((b) => {
+    const V = ventilationBanque(d, b);
+    if (V?.some((l) => /^2[0-3]/.test(l.compte)))
+      return num(b.montant) < 0 && !d.immos.some((i) => i.bankId === b.id);
+    if (V) return false;
     const cat = b.lien && b.lien.type === 'other' ? CATS[b.lien.id] : undefined;
     return (
       num(b.montant) < 0 &&
@@ -215,14 +219,16 @@ export function ficheImmo(
   const im = d.immos.find((x) => x.id === id);
   const b = bankId ? d.banque.find((x) => x.id === bankId) : undefined;
   const nouveau = !im;
+  // opération ventilée : seule sa part en immobilisation fait la fiche
+  const part = b ? ventilationBanque(d, b)?.find((l) => /^2[0-3]/.test(l.compte)) : undefined;
   const cat = b && b.lien ? CATS[b.lien.id] : undefined;
   const x: Omit<Immobilisation, 'id'> = im || {
     libelle: b ? b.libelle : '',
-    compte: cat ? cat[1] : '2183',
+    compte: part ? part.compte : cat ? cat[1] : '2183',
     dateAcq: b ? b.date : aujourdhui,
     dateService: b ? b.date : aujourdhui,
-    valeur: b ? r2(-num(b.montant) - num(b.tva || 0)) : '',
-    tva: b ? num(b.tva || 0) : '',
+    valeur: part ? part.ht : b ? r2(-num(b.montant) - num(b.tva || 0)) : '',
+    tva: part ? part.tva : b ? num(b.tva || 0) : '',
     duree: '',
     mode: 'lineaire',
     bankId: bankId || '',

@@ -15,6 +15,7 @@ import {
   expect,
   nouvelleSociete,
   ouvrirOnglet,
+  ouvrirPage,
   pdf,
   releve,
   silence,
@@ -40,11 +41,18 @@ const TELEPHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2,
 
 /** Les parties des onglets qui en ont : le nom du groupe de boutons, puis ses boutons. */
 const PARTIES: Readonly<Record<string, readonly [groupe: string, boutons: readonly string[]]>> = {
-  Ventes: ['Ventes', ['Factures', 'Devis', 'Clients', 'Relances']],
   Social: [
     'Partie de Social',
     ['Paie', 'Registre du personnel', 'Retraite et prévoyance', 'Visites médicales', 'Cartes BTP'],
   ],
+};
+
+/** Les pages des onglets qui ont un menu à gauche. */
+const PAGES: Readonly<Record<string, readonly string[]>> = {
+  Ventes: ['Factures', 'Devis', 'Clients', 'Relances'],
+  'Achats et imports': ['Achats', 'Fournisseurs'],
+  Banque: ['Transactions', 'Relevés bancaires', 'Comptes', 'Règles'],
+  Justificatifs: ['Factures déposées', 'Dépenses sans facture', 'À vérifier', 'Ventes encaissées'],
 };
 
 /**
@@ -57,10 +65,17 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
   'Ventes · Devis': ['liste-devis'],
   'Ventes · Clients': ['liste-clients'],
   'Ventes · Relances': [],
-  'Achats et imports': ['liste-achats'],
+  'Achats et imports · Achats': ['liste-achats'],
+  'Achats et imports · Fournisseurs': ['liste-fournisseurs'],
   Stock: ['liste-stock'],
-  Banque: ['etat-qonto', 'liste-banque'],
-  Justificatifs: ['part-justifiee', 'liste-classement', 'liste-pieces', 'liste-ventes-encaissees'],
+  'Banque · Transactions': ['etat-qonto', 'liste-banque'],
+  'Banque · Relevés bancaires': ['liste-releves'],
+  'Banque · Comptes': ['etat-qonto'],
+  'Banque · Règles': [],
+  'Justificatifs · Factures déposées': ['part-justifiee', 'liste-pieces'],
+  'Justificatifs · Dépenses sans facture': ['liste-depenses-sans-facture'],
+  'Justificatifs · À vérifier': ['controles'],
+  'Justificatifs · Ventes encaissées': ['liste-ventes-encaissees'],
   'Social · Paie': ['liste-salaries', 'liste-paie'],
   'Social · Registre du personnel': ['liste-registre'],
   'Social · Retraite et prévoyance': ['organisme'],
@@ -82,6 +97,7 @@ const FENETRES: readonly (readonly [onglet: string, partie: string, boutons: rea
     ['Ventes', 'Clients', ['Nouveau client', 'Modifier']],
     ['Achats et imports', '', ['Nouvel achat', 'Modifier']],
     ['Stock', '', ['Nouveau produit', 'Modifier']],
+    ['Banque', '', ['Ventiler']],
     ['Justificatifs', '', ['Corriger']],
     [
       'Social',
@@ -135,6 +151,7 @@ const nomCapture = (rang: number, ...mots: string[]): string =>
 
 /** Ouvre une partie d'un onglet (« Devis » dans Ventes). */
 async function ouvrirPartie(page: Page, onglet: string, partie: string): Promise<void> {
+  if (partie && PAGES[onglet]) return ouvrirPage(page, onglet, partie);
   const groupe = PARTIES[onglet]?.[0];
   if (!groupe || !partie) return;
   const bouton = page
@@ -228,15 +245,15 @@ async function preparer(page: Page): Promise<void> {
   );
   await dit(page, /4 lignes? ajoutées?/);
 
-  // justificatifs : une dépense classée, une facture déposée et lue par le serveur
-  await ouvrirOnglet(page, 'Justificatifs');
-  const amazon = page.getByTestId('liste-classement').locator('tr', { hasText: 'AMAZON' });
+  // une dépense classée, puis une facture déposée et lue par le serveur
+  const amazon = page.getByTestId('liste-banque').locator('tr', { hasText: 'AMAZON' });
   const compte = amazon.getByRole('combobox');
   await compte.fill('6064');
   await expect(page.getByRole('listbox').getByRole('option').first()).toContainText('6064');
   await compte.press('ArrowDown');
   await compte.press('Enter');
   await expect(amazon.getByRole('button', { name: 'Changer' })).toBeVisible();
+  await ouvrirOnglet(page, 'Justificatifs');
   await deposer(
     page.getByTestId('depot-justificatifs'),
     'facture-garage.pdf',
@@ -311,7 +328,7 @@ async function preparer(page: Page): Promise<void> {
 async function parcourir(page: Page, dossier: PartieVisite, telephone: boolean): Promise<void> {
   for (const [rang, [, onglet]] of ONGLETS.entries()) {
     await ouvrirOnglet(page, onglet);
-    const parties = PARTIES[onglet]?.[1] ?? [''];
+    const parties = PAGES[onglet] ?? PARTIES[onglet]?.[1] ?? [''];
     for (const partie of parties) {
       const titre = partie ? `${onglet} · ${partie}` : onglet;
       await ouvrirPartie(page, onglet, partie);
@@ -364,6 +381,37 @@ async function depassements(fenetre: Locator): Promise<string[]> {
   });
 }
 
+/** Ouvre la page d'un document de chaque liste, et attend que son PDF soit dessiné. */
+async function ouvrirDocuments(
+  page: Page,
+  dossier: PartieVisite,
+  telephone: boolean,
+): Promise<void> {
+  const DOCUMENTS = [
+    ['Ventes', 'liste-factures', 'Menuiserie Exemple', true],
+    ['Achats et imports', 'liste-achats', 'Usine Exemple', false],
+    ['Justificatifs', 'liste-pieces', 'facture-garage.pdf', true],
+  ] as const;
+  for (const [rang, [onglet, liste, texte, avecPdf]] of DOCUMENTS.entries()) {
+    await ouvrirOnglet(page, onglet);
+    const ligne = page.getByTestId(liste).locator('tbody tr', { hasText: texte });
+    await ligne.getByRole('link').first().click();
+    await expect(page.getByTestId('ventilation')).toBeVisible();
+    await expect(page.getByTestId('ecritures')).toBeVisible();
+    if (onglet === 'Justificatifs') {
+      await expect(page.getByTestId('paiement-relie')).toContainText('CB GARAGE DU CENTRE');
+    }
+    if (avecPdf) {
+      await expect(page.getByTestId('page-pdf').first()).toHaveAttribute('data-dessinee', 'oui');
+    }
+    const titre = `${onglet} · la page d'un document`;
+    if (telephone) {
+      expect(await debordement(page), `sur téléphone, ${titre} dépasse en largeur`).toBe(0);
+    }
+    await photographier(page, dossier, nomCapture(20 + rang, onglet, 'document'), titre);
+  }
+}
+
 /** Ouvre chaque fenêtre de saisie, la photographie, puis la referme. */
 async function ouvrirFenetres(
   page: Page,
@@ -408,6 +456,7 @@ test('visite : chaque écran et ses fenêtres de saisie, sur ordinateur puis sur
 
   // ── sur ordinateur : chaque onglet, chaque partie ──
   await parcourir(page, 'ordinateur', false);
+  await ouvrirDocuments(page, 'ordinateur', false);
 
   // ── chaque fenêtre de saisie s'ouvre et se referme ──
   await ouvrirFenetres(page, 'fenetres', false);
@@ -420,6 +469,7 @@ test('visite : chaque écran et ses fenêtres de saisie, sur ordinateur puis sur
   await mobile.page.goto(`/s/${societe}`);
   await expect(mobile.page.getByTestId('chargement')).toHaveCount(0);
   await parcourir(mobile.page, 'telephone', true);
+  await ouvrirDocuments(mobile.page, 'telephone', true);
   // ── et chaque fenêtre de saisie y tient en largeur ──
   await ouvrirFenetres(mobile.page, 'fenetres-telephone', true);
   expect(mobile.erreurs).toEqual([]);

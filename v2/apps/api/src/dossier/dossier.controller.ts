@@ -1,7 +1,9 @@
 import type { Collection, Dossier, Modification, Reglage } from '@compta/engine';
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
+import { CompteConnecte } from '../commun/decorateurs';
 import { introuvable } from '../commun/erreurs';
+import type { Compte } from '../commun/requete';
 import { valider } from '../commun/validation';
 import type { Fiche } from './champs';
 import { DossierService, ID_FICHE } from './dossier.service';
@@ -10,6 +12,7 @@ import { COLLECTIONS } from './tables';
 const INVALIDE = 'invalid_argument';
 
 const schemaCollection = z.enum(COLLECTIONS);
+const schemaSuivie = z.enum(['factures', 'achats', 'banque', 'pieces']);
 const schemaReglage = z.enum(['societe', 'taux', 'ouverture', 'social']);
 const schemaId = z.string().regex(ID_FICHE);
 /**
@@ -48,6 +51,9 @@ const schemaLot = z.object({
   version: z.number().int().min(0).optional(),
 });
 
+/** Le nom montré dans l'historique des documents. */
+const auteur = (c: Compte): string => c.nom || c.identifiant;
+
 interface Ecrit {
   ok: true;
   version: number;
@@ -80,12 +86,14 @@ export class DossierController {
   async modifications(
     @Param('societeId') societeId: string,
     @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
   ): Promise<Ecrit & { ids: (string | null)[] }> {
     const { modifications, version } = valider(schemaLot, corps, INVALIDE);
     return {
       ok: true,
       ...(await this.dossiers.appliquer(societeId, modifications, {
         siVersion: version,
+        auteur: auteur(compte),
       })),
     };
   }
@@ -95,12 +103,15 @@ export class DossierController {
     @Param('societeId') societeId: string,
     @Param('reglage') reglage: string,
     @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
   ): Promise<Ecrit> {
     const r: Reglage = valider(schemaReglage, reglage, INVALIDE);
     const donnees = valider(schemaFiche, corps, INVALIDE);
-    const { version } = await this.dossiers.appliquer(societeId, [
-      { op: 'regler', reglage: r, donnees },
-    ]);
+    const { version } = await this.dossiers.appliquer(
+      societeId,
+      [{ op: 'regler', reglage: r, donnees }],
+      { auteur: auteur(compte) },
+    );
     return { ok: true, version };
   }
 
@@ -125,6 +136,20 @@ export class DossierController {
     return { id, ...fiche };
   }
 
+  /** Qui a fait quoi sur un document. */
+  @Get('historique/:collection/:id')
+  async historique(
+    @Param('societeId') societeId: string,
+    @Param('collection') collection: string,
+    @Param('id') id: string,
+  ): Promise<{ le: string; par: string; action: string }[]> {
+    return this.dossiers.historique(
+      societeId,
+      valider(schemaSuivie, collection, INVALIDE),
+      valider(schemaId, id, INVALIDE),
+    );
+  }
+
   /** Nouvelle fiche : l'identifiant est créé ici, dans le style de la v1. */
   @Post('donnees/:collection')
   @HttpCode(200)
@@ -132,12 +157,15 @@ export class DossierController {
     @Param('societeId') societeId: string,
     @Param('collection') collection: string,
     @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
   ): Promise<Ecrit & { id: string }> {
     const c: Collection = valider(schemaCollection, collection, INVALIDE);
     const donnees = valider(schemaFiche, corps, INVALIDE);
-    const { version, ids } = await this.dossiers.appliquer(societeId, [
-      { op: 'ajouter', collection: c, donnees },
-    ]);
+    const { version, ids } = await this.dossiers.appliquer(
+      societeId,
+      [{ op: 'ajouter', collection: c, donnees }],
+      { auteur: auteur(compte) },
+    );
     return { ok: true, version, id: ids[0] as string };
   }
 
@@ -148,8 +176,9 @@ export class DossierController {
     @Param('collection') collection: string,
     @Param('id') id: string,
     @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
   ): Promise<Ecrit> {
-    return this.ecrire(societeId, {
+    return this.ecrire(societeId, compte, {
       op: 'remplacer',
       collection: valider(schemaCollection, collection, INVALIDE),
       id: valider(schemaId, id, INVALIDE),
@@ -164,8 +193,9 @@ export class DossierController {
     @Param('collection') collection: string,
     @Param('id') id: string,
     @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
   ): Promise<Ecrit> {
-    return this.ecrire(societeId, {
+    return this.ecrire(societeId, compte, {
       op: 'modifier',
       collection: valider(schemaCollection, collection, INVALIDE),
       id: valider(schemaId, id, INVALIDE),
@@ -178,16 +208,17 @@ export class DossierController {
     @Param('societeId') societeId: string,
     @Param('collection') collection: string,
     @Param('id') id: string,
+    @CompteConnecte() compte: Compte,
   ): Promise<Ecrit> {
-    return this.ecrire(societeId, {
+    return this.ecrire(societeId, compte, {
       op: 'supprimer',
       collection: valider(schemaCollection, collection, INVALIDE),
       id: valider(schemaId, id, INVALIDE),
     });
   }
 
-  private async ecrire(societeId: string, m: Modification): Promise<Ecrit> {
-    const { version } = await this.dossiers.appliquer(societeId, [m]);
+  private async ecrire(societeId: string, compte: Compte, m: Modification): Promise<Ecrit> {
+    const { version } = await this.dossiers.appliquer(societeId, [m], { auteur: auteur(compte) });
     return { ok: true, version };
   }
 }

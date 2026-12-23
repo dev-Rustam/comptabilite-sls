@@ -6,18 +6,98 @@
  */
 import { MOIS, inM, perLab } from './dates';
 import { num, r2 } from './nombres';
-import { CATS } from './plan-comptable';
+import { modifier, type ResultatSaisie } from './modifications';
+import { CATS, canonAcc, compteDe, learned, suggest } from './plan-comptable';
 import { eur } from './texte';
 import { buyT, invT } from './totaux';
-import type { Dossier, LigneBanque, Piece } from './types';
+import {
+  type CompteProposePar,
+  type LigneVentilee,
+  formeVentilation,
+  lignesVentilees,
+  messagesVentilation,
+  resteVentilation,
+} from './ventilation';
+import type { Dossier, LigneBanque, LigneVentilation, Piece } from './types';
 
 /** Taux de TVA (en %) d'un encaissement classé en vente sans facture. */
 export const VAT_SALE = 20;
 
+/** Comptes d'une dépense dont la TVA se déduit : 60, 61, 62 et immobilisations (règle de la v1). */
+const TVA_DEDUCTIBLE = /^(60|61|62|2[0-3])/;
+
+/**
+ * Les lignes de ventilation d'une opération bancaire, ou `null` si elle n'en a
+ * pas ou si leur total n'est plus le montant de l'opération.
+ */
+function lignesBanque(b: LigneBanque): LigneVentilee[] | null {
+  if (!b.lien || b.lien.type !== 'other') return null;
+  const L = lignesVentilees(b.ventilation);
+  const total = r2(L.reduce((s, l) => s + l.ht + l.tva, 0));
+  return L.length && total === r2(Math.abs(num(b.montant))) ? L : null;
+}
+
+/**
+ * La ventilation d'une opération bancaire telle qu'elle est comptée. La TVA
+ * d'une dépense ne se déduit qu'avec sa facture : sans elle, la ligne est
+ * comptée toutes taxes comprises, comme en v1.
+ */
+export function ventilationBanque(d: Dossier, b: LigneBanque): LigneVentilee[] | null {
+  const L = lignesBanque(b);
+  if (!L || num(b.montant) >= 0 || factureBanque(d, b)) return L;
+  return L.map((l) => ({ ...l, ht: r2(l.ht + l.tva), tva: 0 }));
+}
+
+/** Vrai si la TVA de cette dépense peut se déduire ici : elle a sa facture, qui n'est pas déjà un achat. */
+export function factureBanque(d: Dossier, b: LigneBanque): boolean {
+  const p = pieceOf(d, b);
+  return p ? !p.achatId : !!b.justif;
+}
+
+/** Vrai si une ligne de ce compte peut porter de la TVA. */
+export const tvaPossible = (b: LigneBanque, compte: string): boolean =>
+  num(b.montant) < 0 ? TVA_DEDUCTIBLE.test(compte) : /^70/.test(compte);
+
+/** Ce qui empêche d'enregistrer la ventilation d'une opération bancaire (vide : rien). */
+export function refusVentilationBanque(b: LigneBanque, V: unknown): string {
+  const forme = formeVentilation('banque', V);
+  if (forme) return forme;
+  const L = lignesVentilees(V as LigneVentilation[]);
+  const depense = num(b.montant) < 0;
+  for (const l of L) {
+    if (!l.tva) continue;
+    if (!tvaPossible(b, l.compte)) return messagesVentilationBanque.compteSansTva(l.compte);
+    if (depense) {
+      if (l.tva < 0 || l.tva > l.ht * 0.2 + 0.05) return messagesVentilationBanque.tropDeTva;
+    } else if (Math.abs(l.tva - r2((l.ht * VAT_SALE) / 100)) > 0.011) {
+      return messagesVentilationBanque.tvaVente;
+    }
+  }
+  const total = L.reduce((s, l) => s + l.ht + l.tva, 0);
+  return resteVentilation(Math.abs(num(b.montant)) - total);
+}
+
+export const messagesVentilationBanque = {
+  ...messagesVentilation,
+  compteSansTva: (compte: string): string => `Pas de TVA sur le compte ${compte} : mets 0`,
+  tropDeTva: 'La TVA ne peut pas dépasser 20 % du hors taxe de sa ligne',
+  tvaVente: `Une vente encaissée porte ${VAT_SALE} % de TVA, ou rien. Pour un autre taux, fais une facture dans Ventes.`,
+  sansFacture: 'Sans facture, la TVA n’est pas déduite : joins la facture pour qu’elle compte.',
+} as const;
+
 /** Vente déduite d'un encaissement classé « Vente de marchandises » : HT et TVA. */
 export function bankSale(b: LigneBanque): { ht: number; tva: number } | null {
   const m = num(b.montant);
-  if (!(m > 0) || !b.lien || b.lien.type !== 'other' || b.lien.id !== 'ventes') return null;
+  if (!(m > 0) || !b.lien || b.lien.type !== 'other') return null;
+  const V = lignesBanque(b);
+  if (V) {
+    // opération ventilée : la vente, ce sont les lignes qui portent de la TVA
+    const L = V.filter((l) => l.tva);
+    return L.length
+      ? { ht: r2(L.reduce((s, l) => s + l.ht, 0)), tva: r2(L.reduce((s, l) => s + l.tva, 0)) }
+      : null;
+  }
+  if (b.lien.id !== 'ventes') return null;
   const ht = r2(m / (1 + VAT_SALE / 100));
   return { ht, tva: r2(m - ht) };
 }
@@ -46,8 +126,10 @@ export function pieceTva(d: Dossier, b: LigneBanque, piece?: Piece | null): numb
  */
 export function bankTva(d: Dossier, b: LigneBanque): number {
   if (!(num(b.montant) < 0) || !b.lien || b.lien.type !== 'other') return 0;
+  const V = ventilationBanque(d, b);
+  if (V) return r2(V.reduce((s, l) => s + l.tva, 0));
   const cat = CATS[b.lien.id];
-  if (!cat || !/^(60|61|62|2[0-3])/.test(cat[1])) return 0;
+  if (!cat || !TVA_DEDUCTIBLE.test(cat[1])) return 0;
   if (num(b.tva) > 0 && b.justif) return r2(num(b.tva));
   return pieceTva(d, b);
 }
@@ -266,5 +348,76 @@ export function ecranTva(d: Dossier, y: number, q: number): EcranTva {
       ? 'Ta déclaration CA3 · ' + perLab(y, q)
       : "Totaux de l'année " + y + ' (somme de tes 4 déclarations CA3)',
     ca3: ca3(tvaQ(d, y, q)),
+  };
+}
+
+// ───────────── Ventiler une opération bancaire ─────────────
+
+/** « Ventiler automatiquement » une opération : la catégorie de sa facture, sinon la proposition habituelle. */
+export function proposerCompteBanque(d: Dossier, b: LigneBanque): CompteProposePar {
+  const p = pieceOf(d, b);
+  const lu = p?.categorie ? compteDe(p.categorie) : undefined;
+  if (lu && num(b.montant) < 0) return { compte: lu, raison: 'catégorie de la facture' };
+  const s = suggest({ ...b, lien: null }, [], learned(d), d.cfg.regles);
+  const compte = s?.v.startsWith('other|') ? compteDe(s.v.slice(6)) : undefined;
+  if (s && compte) return { compte, raison: s.why };
+  return num(b.montant) > 0
+    ? { compte: '707', raison: 'compte habituel' }
+    : { compte: '', raison: 'aucune proposition : choisis le compte' };
+}
+
+/** Les lignes à montrer pour une opération : les siennes, sinon celle de son classement, sinon la proposition. */
+export function lignesBanqueAVentiler(d: Dossier, b: LigneBanque): LigneVentilee[] {
+  const V = lignesVentilees(b.ventilation);
+  if (V.length) return V;
+  const compte = b.lien?.type === 'other' ? compteDe(b.lien.id) : proposerCompteBanque(d, b).compte;
+  return lignesParDefautBanque(d, b, compte ?? '');
+}
+
+/** Les lignes d'une opération classée dans un seul compte : son montant et sa TVA, comme en v1. */
+export function lignesParDefautBanque(d: Dossier, b: LigneBanque, compte: string): LigneVentilee[] {
+  const seule: LigneBanque = {
+    ...b,
+    lien: { type: 'other', id: canonAcc(compte) },
+    ventilation: null,
+  };
+  const total = r2(Math.abs(num(b.montant)));
+  const tva = num(b.montant) < 0 ? bankTva(d, seule) : (bankSale(seule)?.tva ?? 0);
+  return [{ compte, libelle: '', ht: r2(total - tva), tva }];
+}
+
+/**
+ * Enregistre la ventilation d'une opération bancaire. Sur un seul compte, avec
+ * la TVA habituelle, c'est un classement ordinaire. L'opération quitte la
+ * facture ou l'achat auquel elle était reliée.
+ */
+export function ventilerBanque(
+  d: Dossier,
+  b: LigneBanque,
+  L: readonly LigneVentilee[],
+): ResultatSaisie {
+  const ventilation: LigneVentilation[] = L.map((l) => ({
+    compte: l.compte,
+    ...(l.libelle.trim() ? { libelle: l.libelle.trim() } : {}),
+    ht: l.ht,
+    tva: l.tva,
+  }));
+  const refus = refusVentilationBanque(b, ventilation);
+  if (refus) return { ok: false, message: refus };
+  const premiere = L[0] as LigneVentilee;
+  const lien = { type: 'other', id: canonAcc(premiere.compte) };
+  const [defaut] = lignesParDefautBanque(d, b, premiere.compte);
+  const ordinaire = L.length === 1 && !premiere.libelle.trim() && defaut?.tva === premiere.tva;
+  const modifications = [
+    modifier('banque', b.id, { lien, ventilation: ordinaire ? null : ventilation }),
+  ];
+  if (b.lien?.type === 'inv')
+    modifications.push(modifier('factures', b.lien.id, { payee: false, datePaiement: '' }));
+  const sansTva = num(b.montant) < 0 && L.some((l) => l.tva) && !factureBanque(d, b);
+  return {
+    ok: true,
+    modifications,
+    message: messagesVentilation.enregistree,
+    ...(sansTva ? { alerte: messagesVentilationBanque.sansFacture } : {}),
   };
 }

@@ -32,12 +32,13 @@ export const COMPTES_MONTRES = 40;
  * accents ni des majuscules. Chaque mot doit s'y trouver ; un nombre doit être
  * le début du numéro de compte (« 62 » montre les comptes 62…).
  */
-export function comptesTrouves(saisie: string, max = COMPTES_MONTRES): string[] {
+export function comptesTrouves(saisie: string, max = COMPTES_MONTRES, filtre?: RegExp): string[] {
   const mots = normTxt(saisie)
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
   const trouves: string[] = [];
   for (const c of comptes()) {
+    if (filtre && !filtre.test(c.numero)) continue;
     if (mots.every((m) => (/^\d+$/.test(m) ? c.numero.startsWith(m) : c.cherche.includes(m)))) {
       trouves.push(c.libelle);
       if (trouves.length >= max) break;
@@ -58,6 +59,7 @@ export function ChoixCompte({
   libelle,
   exemple = messagesBanque.chercher,
   propose = false,
+  filtre,
   className,
 }: {
   valeur: string;
@@ -70,6 +72,8 @@ export function ChoixCompte({
   exemple?: string;
   /** Vrai quand le champ montre une proposition : il est mis en avant. */
   propose?: boolean;
+  /** Seuls les comptes dont le numéro correspond sont proposés (« 6… » pour un achat). */
+  filtre?: RegExp;
   className?: string;
 }) {
   const [ouvert, setOuvert] = useState(false);
@@ -78,7 +82,10 @@ export function ChoixCompte({
   /** Ce que le champ contenait en y entrant : on ne valide que ce qui a changé. */
   const depart = useRef(valeur);
   const id = useId();
-  const trouves = useMemo(() => (ouvert ? comptesTrouves(valeur) : []), [ouvert, valeur]);
+  const trouves = useMemo(
+    () => (ouvert ? comptesTrouves(valeur, COMPTES_MONTRES, filtre) : []),
+    [ouvert, valeur, filtre],
+  );
 
   const prendre = (v: string): void => {
     changer(v);

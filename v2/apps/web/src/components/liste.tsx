@@ -13,7 +13,7 @@ import {
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { CHAMP } from '@/components/ui/input';
+import { CHAMP, Checkbox } from '@/components/ui/input';
 import { Table, Td, Th } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 
@@ -40,7 +40,22 @@ export interface LigneAffichee extends LigneListe {
   /** Ce qui s'affiche dans chaque case, quand ce n'est pas seulement le texte de `cases`. */
   rendu?: readonly ReactNode[];
   className?: string;
+  /** Ouvre la fiche de la ligne : un clic n'importe où, sauf sur un lien, un bouton ou un champ. */
+  ouvrir?: () => void;
 }
+
+/** Cases à cocher en tête de ligne. */
+export interface SelectionListe {
+  choisies: ReadonlySet<string>;
+  changer: (choisies: ReadonlySet<string>) => void;
+}
+
+/** Colonne des boutons d'une liste large (sur téléphone, la ligne est une fiche : rien à fixer). */
+const FIXE =
+  'min-[600px]:bg-background min-[600px]:border-l-border min-[600px]:sticky min-[600px]:right-0 min-[600px]:border-l';
+
+/** Ce qui garde son propre clic à l'intérieur d'une ligne qui s'ouvre. */
+const CLIQUABLE = 'a, button, input, select, textarea, label, [role="option"]';
 
 /**
  * Ce que l'utilisateur a choisi sur chaque liste (tri, recherche, filtre),
@@ -63,6 +78,8 @@ export function Liste({
   pied,
   empile = true,
   className,
+  selection,
+  boutonsFixes = false,
 }: {
   /** Nom unique de la liste, pour retrouver son tri et sa recherche. */
   nom: string;
@@ -75,6 +92,9 @@ export function Liste({
   /** Sur téléphone, chaque ligne devient une fiche (par défaut). */
   empile?: boolean;
   className?: string;
+  selection?: SelectionListe;
+  /** Liste large : les boutons de chaque ligne restent visibles à droite quand elle défile. */
+  boutonsFixes?: boolean;
 }) {
   const [etat, setEtat] = useState<EtatListe>(() => ETATS.get(nom) ?? etatListeVide());
   const titres = useMemo(() => colonnes.map((c) => c.titre), [colonnes]);
@@ -96,6 +116,8 @@ export function Liste({
   const trier = (i: number): void => changer(trierColonne({ ...etat, nc }, i, lignes, titres[i]));
 
   const ordre = vue ? vue.ordre : lignes.map((_, i) => i);
+  const visibles = selection ? lignes.filter((_, i) => !vue?.cachees.has(i)).map((l) => l.cle) : [];
+  const toutes = visibles.length > 0 && visibles.every((c) => selection?.choisies.has(c));
 
   return (
     <div className={className} data-testid={`liste-${nom}`}>
@@ -168,6 +190,15 @@ export function Liste({
             </tr>
           )}
           <tr>
+            {selection && (
+              <Th className="w-8">
+                <Checkbox
+                  aria-label="Tout cocher"
+                  checked={toutes}
+                  onChange={() => selection.changer(new Set(toutes ? [] : visibles))}
+                />
+              </Th>
+            )}
             {colonnes.map((c, i) => {
               const triable = outils && c.titre !== '';
               const sens = etat.col === i ? (etat.dir > 0 ? 'ascending' : 'descending') : 'none';
@@ -175,7 +206,11 @@ export function Liste({
                 <Th
                   key={i}
                   droite={c.droite}
-                  className={cn(triable && 'cursor-pointer select-none', c.className)}
+                  className={cn(
+                    triable && 'cursor-pointer select-none',
+                    boutonsFixes && c.titre === '' && FIXE,
+                    c.className,
+                  )}
                   {...(triable
                     ? {
                         tabIndex: 0,
@@ -202,14 +237,38 @@ export function Liste({
             const l = lignes[rang];
             if (!l) return null;
             return (
-              <tr key={l.cle} hidden={vue?.cachees.has(rang)} className={l.className}>
+              <tr
+                key={l.cle}
+                hidden={vue?.cachees.has(rang)}
+                className={cn(l.ouvrir && 'hover:bg-muted cursor-pointer', l.className)}
+                onClick={
+                  l.ouvrir &&
+                  ((e) => {
+                    if (!(e.target as Element).closest(CLIQUABLE)) l.ouvrir?.();
+                  })
+                }
+              >
+                {selection && (
+                  <Td titre="Cocher">
+                    <Checkbox
+                      aria-label={`Cocher ${l.cases.filter(Boolean).slice(0, 4).join(' ')}`}
+                      checked={selection.choisies.has(l.cle)}
+                      onChange={(e) => {
+                        const suite = new Set(selection.choisies);
+                        if (e.target.checked) suite.add(l.cle);
+                        else suite.delete(l.cle);
+                        selection.changer(suite);
+                      }}
+                    />
+                  </Td>
+                )}
                 {colonnes.map((c, i) => (
                   <Td
                     key={i}
                     droite={c.droite}
                     titre={c.titre || undefined}
                     actions={c.titre === ''}
-                    className={c.className}
+                    className={cn(boutonsFixes && c.titre === '' && FIXE, c.className)}
                   >
                     {l.rendu?.[i] ?? l.cases[i] ?? ''}
                   </Td>

@@ -8,7 +8,7 @@ import { num } from './nombres';
 import { PCG26 } from './pcg26';
 import { cmp, normTxt } from './texte';
 import { buyT, invT } from './totaux';
-import type { Dossier, Lien, LigneBanque } from './types';
+import type { Dossier, Lien, LigneBanque, RegleBanque } from './types';
 
 /** Une catégorie : son libellé et son numéro de compte. */
 export type Categorie = readonly [libelle: string, compte: string];
@@ -169,7 +169,8 @@ export const keyOf = (s: unknown): string =>
 export function learned(d: Dossier): Record<string, string> {
   const m: Record<string, string> = {};
   d.banque
-    .filter((b) => b.lien && b.lien.type === 'other')
+    // une opération répartie sur plusieurs comptes n'apprend rien : aucun n'est « le » bon
+    .filter((b) => b.lien && b.lien.type === 'other' && (b.ventilation?.length ?? 0) < 2)
     .sort((a, b) => cmp(String(a.date), String(b.date)))
     .forEach((b) => {
       const k = keyOf(b.libelle);
@@ -213,16 +214,23 @@ export interface Suggestion {
 
 /**
  * Proposition pour une ligne bancaire : la facture ou l'achat du même montant
- * s'il n'y en a qu'un, sinon ce qui a été fait la dernière fois pour ce tiers,
+ * s'il n'y en a qu'un, sinon une règle écrite dans Banque, sinon ce qui a été fait la dernière fois pour ce tiers,
  * sinon une règle sur le libellé, sinon « vente » pour un encaissement.
  */
 export function suggest(
   b: LigneBanque,
   c: readonly Candidat[],
   appris: Readonly<Record<string, string>>,
+  regles: readonly RegleBanque[] = [],
 ): Suggestion | null {
   const seul = c.length === 1 ? c[0] : undefined;
   if (seul) return { v: seul.type + '|' + seul.id, why: 'même montant' };
+  const mots = ' ' + normTxt(b.libelle) + ' ';
+  for (const r of regles) {
+    const mot = normTxt(r.mot);
+    const cle = canonAcc(r.compte);
+    if (mot && mots.includes(mot) && CATS[cle]) return { v: 'other|' + cle, why: 'ta règle' };
+  }
   const k = keyOf(b.libelle);
   const dernier = k ? appris[k] : undefined;
   if (dernier && CATS[dernier]) return { v: 'other|' + dernier, why: 'comme la dernière fois' };
@@ -255,6 +263,16 @@ export function lienLab(d: Dossier, l: Lien | null | undefined): string {
   const c = CATS[l.id];
   return c ? (SHORT.includes(l.id) ? c[0] : c[1] + ' · ' + c[0]) : l.lab || 'Autre';
 }
+
+/** Le classement d'une ligne bancaire, ventilée ou non (vide si elle est à classer). */
+export function classementBanque(d: Dossier, b: LigneBanque): string {
+  const n = b.lien?.type === 'other' ? (b.ventilation?.length ?? 0) : 0;
+  return n > 1 ? `Ventilé sur ${n} comptes` : lienLab(d, b.lien);
+}
+
+/** À joindre à un nouveau classement : l'ancienne ventilation de la ligne ne vaut plus. */
+export const sansVentilation = (b: LigneBanque | undefined): { ventilation?: null } =>
+  b?.ventilation?.length ? { ventilation: null } : {};
 
 /** Libellés des comptes : ceux de la v1 d'abord, puis le plan comptable 2026. */
 const PCG: Readonly<Record<string, string>> = (() => {
