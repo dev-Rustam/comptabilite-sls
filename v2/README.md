@@ -105,6 +105,9 @@ Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
    exemple « Mandataire social ») est gardé. La v1 affichait « CDI » et l'enregistrait à la
    place.
 9. **Écriture de fin d'année de type inconnu** : elle est affichée. La v1 bloquait tout l'écran.
+10. **Numéro d'une facture lue** : un mot ou une date n'est plus pris pour un numéro. La v1 lisait
+    souvent « Date » ou « Client » : deux factures du même modèle avaient alors le même numéro, et
+    la seconde était refusée à l'import. Sans numéro sûr, il reste vide.
 
 ## L'API (`apps/api`)
 
@@ -375,7 +378,9 @@ schéma PostgreSQL `parcours` et la base Redis n° 13 sont remis à zéro
    téléchargement, un compte en lecture seule peut donc la créer, comme en v1.
 10. **Classement des opérations bancaires** : il se fait dans Banque, sur la ligne même (la v1
     renvoyait à Justificatifs).
-11. **Détails d'affichage** : les mois se trient dans l'ordre du calendrier ; les lignes de
+11. **Import de ventes** : quand un numéro est déjà pris, l'écran montre la facture qui le porte
+    (même sur une autre période) et propose d'importer quand même, avec un numéro provisoire.
+12. **Détails d'affichage** : les mois se trient dans l'ordre du calendrier ; les lignes de
     total gardent une marge sur téléphone ; les cookies de session sont `Secure`, donc le site
     s'ouvre en HTTPS, ou sur `http://localhost` avec Chrome, Edge ou Firefox.
 

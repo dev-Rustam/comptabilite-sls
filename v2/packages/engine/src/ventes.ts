@@ -4,7 +4,12 @@
  */
 import { addDays, frDate, inQ, inYear, pad } from './dates';
 import type { Entreprise } from './entreprise';
-import { parseEInvoice, type FactureElectronique, type LecturePiece } from './lecture';
+import {
+  numeroVraisemblable,
+  parseEInvoice,
+  type FactureElectronique,
+  type LecturePiece,
+} from './lecture';
 import {
   ajouter,
   modifier,
@@ -372,6 +377,30 @@ export function listeFactures(
             : { niveau: 'neutre', texte: 'À encaisser' },
       };
     });
+}
+
+/** Des factures que la liste ne montre pas, parce qu'elles sont sur une autre période. */
+export interface FacturesCachees {
+  /** L'année à choisir pour les voir, ou `null` si leur date n'est pas valable. */
+  annee: number | null;
+  factures: Facture[];
+}
+
+/**
+ * Les factures absentes de la liste de la période, par année (la plus récente
+ * d'abord). Sans cela, une facture importée avec une ancienne date semble
+ * supprimée, alors que son numéro reste pris.
+ */
+export function facturesCachees(d: Dossier, y: number, q: number): FacturesCachees[] {
+  const par = new Map<number | null, Facture[]>();
+  for (const f of d.factures) {
+    if (inQ(f.date, y, q)) continue;
+    const annee = /^\d{4}-/.test(f.date ?? '') ? Number((f.date as string).slice(0, 4)) : null;
+    par.set(annee, [...(par.get(annee) ?? []), f]);
+  }
+  return [...par]
+    .map(([annee, factures]) => ({ annee, factures }))
+    .sort((a, b) => (b.annee ?? -1) - (a.annee ?? -1));
 }
 
 /** Liste vide : titre et explication. */
@@ -816,7 +845,8 @@ export const venteDeLecture = (
   r.status === 'lue'
     ? saleDoc(
         {
-          numero: r.numero,
+          // un mot pris pour un numéro (« Date », « Client ») ferait refuser la facture suivante
+          numero: r.numero && numeroVraisemblable(r.numero) ? r.numero : '',
           date: r.date,
           ht: r.ht as number | null | undefined,
           tva: r.tva as number | null | undefined,
@@ -909,6 +939,15 @@ export interface ImportVentes {
   ok: number;
   /** Factures déjà présentes (même numéro), ignorées. */
   skip: number;
+  /** Les factures ignorées, et celle qui porte déjà leur numéro. */
+  refusees: VenteRefusee[];
+}
+
+/** Une facture pas importée, parce que son numéro est déjà pris. */
+export interface VenteRefusee {
+  lue: FactureImportee;
+  /** La facture enregistrée qui porte ce numéro (absente : il est en double dans les fichiers choisis). */
+  existante?: Facture;
 }
 
 /**
@@ -925,7 +964,7 @@ export function importVentes(
   hasard: () => number = Math.random,
 ): ImportVentes {
   const have = new Set(d.factures.map((f) => f.numero));
-  const R: ImportVentes = { modifications: [], ok: 0, skip: 0 };
+  const R: ImportVentes = { modifications: [], ok: 0, skip: 0, refusees: [] };
   const clients: Dossier = { ...d, clients: [...d.clients] };
   for (const doc of docs) {
     const f = { ...doc };
@@ -938,6 +977,7 @@ export function importVentes(
     }
     if (have.has(f.numero)) {
       R.skip++;
+      R.refusees.push({ lue: doc, existante: d.factures.find((x) => x.numero === f.numero) });
       continue;
     }
     have.add(f.numero);
@@ -951,6 +991,26 @@ export function importVentes(
   }
   return R;
 }
+
+/** Pourquoi une facture n'a pas été importée, en clair. */
+export function raisonRefus({ lue, existante }: VenteRefusee, y: number, q: number): string {
+  const n = `n° ${lue.numero}`;
+  if (!existante) return `Le ${n} est en double dans les fichiers choisis.`;
+  const ou = !inQ(existante.date, y, q)
+    ? " Elle n'apparaît pas dans la liste parce qu'elle est sur une autre période."
+    : existante.suivi === 'archive'
+      ? ' Elle est rangée dans Archives.'
+      : '';
+  return `Le ${n} est déjà celui d'une facture enregistrée : ${existante.client || 'sans client'}, ${frDate(existante.date)}, ${eur(invT(existante).ttc)}.${ou}`;
+}
+
+/** Importe quand même une facture refusée : elle reçoit un numéro provisoire, à corriger. */
+export const importerQuandMeme = (
+  d: Dossier,
+  r: VenteRefusee,
+  aujourdhui: string,
+  hasard: () => number = Math.random,
+): ImportVentes => importVentes(d, [{ ...r.lue, numero: '' }], aujourdhui, hasard);
 
 /** Message de fin de l'import des ventes. */
 export const messageImportVentes = (ok: number, skip: number, bad: number): string =>

@@ -2,16 +2,23 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   csvRows,
   guessRate,
+  dossierVide,
+  facturesCachees,
   importVentes,
+  importerQuandMeme,
   lireVentes,
   messageImportVentes,
+  raisonRefus,
   saleDoc,
   toISO,
+  venteDeLecture,
   ventesDuCsv,
   type Dossier,
+  type Facture,
   type FichierVente,
   type LecturePiece,
   type VenteLue,
+  type VenteRefusee,
 } from '../../src';
 import { AUJOURDHUI, chargerV1, type Ecriture, type V1 } from './charger';
 import { FACTURES_XML, SIRET_SOCIETE } from './factures-xml';
@@ -243,6 +250,88 @@ describe('import des factures de vente : v2 identique à la v1', () => {
     const encore = importVentes(apres, docs, AUJOURDHUI, () => 0.75);
     expect(encore.ok).toBe(new Set(docs.filter((x) => !x.numero).map((x) => x.date)).size);
     expect(encore.ok + encore.skip).toBe(docs.length);
+  });
+
+  it('une facture refusée dit laquelle porte déjà son numéro, et peut passer quand même', () => {
+    const lue = saleDoc(
+      {
+        numero: 'F-12',
+        date: '2026-03-02',
+        ttc: 120,
+        tva: 20,
+        fichier: { id: 'x', name: 'x.pdf' },
+      },
+      AUJOURDHUI,
+    );
+    const ancienne = { id: 'f1', ...lue, client: 'Client Inventé', date: '2025-11-04' };
+    const d: Dossier = { ...dossierVide(), factures: [ancienne] };
+    const R = importVentes(d, [lue], AUJOURDHUI);
+    expect([R.ok, R.skip, R.modifications, R.refusees]).toEqual([
+      0,
+      1,
+      [],
+      [{ lue, existante: ancienne }],
+    ]);
+    const refus = R.refusees[0] as VenteRefusee;
+    expect(raisonRefus(refus, 2026, 0)).toMatch(
+      /^Le n° F-12 est déjà celui d'une facture enregistrée : Client Inventé, 04\/11\/2025, 120,00.€\. .*autre période\.$/,
+    );
+    expect(raisonRefus(refus, 2025, 4)).not.toContain('période');
+    expect(
+      raisonRefus({ ...refus, existante: { ...ancienne, suivi: 'archive' } }, 2025, 4),
+    ).toContain('Archives');
+
+    const force = importerQuandMeme(d, refus, AUJOURDHUI, () => 0.123456789);
+    expect([force.ok, force.skip]).toEqual([1, 0]);
+    expect(force.modifications[0]).toMatchObject({
+      op: 'ajouter',
+      collection: 'factures',
+      donnees: { numero: 'IMP-20260302-4FZZ', totaux: { ttc: 120 } },
+    });
+
+    // la facture supprimée, son numéro est libre
+    expect(importVentes({ ...d, factures: [] }, [lue], AUJOURDHUI).ok).toBe(1);
+    // deux fois le même numéro dans les fichiers choisis
+    const deux = importVentes(dossierVide(), [lue, lue], AUJOURDHUI);
+    expect([deux.ok, deux.skip]).toEqual([1, 1]);
+    expect(raisonRefus(deux.refusees[0] as VenteRefusee, 2026, 0)).toContain('en double');
+  });
+
+  it('les factures cachées par la période sont comptées par année', () => {
+    const f = (id: string, date?: string): Facture => ({ id, numero: id, date });
+    const d: Dossier = {
+      ...dossierVide(),
+      factures: [f('a', '2026-11-02'), f('b', '2026-02-02'), f('c', '2025-06-01'), f('e', '')],
+    };
+    const vues = (y: number, q: number): unknown =>
+      facturesCachees(d, y, q).map((c) => [c.annee, c.factures.map((x) => x.id)]);
+    expect(vues(2026, 4)).toEqual([
+      [2026, ['b']],
+      [2025, ['c']],
+      [null, ['e']],
+    ]);
+    expect(vues(2025, 0)).toEqual([
+      [2026, ['a', 'b']],
+      [null, ['e']],
+    ]);
+    expect(facturesCachees({ ...d, factures: [f('a', '2026-11-02')] }, 2026, 4)).toEqual([]);
+  });
+
+  it('un mot ou une date lus à la place du numéro ne bloquent pas la facture suivante', () => {
+    const lecture = {
+      status: 'lue',
+      numero: 'Date',
+      date: '2026-03-02',
+      ht: 100,
+      tva: 20,
+      ttc: 120,
+    };
+    const fichier = { id: 'x', name: 'x.pdf' };
+    const facture = venteDeLecture(lecture, fichier, AUJOURDHUI);
+    expect(facture.numero).toBe('');
+    let n = 0;
+    const R = importVentes(dossierVide(), [facture, facture], AUJOURDHUI, () => ++n / 10);
+    expect([R.ok, R.skip]).toEqual([2, 0]);
   });
 
   it('CSV : exemples connus et messages', () => {

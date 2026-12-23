@@ -3,12 +3,15 @@ import {
   aujourdhuiFr,
   connecter,
   creerFacture,
+  deposer,
   dit,
   estPdf,
   expect,
   nouvelleSociete,
   ouvrirOnglet,
   ouvrirPage,
+  pdf,
+  silence,
   telecharger,
   test,
 } from './outils/parcours';
@@ -119,4 +122,84 @@ test('ventes : factures, recherche et tri, PDF, paiement, devis transformé en f
   await ouvrirPage(page, 'Ventes', 'Factures');
   await expect(lignes).toHaveCount(3);
   await expect(lignes.filter({ hasText: `F-${annee()}-0003` })).toContainText('1 440,00 €');
+});
+
+test('import de factures : un numéro déjà pris est expliqué, une facture supprimée se réimporte', async ({
+  page,
+}) => {
+  await connecter(page);
+  await nouvelleSociete(page, 'Parcours Import Ventes');
+  await ouvrirOnglet(page, 'Ventes');
+  const lignes = page.getByTestId('liste-factures').locator('tbody tr');
+  const refus = page.getByTestId('refus-import');
+  const importer = async (nom: string, entete: string[], ttc: string): Promise<void> => {
+    await silence(page);
+    await deposer(
+      page.getByTestId('import-ventes'),
+      nom,
+      'application/pdf',
+      pdf([...entete, `Date : ${aujourdhuiFr()}`, 'Client Exemple', `Total TTC ${ttc} €`]),
+    );
+  };
+
+  // deux factures du même modèle, sans numéro lisible : les deux entrent
+  await importer('modele-1.pdf', ['FACTURE'], '120,00');
+  await dit(page, /^1 facture importée\. /);
+  await importer('modele-2.pdf', ['FACTURE'], '240,00');
+  await dit(page, /^1 facture importée\. /);
+  await expect(lignes).toHaveCount(2);
+
+  // la même facture deux fois : l'écran montre celle qui porte déjà ce numéro
+  const FX7 = ['Facture n° FX-7'];
+  await importer('fx7.pdf', FX7, '360,00');
+  await dit(page, /^1 facture importée\. /);
+  await importer('fx7.pdf', FX7, '360,00');
+  await dit(page, /0 facture importée · 1 déjà présente/);
+  await expect(refus).toContainText("Le n° FX-7 est déjà celui d'une facture enregistrée");
+  await expect(refus).toContainText('360,00 €');
+
+  // supprimée depuis la liste, elle se réimporte
+  const fx7 = lignes.filter({ hasText: 'FX-7' });
+  await fx7.getByRole('button', { name: 'Modifier' }).click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.getByRole('button', { name: 'Supprimer' }).click();
+  await fenetre.getByRole('button', { name: 'Confirmer la suppression' }).click();
+  await expect(fx7).toHaveCount(0);
+  await importer('fx7.pdf', FX7, '360,00');
+  await dit(page, /^1 facture importée\. /);
+  await expect(refus).toHaveCount(0);
+  await expect(fx7).toHaveCount(1);
+
+  // une facture d'une autre année : absente de la liste, mais signalée et à un clic
+  const cachees = page.getByTestId('factures-cachees');
+  await expect(cachees).toHaveCount(0);
+  await silence(page);
+  await deposer(
+    page.getByTestId('import-ventes'),
+    'ancienne.pdf',
+    'application/pdf',
+    pdf([
+      'Facture n° VX-1',
+      `Date : 03/02/${Number(annee()) - 1}`,
+      'Client Exemple',
+      'Total TTC 60,00 €',
+    ]),
+  );
+  await dit(page, /^1 facture importée\. /);
+  await expect(lignes).toHaveCount(3);
+  await expect(cachees).toContainText('1 facture sur une autre période');
+  await cachees.getByRole('button', { name: `Voir ${Number(annee()) - 1} (1)` }).click();
+  await expect(lignes).toHaveCount(1);
+  await expect(lignes).toContainText('VX-1');
+  await cachees.getByRole('button', { name: `Voir ${annee()} (3)` }).click();
+  await expect(lignes).toHaveCount(3);
+
+  // le numéro lu est faux : elle entre quand même, avec un numéro provisoire
+  await importer('autre.pdf', FX7, '480,00');
+  await silence(page);
+  await refus.getByRole('button', { name: 'Importer quand même' }).click();
+  await dit(page, /^1 facture importée\. /);
+  await expect(refus).toHaveCount(0);
+  await expect(lignes).toHaveCount(4);
+  await expect(lignes.filter({ hasText: '480,00 €' })).toContainText('IMP-');
 });
