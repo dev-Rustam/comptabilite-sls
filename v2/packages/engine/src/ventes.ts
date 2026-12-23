@@ -379,6 +379,30 @@ export function listeFactures(
     });
 }
 
+/** Des factures que la liste ne montre pas, parce qu'elles sont sur une autre période. */
+export interface FacturesCachees {
+  /** L'année à choisir pour les voir, ou `null` si leur date n'est pas valable. */
+  annee: number | null;
+  factures: Facture[];
+}
+
+/**
+ * Les factures absentes de la liste de la période, par année (la plus récente
+ * d'abord). Sans cela, une facture importée avec une ancienne date semble
+ * supprimée, alors que son numéro reste pris.
+ */
+export function facturesCachees(d: Dossier, y: number, q: number): FacturesCachees[] {
+  const par = new Map<number | null, Facture[]>();
+  for (const f of d.factures) {
+    if (inQ(f.date, y, q)) continue;
+    const annee = /^\d{4}-/.test(f.date ?? '') ? Number((f.date as string).slice(0, 4)) : null;
+    par.set(annee, [...(par.get(annee) ?? []), f]);
+  }
+  return [...par]
+    .map(([annee, factures]) => ({ annee, factures }))
+    .sort((a, b) => (b.annee ?? -1) - (a.annee ?? -1));
+}
+
 /** Liste vide : titre et explication. */
 export const AUCUNE_FACTURE = {
   titre: 'Aucune facture ce trimestre',

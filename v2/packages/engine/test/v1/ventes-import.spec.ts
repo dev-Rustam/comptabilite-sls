@@ -3,6 +3,7 @@ import {
   csvRows,
   guessRate,
   dossierVide,
+  facturesCachees,
   importVentes,
   importerQuandMeme,
   lireVentes,
@@ -13,6 +14,7 @@ import {
   venteDeLecture,
   ventesDuCsv,
   type Dossier,
+  type Facture,
   type FichierVente,
   type LecturePiece,
   type VenteLue,
@@ -293,6 +295,26 @@ describe('import des factures de vente : v2 identique à la v1', () => {
     const deux = importVentes(dossierVide(), [lue, lue], AUJOURDHUI);
     expect([deux.ok, deux.skip]).toEqual([1, 1]);
     expect(raisonRefus(deux.refusees[0] as VenteRefusee, 2026, 0)).toContain('en double');
+  });
+
+  it('les factures cachées par la période sont comptées par année', () => {
+    const f = (id: string, date?: string): Facture => ({ id, numero: id, date });
+    const d: Dossier = {
+      ...dossierVide(),
+      factures: [f('a', '2026-11-02'), f('b', '2026-02-02'), f('c', '2025-06-01'), f('e', '')],
+    };
+    const vues = (y: number, q: number): unknown =>
+      facturesCachees(d, y, q).map((c) => [c.annee, c.factures.map((x) => x.id)]);
+    expect(vues(2026, 4)).toEqual([
+      [2026, ['b']],
+      [2025, ['c']],
+      [null, ['e']],
+    ]);
+    expect(vues(2025, 0)).toEqual([
+      [2026, ['a', 'b']],
+      [null, ['e']],
+    ]);
+    expect(facturesCachees({ ...d, factures: [f('a', '2026-11-02')] }, 2026, 4)).toEqual([]);
   });
 
   it('un mot ou une date lus à la place du numéro ne bloquent pas la facture suivante', () => {

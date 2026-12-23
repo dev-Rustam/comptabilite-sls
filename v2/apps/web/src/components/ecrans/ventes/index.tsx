@@ -43,6 +43,7 @@ import { useTelechargement } from '@/lib/client/telechargement';
 import { adressePage } from '@/lib/types';
 import { Clients } from './clients';
 import { DetailFacture } from './detail-facture';
+import { AutresPeriodes } from './autres-periodes';
 import { FormulaireVente } from './formulaire-vente';
 import { RefusImport } from './refus-import';
 import { Relances } from './relances';
@@ -99,6 +100,7 @@ function Factures() {
         Factur-X, ou une liste en CSV (numéro, date, client, HT, TVA, TTC).
       </p>
       <RefusImport refusees={refusees} changer={setRefusees} />
+      <AutresPeriodes />
       <BoiteDocuments
         nom="factures"
         collection="factures"

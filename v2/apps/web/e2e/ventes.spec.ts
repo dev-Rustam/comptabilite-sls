@@ -170,6 +170,30 @@ test('import de factures : un numéro déjà pris est expliqué, une facture sup
   await expect(refus).toHaveCount(0);
   await expect(fx7).toHaveCount(1);
 
+  // une facture d'une autre année : absente de la liste, mais signalée et à un clic
+  const cachees = page.getByTestId('factures-cachees');
+  await expect(cachees).toHaveCount(0);
+  await silence(page);
+  await deposer(
+    page.getByTestId('import-ventes'),
+    'ancienne.pdf',
+    'application/pdf',
+    pdf([
+      'Facture n° VX-1',
+      `Date : 03/02/${Number(annee()) - 1}`,
+      'Client Exemple',
+      'Total TTC 60,00 €',
+    ]),
+  );
+  await dit(page, /^1 facture importée\. /);
+  await expect(lignes).toHaveCount(3);
+  await expect(cachees).toContainText('1 facture sur une autre période');
+  await cachees.getByRole('button', { name: `Voir ${Number(annee()) - 1} (1)` }).click();
+  await expect(lignes).toHaveCount(1);
+  await expect(lignes).toContainText('VX-1');
+  await cachees.getByRole('button', { name: `Voir ${annee()} (3)` }).click();
+  await expect(lignes).toHaveCount(3);
+
   // le numéro lu est faux : elle entre quand même, avec un numéro provisoire
   await importer('autre.pdf', FX7, '480,00');
   await silence(page);
