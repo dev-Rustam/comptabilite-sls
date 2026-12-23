@@ -77,6 +77,7 @@ const LECTURE = [
   'GET /societes/:societeId/exports',
   'GET /societes/:societeId/exports/:document',
   'GET /societes/:societeId/factures/:id/pdf',
+  'GET /societes/:societeId/historique/:collection/:id',
   'GET /societes/:societeId/devis/:id/pdf',
   'GET /societes/:societeId/bulletins/:id/pdf',
   'GET /societes/:societeId/documents/archive',
@@ -134,6 +135,8 @@ describe('contrôle d’accès sur toutes les routes', () => {
   const adresse = (route: Route, societeId: string): string =>
     route.chemin
       .replace(':societeId', societeId)
+      // seuls les documents suivis ont un historique ; les clients n'en ont pas
+      .replace('historique/:collection', 'historique/pieces')
       .replace(':collection', 'clients')
       .replace(':reglage', 'societe')
       .replace(':nom', 'tva')
@@ -345,7 +348,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
   it('un compte d’une autre société ne lit et n’écrit rien, sur aucune route d’une société', async () => {
     const avant = await etat();
     const visees = de([...LECTURE, ...ECRITURE]);
-    expect(visees.length).toBe(31);
+    expect(visees.length).toBe(32);
     for (const { nom, visiteur } of voisins) {
       for (const route of visees) {
         const r = await essai(visiteur, route, a);

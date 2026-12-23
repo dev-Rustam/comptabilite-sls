@@ -1,21 +1,31 @@
 'use client';
 
 import {
+  type Dossier,
+  type EcranPieces,
   type LignePiece,
   type Piece,
+  cibleVentilation,
   creerAchatDePiece,
   ecranPieces,
   eur,
   frDate,
+  lignesBanqueAVentiler,
   num,
   phraseLecture,
   rattacherPiece,
+  resumeVentilation,
   retirerPiece,
+  suiviPiece,
   textesPieces,
+  ventilationAchat,
+  ventilationVente,
   ventesEncaissees,
 } from '@compta/engine';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { BoiteDocuments } from '@/components/boite/boite-documents';
+import { PageBoite } from '@/components/boite/page-boite';
 import { Liste } from '@/components/liste';
 import { BoutonFichiers, BoutonSupprimer, Etiquette } from '@/components/outils';
 import { Badge } from '@/components/ui/badge';
@@ -27,11 +37,20 @@ import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, adresseFichier, appel, cheminSociete } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
 import { useTelechargement } from '@/lib/client/telechargement';
-import { adresseOnglet } from '@/lib/types';
+import { adresseOnglet, adressePage } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { Classement } from './classement';
 import { ACCEPTE_JUSTIFICATIFS, useDepot } from './depot';
+import { DetailPiece } from './detail-piece';
 import { FenetrePiece } from './fenetre-piece';
+
+/** Le compte où va un justificatif : celui de son achat ou de son paiement (vide s'il n'est pas encore rangé). */
+function comptePiece(d: Dossier, p: Piece, aujourdhui: string): string {
+  const c = cibleVentilation(d, p, aujourdhui);
+  if (!c) return '';
+  if (c.genre === 'vente') return resumeVentilation(ventilationVente(c.facture));
+  if (c.genre === 'achat') return c.nouveau ? '' : resumeVentilation(ventilationAchat(c.achat));
+  return c.banque.lien ? resumeVentilation(lignesBanqueAVentiler(d, c.banque)) : '';
+}
 
 /** Les factures déposées : ce qui a été lu, le paiement retrouvé, et les corrections. */
 function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean }) {
@@ -72,17 +91,18 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
     }
   };
 
-  if (!lignes.length) {
-    return <Vide titre={textesPieces.aucunePiece.titre}>{textesPieces.aucunePiece.texte}</Vide>;
-  }
   return (
     <>
-      <Liste
+      <BoiteDocuments
         nom="pieces"
+        collection="pieces"
+        avecLecture
+        vide={textesPieces.aucunePiece}
         colonnes={[
           { titre: 'Document' },
           { titre: 'Fournisseur' },
           { titre: 'Date' },
+          { titre: 'Compte' },
           { titre: 'TTC', droite: true },
           { titre: 'TVA', droite: true },
           { titre: 'Paiement en banque' },
@@ -91,12 +111,16 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
         lignes={lignes.map((l) => {
           const { p } = l;
           const occupee = occupees.has(p.id);
+          const adresse = adressePage(societeId, 'justificatifs', 'piece', p.id);
           return {
             cle: p.id,
+            suivi: suiviPiece(p),
+            adresse,
             cases: [
               [p.name, l.lecture].filter(Boolean).join(' '),
               l.etat ? l.etat.texte : [l.fournisseur, l.numero].filter(Boolean).join(' '),
               l.date,
+              comptePiece(d, p, aujourdhui),
               l.ttc,
               l.tva,
               l.etiquette?.texte ?? textesPieces.rattacherA,
@@ -104,9 +128,9 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
             ],
             rendu: [
               <span key="d">
-                <a href={adresseFichier(p.fileId ?? '')} target="_blank" rel="noopener noreferrer">
+                <Link href={adresse} className="font-medium break-all">
                   {p.name}
-                </a>
+                </Link>
                 {l.lecture && (
                   <span className="text-muted-foreground block text-xs">{l.lecture}</span>
                 )}
@@ -121,6 +145,7 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
                   )}
                 </span>
               ),
+              undefined,
               undefined,
               undefined,
               undefined,
@@ -257,32 +282,12 @@ function VentesEtEncaissements() {
   );
 }
 
-/**
- * Onglet Justificatifs : la part des dépenses qui ont leur facture, le dépôt
- * des factures d'achat, ce qui ne concorde pas, le classement des opérations
- * bancaires, les dépenses sans facture et les factures déposées.
- */
-export function EcranJustificatifs() {
-  const { societeId, d, y, aujourdhui } = useDossier();
+/** La part des dépenses qui ont leur facture, le dépôt, et les factures déposées. */
+function Deposees({ E, ia }: { E: EcranPieces; ia: boolean }) {
   const { enCours, deposer } = useDepot();
-  const [ia, setIa] = useState(false);
   const [survol, setSurvol] = useState(false);
-  const E = useMemo(() => ecranPieces(d, y, aujourdhui), [d, y, aujourdhui]);
-
-  useEffect(() => {
-    let actif = true;
-    appel<{ configure: boolean }>(cheminSociete(societeId, '/ia'))
-      .then((r) => {
-        if (actif) setIa(r.configure);
-      })
-      .catch(() => undefined);
-    return () => {
-      actif = false;
-    };
-  }, [societeId]);
-
   return (
-    <section aria-label="Justificatifs">
+    <>
       <div className="border-border grid grid-cols-2 border max-[760px]:grid-cols-1">
         <div className="bg-accent text-accent-foreground p-7">
           <div className="font-semibold">Dépenses de l&apos;année avec leur facture</div>
@@ -353,28 +358,24 @@ export function EcranJustificatifs() {
           </span>
         </label>
       </div>
+      <h2 className="mt-7">Factures déposées</h2>
+      <FacturesDeposees lignes={E.pieces} ia={ia} />
+      <p className="note">
+        Rattachement automatique : même montant TTC, paiement entre 7 jours avant et 60 jours après
+        la date de la facture, et le nom du fournisseur s&apos;il apparaît dans le libellé bancaire.
+        Les salaires, l&apos;URSSAF, les impôts, les frais bancaires et les virements entre tes
+        comptes n&apos;ont pas besoin de facture.
+      </p>
+    </>
+  );
+}
 
-      <Card>
-        <h3>Ce qui ne concorde pas</h3>
-        <ul className="m-0 list-disc pl-5" data-testid="controles">
-          {E.controles.length ? (
-            E.controles.map((c) => (
-              <li key={c.txt} className={c.lvl === 'bad' ? 'alerte' : undefined}>
-                <Link href={adresseOnglet(societeId, c.go)} className="text-inherit">
-                  {c.txt}
-                </Link>
-              </li>
-            ))
-          ) : (
-            <li>{textesPieces.toutConcorde}</li>
-          )}
-        </ul>
-      </Card>
-
-      <h3 className="mt-7">Classer les opérations bancaires</h3>
-      <Classement />
-
-      <h3 className="mt-7">Dépenses sans facture</h3>
+/** Les dépenses de l'année qui n'ont pas leur facture, les plus grosses d'abord. */
+function SansFacture({ E }: { E: EcranPieces }) {
+  const { deposer } = useDepot();
+  return (
+    <>
+      <h2>Dépenses sans facture</h2>
       {E.manquantes.length ? (
         <>
           <Liste
@@ -423,19 +424,93 @@ export function EcranJustificatifs() {
       ) : (
         <Vide titre={textesPieces.aucuneManquante.titre}>{textesPieces.aucuneManquante.texte}</Vide>
       )}
+    </>
+  );
+}
 
-      <h3 className="mt-7">Factures déposées</h3>
-      <FacturesDeposees lignes={E.pieces} ia={ia} />
+function Controles({ E }: { E: EcranPieces }) {
+  const { societeId } = useDossier();
+  return (
+    <>
+      <Card className="mt-0">
+        <h3>Ce qui ne concorde pas</h3>
+        <ul className="m-0 list-disc pl-5" data-testid="controles">
+          {E.controles.length ? (
+            E.controles.map((c) => (
+              <li key={c.txt} className={c.lvl === 'bad' ? 'alerte' : undefined}>
+                <Link href={adresseOnglet(societeId, c.go)} className="text-inherit">
+                  {c.txt}
+                </Link>
+              </li>
+            ))
+          ) : (
+            <li>{textesPieces.toutConcorde}</li>
+          )}
+        </ul>
+      </Card>
+    </>
+  );
+}
 
-      <h3 className="mt-7">Factures de vente et encaissements</h3>
-      <VentesEtEncaissements />
+/**
+ * Onglet Justificatifs : les factures déposées, les dépenses sans facture, ce
+ * qui ne concorde pas, les encaissements, et la page de chaque document.
+ */
+export function EcranJustificatifs({ chemin }: { chemin: readonly string[] }) {
+  const { societeId, d, y, aujourdhui } = useDossier();
+  const [ia, setIa] = useState(false);
+  const [partie = '', id = ''] = chemin;
+  const E = useMemo(() => ecranPieces(d, y, aujourdhui), [d, y, aujourdhui]);
+  const adresse = (...suite: string[]): string => adressePage(societeId, 'justificatifs', ...suite);
+  const page = ['sans-facture', 'controles', 'ventes'].includes(partie) ? partie : '';
 
-      <p className="note">
-        Rattachement automatique : même montant TTC, paiement entre 7 jours avant et 60 jours après
-        la date de la facture, et le nom du fournisseur s&apos;il apparaît dans le libellé bancaire.
-        Les salaires, l&apos;URSSAF, les impôts, les frais bancaires et les virements entre tes
-        comptes n&apos;ont pas besoin de facture.
-      </p>
-    </section>
+  useEffect(() => {
+    let actif = true;
+    appel<{ configure: boolean }>(cheminSociete(societeId, '/ia'))
+      .then((r) => {
+        if (actif) setIa(r.configure);
+      })
+      .catch(() => undefined);
+    return () => {
+      actif = false;
+    };
+  }, [societeId]);
+
+  return (
+    <PageBoite
+      nom="Justificatifs"
+      page={page}
+      menu={[
+        { page: '', nom: 'Factures déposées', adresse: adresse() },
+        {
+          page: 'sans-facture',
+          nom: 'Dépenses sans facture',
+          adresse: adresse('sans-facture'),
+          compteur: E.manquantes.length,
+        },
+        {
+          page: 'controles',
+          nom: 'À vérifier',
+          adresse: adresse('controles'),
+          compteur: E.controles.length,
+        },
+        { page: 'ventes', nom: 'Ventes encaissées', adresse: adresse('ventes') },
+      ]}
+    >
+      {page === 'sans-facture' && <SansFacture E={E} />}
+      {page === 'controles' && <Controles E={E} />}
+      {page === 'ventes' && (
+        <>
+          <h2>Factures de vente et encaissements</h2>
+          <VentesEtEncaissements />
+        </>
+      )}
+      {page === '' &&
+        (partie === 'piece' && id ? (
+          <DetailPiece key={id} id={id} ia={ia} pieces={E.pieces} />
+        ) : (
+          <Deposees E={E} ia={ia} />
+        ))}
+    </PageBoite>
   );
 }

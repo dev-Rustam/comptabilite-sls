@@ -249,6 +249,15 @@ export async function ouvrirOnglet(page: Page, nom: string): Promise<void> {
   await expect(lien).toHaveAttribute('aria-current', 'page');
 }
 
+/** Ouvre une page d'un onglet par son menu de gauche (« Devis » dans Ventes). */
+export async function ouvrirPage(page: Page, onglet: string, nom: string): Promise<void> {
+  const lien = page
+    .getByRole('navigation', { name: `Pages de ${onglet}` })
+    .getByRole('link', { name: nom, exact: true });
+  await lien.click();
+  await expect(lien).toHaveAttribute('aria-current', 'page');
+}
+
 /** Le refus affiché en rouge dans un formulaire. */
 export const refus = (cadre: Page | Locator): Locator => cadre.locator('p[role="alert"]');
 

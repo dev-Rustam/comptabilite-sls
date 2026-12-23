@@ -17,26 +17,33 @@ import {
   listeFactures,
   marquerPayee,
   messageImportVentes,
+  resumeVentilation,
+  suiviFacture,
+  ventilationVente,
+  ventilerVente,
 } from '@compta/engine';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { BoiteDocuments } from '@/components/boite/boite-documents';
+import { CompteLigne, MontantTva } from '@/components/boite/compte-ligne';
+import { PageBoite } from '@/components/boite/page-boite';
 import { Liste } from '@/components/liste';
 import { BarreTitre, BoutonFichiers, Etiquette } from '@/components/outils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Vide } from '@/components/ui/card';
 import { Select } from '@/components/ui/input';
-import { Segments } from '@/components/ui/segments';
 import { Actions } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, adresseFichier } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
 import { fichiersChoisis, outilsVentes } from '@/lib/client/lecture';
 import { useTelechargement } from '@/lib/client/telechargement';
+import { adressePage } from '@/lib/types';
 import { Clients } from './clients';
+import { DetailFacture } from './detail-facture';
 import { FormulaireVente } from './formulaire-vente';
 import { Relances } from './relances';
-
-type Partie = 'factures' | 'devis' | 'clients' | 'relances';
 
 const ACCEPTE_VENTES = 'application/pdf,image/*,.xml,application/xml,text/xml,.csv,text/csv';
 
@@ -47,6 +54,7 @@ function Factures() {
   const [ouverte, setOuverte] = useState<{ facture: Facture | null } | null>(null);
   const [importEnCours, setImportEnCours] = useState(false);
   const L = useMemo(() => listeFactures(d, y, q, aujourdhui), [d, y, q, aujourdhui]);
+  const classer = useClassementVente();
 
   const importer = async (fichiers: File[]): Promise<void> => {
     setImportEnCours(true);
@@ -84,27 +92,34 @@ function Factures() {
         Importe tes factures déjà faites ailleurs : PDF, photos, factures électroniques XML ou
         Factur-X, ou une liste en CSV (numéro, date, client, HT, TVA, TTC).
       </p>
-      {L.length === 0 ? (
-        <Vide titre={AUCUNE_FACTURE.titre}>{AUCUNE_FACTURE.texte}</Vide>
-      ) : (
-        <Liste
-          nom="factures"
-          colonnes={[
-            { titre: 'N°' },
-            { titre: 'Date' },
-            { titre: 'Client' },
-            { titre: 'HT', droite: true },
-            { titre: 'TVA', droite: true },
-            { titre: 'TTC', droite: true },
-            { titre: 'Statut' },
-            { titre: '' },
-          ]}
-          lignes={L.map(({ f, t, etat }) => ({
+      <BoiteDocuments
+        nom="factures"
+        collection="factures"
+        exporter="ventes"
+        vide={AUCUNE_FACTURE}
+        colonnes={[
+          { titre: 'N°' },
+          { titre: 'Date' },
+          { titre: 'Client' },
+          { titre: 'Compte' },
+          { titre: 'HT', droite: true },
+          { titre: 'TVA', droite: true },
+          { titre: 'TTC', droite: true },
+          { titre: 'Paiement' },
+          { titre: '' },
+        ]}
+        lignes={L.map(({ f, t, etat }) => {
+          const adresse = adressePage(societeId, 'ventes', 'facture', f.id);
+          const V = ventilationVente(f);
+          return {
             cle: f.id,
+            suivi: suiviFacture(f),
+            adresse,
             cases: [
               f.numero,
               frDate(f.date),
               f.client,
+              resumeVentilation(V),
               eur(t.ht),
               eur(t.tva),
               eur(t.ttc),
@@ -112,14 +127,25 @@ function Factures() {
               '',
             ],
             rendu: [
-              <>
-                <b>{f.numero}</b>
-                {f.importee && <div className="text-muted-foreground text-xs">importée</div>}
-              </>,
+              <span key="n">
+                <Link href={adresse} className="font-bold whitespace-nowrap">
+                  {f.numero || 'Sans numéro'}
+                </Link>
+                {f.importee && (
+                  <span className="text-muted-foreground block text-xs">importée</span>
+                )}
+              </span>,
               undefined,
               undefined,
+              <CompteLigne
+                key="c"
+                nom={`Compte de la facture ${f.numero ?? ''}`}
+                lignes={V}
+                genre="vente"
+                classer={(compte) => classer(f, compte)}
+              />,
               undefined,
-              undefined,
+              <MontantTva key="tva" montant={t.tva} compte="44571" />,
               <b key="ttc">{eur(t.ttc)}</b>,
               <Etiquette key="e" e={etat} />,
               <Actions key="a">
@@ -158,9 +184,9 @@ function Factures() {
                 )}
               </Actions>,
             ],
-          }))}
-        />
-      )}
+          };
+        })}
+      />
       {ouverte && (
         <FormulaireVente
           key={ouverte.facture?.id ?? 'nouvelle'}
@@ -171,6 +197,12 @@ function Factures() {
       )}
     </div>
   );
+}
+
+/** Range tout le montant d'une facture dans un compte, depuis la liste. */
+function useClassementVente(): (f: Facture, compte: string) => Promise<boolean> {
+  const { valider } = useDossier();
+  return (f, compte) => valider(ventilerVente(f, [{ compte, libelle: '', ht: 0, tva: 0 }]));
 }
 
 const ETATS_DEVIS = ['envoye', 'accepte', 'refuse'] as const;
@@ -287,29 +319,30 @@ function ListeDevis() {
   );
 }
 
-/** Onglet Ventes : factures, devis, clients et relances. */
-export function EcranVentes() {
-  const { d, aujourdhui } = useDossier();
-  const [partie, setPartie] = useState<Partie>('factures');
-  const compteur = compteurRelances(d, aujourdhui);
+/** Onglet Ventes : factures, devis, clients et relances, et la page de chaque facture. */
+export function EcranVentes({ chemin }: { chemin: readonly string[] }) {
+  const { societeId, d, aujourdhui } = useDossier();
+  const [partie = '', id = ''] = chemin;
+  const relances = Number(/\d+/.exec(compteurRelances(d, aujourdhui))?.[0] ?? 0);
+  const adresse = (...suite: string[]): string => adressePage(societeId, 'ventes', ...suite);
+  const page = ['devis', 'clients', 'relances'].includes(partie) ? partie : '';
 
   return (
-    <section aria-label="Ventes">
-      <Segments<Partie>
-        libelle="Ventes"
-        valeur={partie}
-        choisir={setPartie}
-        choix={[
-          ['factures', 'Factures'],
-          ['devis', 'Devis'],
-          ['clients', 'Clients'],
-          ['relances', `Relances ${compteur}`.trim()],
-        ]}
-      />
-      {partie === 'factures' && <Factures />}
-      {partie === 'devis' && <ListeDevis />}
-      {partie === 'clients' && <Clients />}
-      {partie === 'relances' && <Relances />}
-    </section>
+    <PageBoite
+      nom="Ventes"
+      page={page}
+      menu={[
+        { page: '', nom: 'Factures', adresse: adresse() },
+        { page: 'devis', nom: 'Devis', adresse: adresse('devis') },
+        { page: 'clients', nom: 'Clients', adresse: adresse('clients') },
+        { page: 'relances', nom: 'Relances', adresse: adresse('relances'), compteur: relances },
+      ]}
+    >
+      {page === 'devis' && <ListeDevis />}
+      {page === 'clients' && <Clients />}
+      {page === 'relances' && <Relances />}
+      {page === '' &&
+        (partie === 'facture' && id ? <DetailFacture key={id} id={id} /> : <Factures />)}
+    </PageBoite>
   );
 }

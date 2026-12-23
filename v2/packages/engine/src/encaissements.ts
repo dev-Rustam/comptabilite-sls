@@ -40,6 +40,8 @@ export function salesMatches(d: Dossier): Encaissement[] {
   const free = (b: LigneBanque): boolean =>
     num(b.montant) > 0 &&
     !usedB.has(b.id) &&
+    // une opération ventilée à la main n'est jamais reclassée toute seule
+    (b.ventilation?.length ?? 0) < 2 &&
     (!b.lien || (b.lien.type === 'other' && (b.lien.id === 'ventes' || b.lien.id === 'autre')));
   const inWin = (b: LigneBanque, f: Facture): boolean =>
     (b.date as string) >= addDays(f.date as string, -120) &&

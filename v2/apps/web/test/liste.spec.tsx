@@ -198,4 +198,38 @@ describe('Liste', () => {
     ).toEqual(['Prévoyance : salarié', 'Prévoyance : employeur']);
     expect(screen.getAllByRole('cell')[1]?.getAttribute('data-l')).toBe('Prévoyance : salarié');
   });
+
+  it('coche les lignes visibles seulement, et ouvre une ligne sans gêner ses boutons', async () => {
+    const u = userEvent.setup();
+    const ouvertes: string[] = [];
+    let choisies: ReadonlySet<string> = new Set();
+    const lignes = LIGNES.map((l) => ({
+      ...l,
+      ouvrir: () => ouvertes.push(l.cle),
+      rendu: [undefined, undefined, undefined, undefined, <button key="b">Modifier</button>],
+    }));
+    const ecran = () => (
+      <Liste
+        nom="essai-selection"
+        colonnes={COLONNES}
+        lignes={lignes}
+        boutonsFixes
+        selection={{ choisies, changer: (c) => (choisies = c) }}
+      />
+    );
+    const { rerender } = render(ecran());
+
+    await u.click(screen.getByText('Menuiserie Exemple'));
+    expect(ouvertes).toEqual(['b']);
+    await u.click(screen.getAllByRole('button', { name: 'Modifier' })[0] as HTMLElement);
+    await u.click(screen.getByRole('checkbox', { name: /Cocher Menuiserie/ }));
+    expect(ouvertes).toEqual(['b']);
+    expect([...choisies]).toEqual(['b']);
+
+    choisies = new Set();
+    await u.type(screen.getByRole('searchbox'), 'chateau');
+    rerender(ecran());
+    await u.click(screen.getByRole('checkbox', { name: 'Tout cocher' }));
+    expect([...choisies]).toEqual(['c']);
+  });
 });

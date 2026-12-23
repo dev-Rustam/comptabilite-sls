@@ -897,12 +897,13 @@ export class Reprise {
           societeId,
           id,
         }));
-      if (relations(f).length) {
-        // fiches avec des lignes filles (lignes de facture, détail d'un bulletin…) : une par une
-        for (const data of lignes) await t.create({ data });
-      } else {
-        for (const paquet of parPaquets(lignes, 500)) await t.createMany({ data: paquet });
-      }
+      // fiches avec des lignes filles (lignes de facture, détail d'un bulletin…) : une par une ;
+      // toutes les autres (les opérations bancaires, souvent des milliers) par paquets
+      const noms = relations(f).map((r) => r.relation);
+      const avecFilles = (l: Record<string, unknown>): boolean => noms.some((n) => n in l);
+      for (const data of lignes.filter(avecFilles)) await t.create({ data });
+      const simples = lignes.filter((l) => !avecFilles(l));
+      for (const paquet of parPaquets(simples, 500)) await t.createMany({ data: paquet });
     }
 
     for (const reglage of ['taux', 'ouverture', 'social'] as const) {
@@ -916,6 +917,8 @@ export class Reprise {
       }
     }
 
+    // l'historique parlait des documents qui viennent d'être remplacés
+    await tx.historiqueDocument.deleteMany({ where: { societeId } });
     await tx.qontoCompte.deleteMany({ where: { societeId } });
     await tx.qontoEtat.deleteMany({ where: { societeId } });
     if (v1.qonto && societeId === SOCIETE_PRINCIPALE_V1) {

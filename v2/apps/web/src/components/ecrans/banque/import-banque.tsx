@@ -2,41 +2,27 @@
 
 import {
   type EtatQonto,
-  type FichierJoint,
   type OperationLue,
   type OperationPdf,
   QONTO_INJOIGNABLE,
   apercuPdf,
-  aucuneLigneBancaire,
-  ecranBanque,
-  estRelevePdf,
   etatQonto,
-  eur,
-  frDate,
   importLines,
   ligneApercu,
   lignesAImporter,
   messageSynchro,
-  messagesBanque,
   messagesImport,
-  parseCsv,
   remplacer,
-  texteCsv,
 } from '@compta/engine';
-import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Liste } from '@/components/liste';
-import { BarreTitre, BoutonFichiers } from '@/components/outils';
-import { Badge, badgeVariants } from '@/components/ui/badge';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, Vide } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Fenetre } from '@/components/ui/dialog';
 import { Checkbox, Select } from '@/components/ui/input';
 import { Table, Td, Th } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
-import { ErreurApi, adresseFichier, appel, cheminSociete, envoyerOctets } from '@/lib/client/api';
+import { ErreurApi, appel, cheminSociete } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
-import { adresseOnglet } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /** Nombre de lignes envoyées d'un coup pendant un import. */
@@ -77,7 +63,7 @@ export function useImportBanque(): (lignes: readonly OperationLue[]) => Promise<
 }
 
 /** Aperçu d'un relevé PDF : on vérifie le sens de chaque opération avant l'import (`pdfPreview` de la v1). */
-function ApercuReleve({
+export function ApercuReleve({
   nom,
   operations,
   fermer,
@@ -177,7 +163,7 @@ interface AffichageQonto {
 }
 
 /** Connexion Qonto : où elle en est, et « Synchroniser maintenant ». */
-function ConnexionQonto() {
+export function ConnexionQonto() {
   const { societeId, recharger } = useDossier();
   const dire = useMessage();
   const [etat, setEtat] = useState<AffichageQonto>({
@@ -244,144 +230,5 @@ function ConnexionQonto() {
         )}
       </div>
     </Card>
-  );
-}
-
-/** Le libellé d'une opération, avec « Voir la facture » quand un fichier lui est relié. */
-export function LibelleBanque({
-  libelle,
-  voir,
-}: {
-  libelle: string | undefined;
-  voir: FichierJoint | null;
-}) {
-  return (
-    <>
-      {libelle}
-      {voir && (
-        <>
-          {' '}
-          <a
-            className={badgeVariants({ variant: 'ok' })}
-            href={adresseFichier(voir.id)}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={voir.name ?? ''}
-          >
-            Voir la facture
-          </a>
-        </>
-      )}
-    </>
-  );
-}
-
-/** Onglet Banque : on importe et on consulte ; le classement se fait dans Justificatifs. */
-export function EcranBanque() {
-  const { societeId, d, y, q } = useDossier();
-  const dire = useMessage();
-  const importer = useImportBanque();
-  const [apercu, setApercu] = useState<{ nom: string; operations: OperationPdf[] } | null>(null);
-  const [lecture, setLecture] = useState(false);
-  const E = useMemo(() => ecranBanque(d, y, q), [d, y, q]);
-  const vide = aucuneLigneBancaire(q);
-  const justificatifs = adresseOnglet(societeId, 'justificatifs');
-
-  const choisir = async (f: File): Promise<void> => {
-    if (estRelevePdf(f.name, f.type)) {
-      dire(messagesImport.lecturePdf);
-      setLecture(true);
-      try {
-        const r = await envoyerOctets<{ operations: OperationPdf[] }>(
-          cheminSociete(societeId, `/banque/releve?annee=${y}`),
-          f,
-          'application/pdf',
-        );
-        setApercu({ nom: f.name, operations: r.operations });
-      } catch (e) {
-        dire(e instanceof ErreurApi ? e.message : messagesImport.pdfIllisible(''));
-      } finally {
-        setLecture(false);
-      }
-      return;
-    }
-    const lignes = parseCsv(texteCsv(new Uint8Array(await f.arrayBuffer())));
-    if (!lignes?.length) {
-      dire(messagesImport.csvNonReconnu);
-      return;
-    }
-    await importer(lignes);
-  };
-
-  return (
-    <section aria-label="Banque">
-      <BarreTitre titre="Relevé bancaire">
-        <BoutonFichiers
-          accept=".csv,text/csv,.pdf,application/pdf"
-          choisir={(f) => f[0] && void choisir(f[0])}
-          disabled={lecture}
-          nom="import-banque"
-        >
-          Importer un relevé (CSV ou PDF)
-        </BoutonFichiers>
-      </BarreTitre>
-      <ConnexionQonto />
-      <p className="aide">
-        Dépose ton relevé en CSV ou en PDF, téléchargé depuis ton espace bancaire. Le CSV est le
-        plus fiable ; pour un PDF, tu vérifies les lignes avant l&apos;import. Le classement des
-        opérations se fait dans l&apos;onglet Justificatifs.
-      </p>
-      {E.lignes.length === 0 ? (
-        <Vide titre={vide.titre}>{vide.texte}</Vide>
-      ) : (
-        <>
-          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="aide m-0" data-testid="phrase-banque">
-              {E.phraseBanque}
-            </div>
-            {E.aClasser > 0 && (
-              <Button asChild>
-                <Link href={justificatifs}>{messagesBanque.classer}</Link>
-              </Button>
-            )}
-          </div>
-          <Liste
-            nom="banque"
-            colonnes={[
-              { titre: 'Date' },
-              { titre: 'Libellé' },
-              { titre: 'Montant', droite: true },
-              { titre: 'Classement' },
-            ]}
-            lignes={E.lignes.map(({ b, m, voir, classement }) => ({
-              cle: b.id,
-              cases: [frDate(b.date), b.libelle, eur(m), classement ?? messagesBanque.aClasser],
-              rendu: [
-                undefined,
-                <LibelleBanque key="l" libelle={b.libelle} voir={voir} />,
-                <span key="m" className={m < 0 ? undefined : 'font-semibold'}>
-                  {eur(m)}
-                </span>,
-                classement ? (
-                  <Badge variant="ok">{classement}</Badge>
-                ) : (
-                  <Link href={justificatifs} className={badgeVariants({ variant: 'no' })}>
-                    {messagesBanque.aClasser}
-                  </Link>
-                ),
-              ],
-            }))}
-          />
-        </>
-      )}
-      {apercu && (
-        <ApercuReleve
-          nom={apercu.nom}
-          operations={apercu.operations}
-          fermer={() => setApercu(null)}
-          importer={(lignes) => void importer(lignes)}
-        />
-      )}
-    </section>
   );
 }

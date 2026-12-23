@@ -31,6 +31,10 @@ export const adresseFichier = (id: string): string => base('/fichiers/' + encode
 export const cheminSociete = (societeId: string, suite: string): string =>
   `/societes/${encodeURIComponent(societeId)}${suite}`;
 
+/** L'adresse complète d'une route d'une société, pour ouvrir ou lire un document préparé par l'API. */
+export const adresseSociete = (societeId: string, suite: string): string =>
+  base(cheminSociete(societeId, suite));
+
 async function echec(reponse: Response): Promise<ErreurApi> {
   const corps = (await reponse.json().catch(() => ({}))) as { error?: unknown; message?: unknown };
   const code = typeof corps.error === 'string' ? corps.error : 'server';

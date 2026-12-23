@@ -8,8 +8,9 @@ import { modifier, type Modification, type ResultatSaisie } from './modification
 import { num } from './nombres';
 import {
   candidates,
+  classementBanque,
   learned,
-  lienLab,
+  sansVentilation,
   pickLab,
   pickVal,
   suggest,
@@ -72,7 +73,7 @@ export function ecranBanque(d: Dossier, y: number, q: number): EcranBanque {
       (lien && lien.type === 'inv' && (d.factures.find((f) => f.id === lien.id) || {}).fichier) ||
       null;
     const c = lien ? [] : candidates(d, b);
-    const s = lien ? null : suggest(b, c, LR);
+    const s = lien ? null : suggest(b, c, LR, d.cfg.regles);
     if (s) {
       sug[b.id] = s.v;
       nS++;
@@ -82,7 +83,7 @@ export function ecranBanque(d: Dossier, y: number, q: number): EcranBanque {
       b,
       m: num(b.montant),
       voir: j || null,
-      classement: lien ? lienLab(d, lien) : null,
+      classement: lien ? classementBanque(d, b) : null,
       candidats: c,
       suggestion: s,
       propositionListe: isC,
@@ -132,7 +133,9 @@ export function linkBank(d: Dossier, id: string, val: unknown): ResultatSaisie {
   const [type, ref] = v.split('|') as [string, string];
   const b = d.banque.find((x) => x.id === id);
   if (!b) return { ok: false, message: '' };
-  const modifications: Modification[] = [modifier('banque', id, { lien: { type, id: ref } })];
+  const modifications: Modification[] = [
+    modifier('banque', id, { lien: { type, id: ref }, ...sansVentilation(b) }),
+  ];
   if (type === 'inv')
     modifications.push(modifier('factures', ref, { payee: true, datePaiement: b.date }));
   return { ok: true, modifications, message: '' };

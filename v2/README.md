@@ -50,6 +50,7 @@ L'API et le site s'en servent tous les deux.
 | Banque                    | `banque`, `banque-import` (CSV, PDF), `rapprochement`                 |
 | Justificatifs             | `lecture`, `xml` (factures électroniques), `justificatifs`            |
 | TVA                       | `tva`                                                                 |
+| Ventilation et suivi      | `ventilation` (plusieurs comptes par document), `suivi` (états)       |
 | Paie et social            | `paie`, `salaires`, `social`, `dsn`, `conventions`                    |
 | Comptabilité              | `ecritures` (journal, grand livre, balance, FEC), `resultat`, `bilan` |
 | Fin d'année               | `immobilisations`, `inventaire`, `fin-annee`, `comptes-annuels`       |
@@ -118,7 +119,7 @@ moteur et lance les tâches de fond. Le site ne fait que lui parler.
 | Connexion                  | `/auth/connexion`, `/auth/code` (double authentification), `/auth/inscription`, `/auth/deconnexion`, `/auth/reglages`           |
 | Mon compte                 | `/moi`, `/securite` (double authentification, mot de passe, « déconnecter tous mes autres appareils »)                          |
 | Comptes et sociétés        | `/comptes`, `/societes`, `/securite/journal` (réservés aux super administrateurs, sauf la liste de ses propres sociétés)        |
-| Données d'une société      | `/societes/:id/dossier`, `…/modifications`, `…/donnees/:liste`, `…/reglages/:reglage`, `…/version`                              |
+| Données d'une société      | `/societes/:id/dossier`, `…/modifications`, `…/donnees/:liste`, `…/reglages/:reglage`, `…/version`, `…/historique/:liste/:id`   |
 | Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                     |
 | Calculs et téléchargements | `…/calculs/:nom` (TVA, résultat, bilan, journal…), `…/exports/:document` (PDF ou CSV), factures, devis et bulletins en PDF      |
 | Justificatifs              | `…/justificatifs` (lecture au dépôt), `…/relire`, `…/ocr/:fichier`, `…/ia/lire`, `…/banque/releve` (relevé PDF), `…/rapprocher` |
@@ -246,6 +247,22 @@ Comptabilité, Société), avec les mêmes mots, les mêmes couleurs et les mêm
 - **Partout** : tri en cliquant sur un titre de colonne, recherche sans accents ni majuscules,
   filtre « montant minimum / maximum » sur la colonne choisie (`src/components/liste.tsx`).
 
+### Les boîtes de documents et la ventilation (nouveau, absent de la v1)
+
+Ventes, Achats, Banque et Justificatifs ont un menu à gauche, et chacun de leurs documents a sa
+page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justificatifs/piece/<id>`.
+
+- **La page d'un document** (`src/components/boite/`) : le PDF ou la photo à gauche, dessiné dans
+  la page ; à droite les informations, la **ventilation** (un ou plusieurs comptes), l'aperçu des
+  écritures comptables, une note et l'historique (qui a fait quoi, et quand).
+- **La ventilation est remplie d'avance** avec le compte déjà choisi, ou celui que le moteur
+  propose. Une ventilation dont le total ne tombe pas juste est refusée, par l'écran et par l'API.
+  Tant qu'on ne ventile rien, **tous les calculs restent ceux de la v1, au centime près**.
+- **Les états** (à réviser, prêt, à valider, archivé) servent à s'organiser : ils ne changent
+  aucun calcul. Un document archivé reste compté dans la comptabilité et dans la TVA.
+- **Banque** : les transactions se classent sur place, avec « Ventiler » sur chaque ligne ; les
+  relevés sont résumés par mois ; une règle (« si le libellé contient… ») propose un compte.
+
 ### Comment le site parle à l'API
 
 Le navigateur ne parle **qu'au site** ; l'API n'est jamais publiée sur Internet.
@@ -299,6 +316,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, une société par onglet du navigateur              |
 | `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                |
 | `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                      |
+| `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque                        |
 | `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone         |
 
 **Voir les écrans sans rien installer.** La visite garde une capture de chaque écran (une
@@ -335,7 +353,9 @@ schéma PostgreSQL `parcours` et la base Redis n° 13 sont remis à zéro
 9. **Justificatifs** : quand un dépôt est refusé, la raison reste affichée à côté du résumé.
    **Plaquette pour la banque** : le texte de présentation part avec la demande de
    téléchargement, un compte en lecture seule peut donc la créer, comme en v1.
-10. **Détails d'affichage** : les mois se trient dans l'ordre du calendrier ; les lignes de
+10. **Classement des opérations bancaires** : il se fait dans Banque, sur la ligne même (la v1
+    renvoyait à Justificatifs).
+11. **Détails d'affichage** : les mois se trient dans l'ordre du calendrier ; les lignes de
     total gardent une marge sur téléphone ; les cookies de session sont `Secure`, donc le site
     s'ouvre en HTTPS, ou sur `http://localhost` avec Chrome, Edge ou Firefox.
 

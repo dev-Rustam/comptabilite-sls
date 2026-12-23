@@ -215,6 +215,7 @@ model Societe {
   immos        Immobilisation[]
   odinv        EcritureInventaire[]
   fichiers     Fichier[]
+  historique   HistoriqueDocument[]
 
   @@map("societes")
 }
@@ -378,12 +379,17 @@ model Facture {
   totauxHt     Decimal?
   totauxTva    Decimal?
   totauxTtc    Decimal?
+  /// Suivi du document (v2) : pret, a_valider ou archive ; vide = boîte de réception.
+  suivi        String?
+  /// Note libre (v2).
+  remarque     String?
   extra        String?
   creeLe       DateTime @default(now())
   modifieLe    DateTime @updatedAt
 
-  societe Societe        @relation(fields: [societeId], references: [id], onDelete: Cascade)
-  lignes  FactureLigne[]
+  societe     Societe              @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  ventilation FactureVentilation[]
+  lignes      FactureLigne[]
 
   @@id([societeId, id])
   @@index([societeId, date])
@@ -491,12 +497,17 @@ model Achat {
   /// Fichier joint.
   justifId    String?
   justifNom   String?
+  /// Suivi du document (v2) : pret, a_valider ou archive ; vide = boîte de réception.
+  suivi       String?
+  /// Note libre (v2).
+  remarque    String?
   extra       String?
   creeLe      DateTime @default(now())
   modifieLe   DateTime @updatedAt
 
-  societe  Societe        @relation(fields: [societeId], references: [id], onDelete: Cascade)
-  produits AchatProduit[]
+  societe     Societe            @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  ventilation AchatVentilation[]
+  produits    AchatProduit[]
 
   @@id([societeId, id])
   @@index([societeId, date])
@@ -567,11 +578,16 @@ model LigneBanque {
   tva           Decimal?
   operation     String?
   note          String?
+  /// Suivi du document (v2) : pret, a_valider ou archive ; vide = boîte de réception.
+  suivi         String?
+  /// Note libre (v2).
+  remarque      String?
   extra         String?
   creeLe        DateTime @default(now())
   modifieLe     DateTime @updatedAt
 
-  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  societe     Societe             @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  ventilation BanqueVentilation[]
 
   @@id([societeId, id])
   @@index([societeId, date])
@@ -620,6 +636,10 @@ model Piece {
   qontoInvoiceId    String?
   /// Paiement proposé par l'IA.
   iaPaiement        String?
+  /// Suivi du document (v2) : pret, a_valider ou archive ; vide = boîte de réception.
+  suivi             String?
+  /// Note libre (v2).
+  remarque          String?
   extra             String?
   creeLe            DateTime  @default(now())
   modifieLe         DateTime  @updatedAt
@@ -943,4 +963,80 @@ model RepriseV1 {
 
   @@id([sorte, cle])
   @@map("reprises_v1")
+}
+
+// ───────────────────────── Ventilation et historique (v2) ─────────────────────────
+
+/// Répartition du hors taxe d’une facture de vente sur plusieurs comptes.
+model FactureVentilation {
+  societeId String
+  factureId String
+  rang      Int
+  /// Numéro de compte.
+  compte    String?
+  libelle   String?
+  ht        Decimal?
+  tva       Decimal?
+  extra     String?
+
+  parent Facture @relation(fields: [societeId, factureId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, factureId, rang])
+  @@map("facture_ventilation")
+}
+
+/// Répartition du hors taxe d’un achat sur plusieurs comptes.
+model AchatVentilation {
+  societeId String
+  achatId   String
+  rang      Int
+  /// Numéro de compte.
+  compte    String?
+  libelle   String?
+  ht        Decimal?
+  tva       Decimal?
+  extra     String?
+
+  parent Achat @relation(fields: [societeId, achatId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, achatId, rang])
+  @@map("achat_ventilation")
+}
+
+/// Répartition d’une opération bancaire sur plusieurs comptes, avec la TVA de chaque part.
+model BanqueVentilation {
+  societeId String
+  ligneId   String
+  rang      Int
+  /// Numéro de compte.
+  compte    String?
+  libelle   String?
+  ht        Decimal?
+  tva       Decimal?
+  extra     String?
+
+  parent LigneBanque @relation(fields: [societeId, ligneId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, ligneId, rang])
+  @@map("banque_ventilation")
+}
+
+/// Qui a fait quoi sur une facture, un achat, une opération ou un justificatif.
+/// Sans lien vers le document : l'histoire d'un document supprimé reste lisible.
+model HistoriqueDocument {
+  id         BigInt   @id @default(autoincrement())
+  societeId  String
+  /// factures, achats, banque ou pieces.
+  collection String
+  ficheId    String
+  le         DateTime @default(now())
+  /// Nom de la personne au moment de l'action, ou « Automatique ».
+  par        String
+  /// Ce qui a été fait, en clair.
+  action     String
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@index([societeId, collection, ficheId, id])
+  @@map("historique_documents")
 }

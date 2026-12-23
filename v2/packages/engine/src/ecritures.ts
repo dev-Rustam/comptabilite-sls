@@ -9,12 +9,14 @@ import { endOfMonth, inYear } from './dates';
 import { amortAcc, dotAcc, immoLab, plan } from './immobilisations';
 import { OD_T, type TypeInventaire } from './inventaire';
 import { num, r2, type Nombre } from './nombres';
-import { CATS, JLIB, accLab, compteDe, keyOf } from './plan-comptable';
+import { JLIB, accLab, compteDe, keyOf } from './plan-comptable';
 import { stockValue } from './stock';
 import { cmp, eur } from './texte';
 import { buyT, invT } from './totaux';
-import { bankSale, bankTva } from './tva';
+import type { Modification } from './modifications';
+import { bankSale, bankTva, ventilationBanque } from './tva';
 import type { Bulletin, Dossier, EcritureInventaire } from './types';
+import { ventilationAchat, ventilationVente, type LigneVentilee } from './ventilation';
 
 /** Une ligne d'écriture. */
 export interface Ecriture {
@@ -82,6 +84,21 @@ type Passer = (
   ju?: string,
   aux?: string,
 ) => void;
+
+/**
+ * Passe la part de chaque compte d'une ventilation. Une ligne de signe
+ * contraire (remise, commission retenue) passe dans l'autre colonne.
+ */
+function repartir(
+  L: readonly LigneVentilee[],
+  passer: (l: LigneVentilee, normal: number, contraire: number) => void,
+): void {
+  const total = L.reduce((s, l) => s + l.ht, 0);
+  for (const l of L) {
+    if (L.length > 1 && l.ht * total < 0) passer(l, 0, -l.ht);
+    else passer(l, l.ht, 0);
+  }
+}
 
 /** Écritures des immobilisations, du stock et de l'inventaire de fin d'année. */
 function odEntries(d: Dossier, f: FiltreDate, P: Passer): void {
@@ -219,7 +236,7 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
       const date = x.date ?? '';
       const p = x.numero ?? '';
       P('VT', date, p, '411', l, t.ttc, 0, '', x.client);
-      P('VT', date, p, '707', l, 0, t.ht);
+      repartir(ventilationVente(x), (v, cr, de) => P('VT', date, p, v.compte, l, de, cr));
       P('VT', date, p, '44571', l, 0, t.tva);
     });
   d.achats
@@ -232,16 +249,16 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
       const l = a.fournisseur + (a.libelle ? ' ' + a.libelle : '');
       const ju = a.justif ? a.justif.name : 'MANQUANT';
       if (a.type === 'import') {
-        P('HA', date, p, '607', l + ' marchandises', t.ht, 0, ju);
+        repartir(ventilationAchat(a), (v, de, cr) =>
+          P('HA', date, p, v.compte, l + ' marchandises', de, cr, ju),
+        );
         P('HA', date, p, '401', l, 0, t.ht, ju, a.fournisseur);
         P('HA', date, p, '607', l + ' droits de douane', t.droits, 0, ju);
         P('HA', date, p, '401', l + ' douane', 0, t.droits, ju, 'Douane');
         P('OD', date, p, '44566', l + ' TVA import autoliquidée', t.auto, 0, ju);
         P('OD', date, p, '4452', l + ' TVA import autoliquidée', 0, t.auto, ju);
       } else {
-        const cat = a.cat ? CATS[a.cat] : undefined;
-        const charge = cat && /^6/.test(cat[1]) ? cat[1] : a.type === 'frais' ? '6241' : '607';
-        P('HA', date, p, charge, l, t.ht, 0, ju);
+        repartir(ventilationAchat(a), (v, de, cr) => P('HA', date, p, v.compte, l, de, cr, ju));
         P('HA', date, p, '44566', l, t.tva, 0, ju);
         P('HA', date, p, '401', l, 0, r2(t.ht + t.tva), ju, a.fournisseur);
       }
@@ -281,7 +298,20 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
       }
       const tv = bankTva(d, b);
       const sv = bankSale(b);
-      if (sv) {
+      const V = ventilationBanque(d, b);
+      if (V) {
+        if (m > 0) {
+          P('BQ', date, p, '512', lib, m, 0);
+          repartir(V, (v, cr, de) => P('BQ', date, p, v.compte, v.libelle || lib, de, cr));
+          if (sv) P('BQ', date, p, '44571', lib + ' TVA collectée', 0, sv.tva);
+        } else {
+          repartir(V, (v, de, cr) => P('BQ', date, p, v.compte, v.libelle || lib, de, cr));
+          const immo = r2(V.reduce((s, v) => s + (/^2/.test(v.compte) ? v.tva : 0), 0));
+          P('BQ', date, p, '44562', lib + ' TVA', immo, 0);
+          P('BQ', date, p, '44566', lib + ' TVA', r2(tv - immo), 0);
+          P('BQ', date, p, '512', lib, 0, -m);
+        }
+      } else if (sv) {
         P('BQ', date, p, '512', lib, m, 0);
         P('BQ', date, p, '707', lib, 0, sv.ht);
         P('BQ', date, p, '44571', b.libelle + ' TVA collectée', 0, sv.tva);
@@ -296,6 +326,49 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
     });
   odEntries(d, f, P);
   return E.sort((a, b) => cmp(a.d, b.d) || cmp(a.p, b.p));
+}
+
+/** Les écritures d'un seul document : ce que la ventilation donne en comptabilité. */
+export function ecrituresDe(
+  d: Dossier,
+  collection: 'factures' | 'achats' | 'banque',
+  id: string,
+): Ecriture[] {
+  const seul: Dossier = {
+    ...d,
+    factures: collection === 'factures' ? d.factures.filter((x) => x.id === id) : [],
+    achats: collection === 'achats' ? d.achats.filter((x) => x.id === id) : [],
+    banque: collection === 'banque' ? d.banque.filter((x) => x.id === id) : [],
+    paie: [],
+    immos: [],
+    odinv: [],
+    produits: [],
+  };
+  if (collection !== 'banque') return entries(seul, () => true);
+  // le nom du client ou du fournisseur vient de la facture ou de l'achat relié
+  const journal = entries({ ...seul, factures: d.factures, achats: d.achats }, () => true);
+  return journal.filter((e) => e.j === 'BQ');
+}
+
+/**
+ * Les écritures qu'un document aurait une fois ces modifications enregistrées :
+ * l'aperçu d'une ventilation pendant qu'on la tape.
+ */
+export function apercuEcritures(
+  d: Dossier,
+  modifications: readonly Modification[],
+  collection: 'factures' | 'achats' | 'banque',
+  id: string,
+): Ecriture[] {
+  let suite = d;
+  for (const m of modifications) {
+    if (m.op !== 'modifier' && m.op !== 'remplacer') continue;
+    const L = suite[m.collection] as { id: string }[];
+    const avant = m.op === 'modifier' ? L.find((x) => x.id === m.id) : undefined;
+    const fiche = { ...avant, ...m.donnees, id: m.id };
+    suite = { ...suite, [m.collection]: [...L.filter((x) => x.id !== m.id), fiche] };
+  }
+  return ecrituresDe(suite, collection, id);
 }
 
 /** Une ligne de la balance. */

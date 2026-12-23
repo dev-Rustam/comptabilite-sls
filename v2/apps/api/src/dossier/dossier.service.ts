@@ -1,10 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type Achat,
   type Collection,
   type Dossier,
+  type Facture,
+  type LigneBanque,
   type Modification,
   type Reglage,
+  buyT,
   dossierVide,
+  SUIVIS,
+  invT,
+  refusVentilationBanque,
+  refusVentilationHt,
 } from '@compta/engine';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -23,6 +31,7 @@ import {
   recomposer,
   relations,
 } from './champs';
+import { actionHistorique, estSuivie } from './historique';
 import { COLLECTIONS, LISTES, REGLAGES } from './tables';
 
 /** Identifiant de fiche accepté (règle de la v1). */
@@ -89,6 +98,8 @@ export interface OptionsEcriture {
   siVersion?: number;
   /** La tâche de fond qui écrit, dite aux écouteurs. */
   origine?: string;
+  /** La personne qui écrit, pour l'historique des documents. */
+  auteur?: string;
 }
 
 /**
@@ -210,7 +221,7 @@ export class DossierService {
   async appliquer(
     societeId: string,
     modifications: readonly Modification[],
-    { siVersion, origine }: OptionsEcriture = {},
+    { siVersion, origine, auteur }: OptionsEcriture = {},
   ): Promise<ResultatEcriture> {
     const propres = modifications.map((m) => this.verifier(m));
     const resultat = await this.prisma.$transaction(
@@ -224,7 +235,22 @@ export class DossierService {
         // demande faite d'après un dossier qui a changé depuis : rien n'est écrit
         if (siVersion != null && version !== siVersion + 1) throw dossierChange();
         const ids: (string | null)[] = [];
-        for (const m of propres) ids.push(await this.ecrire(tx, societeId, m));
+        const histoire: Prisma.HistoriqueDocumentCreateManyInput[] = [];
+        const par = auteur ?? 'Automatique';
+        for (const m of propres) {
+          const ecrit = await this.ecrire(tx, societeId, m);
+          ids.push(ecrit.id);
+          if (ecrit.action && ecrit.id && m.op !== 'regler') {
+            histoire.push({
+              societeId,
+              collection: m.collection,
+              ficheId: ecrit.id,
+              par,
+              action: ecrit.action,
+            });
+          }
+        }
+        if (histoire.length) await tx.historiqueDocument.createMany({ data: histoire });
         return { version, ids };
       },
       { timeout: 60_000, maxWait: 20_000 },
@@ -304,36 +330,81 @@ export class DossierService {
     tx: Prisma.TransactionClient,
     societeId: string,
     m: Modification,
-  ): Promise<string | null> {
+  ): Promise<{ id: string | null; action?: string }> {
     if (m.op === 'regler') {
       await this.regler(tx, societeId, m.reglage, m.donnees as Fiche);
-      return null;
+      return { id: null };
     }
     const { modele, forme } = LISTES[m.collection];
+    const suivie = estSuivie(m.collection);
     switch (m.op) {
       case 'ajouter': {
         const id = nouvelId();
+        this.verifierV2(m.collection, m.donnees as Fiche, m.donnees as Fiche);
         await this.poser(tx, modele, forme, societeId, id, m.donnees as Fiche);
-        return id;
+        return { id, action: suivie ? 'Créé' : undefined };
       }
-      case 'remplacer':
-        await this.poser(tx, modele, forme, societeId, m.id, m.donnees as Fiche);
-        return m.id;
+      case 'remplacer': {
+        const fiche = m.donnees as Fiche;
+        this.verifierV2(m.collection, fiche, fiche);
+        const ancienne = suivie ? await this.fiche(societeId, m.collection, m.id, tx) : null;
+        await this.poser(tx, modele, forme, societeId, m.id, fiche);
+        return { id: m.id, action: suivie ? actionHistorique(ancienne, fiche) : undefined };
+      }
       case 'modifier': {
         const ancienne = await this.fiche(societeId, m.collection, m.id, tx);
         // comme en v1 : on ne modifie pas une fiche qui n'existe pas
         if (!ancienne) throw demandeInvalide();
         // les champs donnés remplacent les anciens, en entier (ce que faisait l'écran de la v1)
-        await this.poser(tx, modele, forme, societeId, m.id, {
-          ...ancienne,
-          ...(m.donnees as Fiche),
-        });
-        return m.id;
+        const fiche = { ...ancienne, ...(m.donnees as Fiche) };
+        this.verifierV2(m.collection, m.donnees as Fiche, fiche);
+        await this.poser(tx, modele, forme, societeId, m.id, fiche);
+        return { id: m.id, action: suivie ? actionHistorique(ancienne, fiche) : undefined };
       }
       case 'supprimer':
         await table(tx, modele).deleteMany({ where: { societeId, id: m.id } });
-        return m.id;
+        return { id: m.id, action: suivie ? 'Supprimé' : undefined };
     }
+  }
+
+  /**
+   * Champs propres à la v2 : une ventilation doit porter sur des comptes connus
+   * et tomber juste au centime, et un suivi être l'un de ceux qui existent.
+   *
+   * @param donnees ce qui est envoyé (seuls les champs présents sont vérifiés)
+   * @param fiche la fiche telle qu'elle sera enregistrée
+   */
+  private verifierV2(collection: Collection, donnees: Fiche, fiche: Fiche): void {
+    if (!estSuivie(collection)) return;
+    const { suivi, remarque, ventilation } = donnees;
+    if (suivi != null && !(SUIVIS as readonly unknown[]).includes(suivi)) throw demandeInvalide();
+    if (remarque != null && (typeof remarque !== 'string' || remarque.length > 10_000)) {
+      throw demandeInvalide();
+    }
+    if (ventilation == null) return;
+    if (collection === 'pieces') throw demandeInvalide();
+    const document = { id: '', ...fiche } as unknown as Facture & Achat & LigneBanque;
+    const refus =
+      collection === 'banque'
+        ? refusVentilationBanque(document, ventilation)
+        : collection === 'factures'
+          ? refusVentilationHt('vente', ventilation, invT(document).ht)
+          : refusVentilationHt('achat', ventilation, buyT(document).ht);
+    if (refus) throw new ErreurApi(400, 'ventilation', refus);
+  }
+
+  /** L'historique d'un document, du plus récent au plus ancien (200 actions au plus). */
+  async historique(
+    societeId: string,
+    collection: Collection,
+    ficheId: string,
+  ): Promise<{ le: string; par: string; action: string }[]> {
+    const L = await this.prisma.historiqueDocument.findMany({
+      where: { societeId, collection, ficheId },
+      orderBy: { id: 'desc' },
+      take: 200,
+    });
+    return L.map(({ le, par, action }) => ({ le: le.toISOString(), par, action }));
   }
 
   /** Écrit une fiche entière à la place de l'ancienne (lignes filles comprises). */

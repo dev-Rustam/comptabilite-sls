@@ -38,6 +38,13 @@ const forme = (champs: Record<string, Champ>): Forme => ({ champs });
 /** Une ligne de facture ou de devis. */
 const LIGNE_VENTE = { desc: T, qte: D, pu: D, pid: T };
 
+/** Ce que la v2 ajoute aux documents de la v1. */
+const SUIVI = { suivi: T, remarque: T };
+/** Répartition d'un document sur plusieurs comptes (table fille). */
+const VENTILATION = {
+  ventilation: liste('ventilation', { compte: T, libelle: T, ht: D, tva: D }),
+};
+
 /** Les douze listes d'une société (mêmes noms qu'en v1). */
 export const LISTES: Readonly<Record<Collection, TableListe>> = {
   factures: {
@@ -63,6 +70,8 @@ export const LISTES: Readonly<Record<Collection, TableListe>> = {
         ttc: dans(D, 'totauxTtc'),
       }),
       lignes: liste('lignes', LIGNE_VENTE),
+      ...SUIVI,
+      ...VENTILATION,
     }),
   },
   devis: {
@@ -100,6 +109,8 @@ export const LISTES: Readonly<Record<Collection, TableListe>> = {
       cat: T,
       justif: objet({ id: dans(T, 'justifId'), name: dans(T, 'justifNom') }),
       produits: liste('produits', { pid: T, qte: D, montant: D }),
+      ...SUIVI,
+      ...VENTILATION,
     }),
   },
   produits: {
@@ -128,6 +139,8 @@ export const LISTES: Readonly<Record<Collection, TableListe>> = {
       tva: D,
       operation: T,
       note: T,
+      ...SUIVI,
+      ...VENTILATION,
     }),
   },
   pieces: {
@@ -160,6 +173,7 @@ export const LISTES: Readonly<Record<Collection, TableListe>> = {
       qontoAttachmentId: T,
       qontoInvoiceId: T,
       iaPaiement: T,
+      ...SUIVI,
     }),
   },
   salaries: {

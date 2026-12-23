@@ -8,7 +8,7 @@ import { frDate, inQ, inYear, perLab, qn } from './dates';
 import { balance, entries, fec, fecNom, payT } from './ecritures';
 import { immoRows } from './immobilisations';
 import { num, r2 } from './nombres';
-import { TYPES, accLab, lienLab } from './plan-comptable';
+import { TYPES, accLab, classementBanque } from './plan-comptable';
 import { REG_H, regRows } from './social';
 import { stockAt, stockValue } from './stock';
 import { cmp, eur } from './texte';
@@ -369,7 +369,7 @@ export function exportTableau(d: Dossier, x: TypeExport, y: number, q: number): 
               frDate(b.date),
               b.libelle,
               num(b.montant),
-              b.lien ? lienLab(d, b.lien) : 'NON RAPPROCHÉ',
+              b.lien ? classementBanque(d, b) : 'NON RAPPROCHÉ',
             ]),
         ),
       );

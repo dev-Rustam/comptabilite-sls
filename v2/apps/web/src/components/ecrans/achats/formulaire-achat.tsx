@@ -1,32 +1,25 @@
 'use client';
 
 import {
-  AUCUN_ACHAT,
   type Achat,
   TYPES,
+  achatAModifier,
   enregistrerAchat,
-  eur,
-  frDate,
-  listeAchats,
   messagesAchat,
   nouvelAchat,
   supprimer,
   ttcAchat,
   tvaProposee,
 } from '@compta/engine';
-import { useMemo, useState } from 'react';
-import { Liste } from '@/components/liste';
-import { BarreTitre, BoutonSupprimer, Grille } from '@/components/outils';
-import { Badge } from '@/components/ui/badge';
+import { useState } from 'react';
+import { BoutonSupprimer, Grille } from '@/components/outils';
 import { Button } from '@/components/ui/button';
-import { Vide } from '@/components/ui/card';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
 import { CHAMP, Input, Select } from '@/components/ui/input';
 import { Champ } from '@/components/ui/label';
 import { Segments } from '@/components/ui/segments';
-import { Actions } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
-import { ErreurApi, adresseFichier } from '@/lib/client/api';
+import { ErreurApi } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
 import { enTexte } from '@/lib/client/saisie';
 import { rangerFichier } from '@/lib/client/lecture';
@@ -38,7 +31,7 @@ interface ProduitSaisi {
 }
 
 /** Création ou modification d'un achat (`buyForm` de la v1). */
-function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer: () => void }) {
+export function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer: () => void }) {
   const { societeId, d, aujourdhui, valider, enregistrer } = useDossier();
   const dire = useMessage();
   const [depart] = useState(() => nouvelAchat(aujourdhui));
@@ -89,7 +82,9 @@ function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer: () =>
         return;
       }
     }
-    const ok = await valider(enregistrerAchat(achat, { type, ...s, produits, justif }));
+    const ok = await valider(
+      enregistrerAchat(achat && achatAModifier(achat), { type, ...s, produits, justif }),
+    );
     setEnvoi(false);
     if (ok) fermer();
     else setBouton(achat ? 'Enregistrer' : 'Ajouter');
@@ -280,83 +275,5 @@ function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer: () =>
         </BoutonsFenetre>
       </form>
     </Fenetre>
-  );
-}
-
-/** Onglet Achats et imports. */
-export function EcranAchats() {
-  const { d, y, q } = useDossier();
-  const [ouvert, setOuvert] = useState<{ achat: Achat | null } | null>(null);
-  const L = useMemo(() => listeAchats(d, y, q), [d, y, q]);
-
-  return (
-    <section aria-label="Achats et imports">
-      <BarreTitre titre="Achats et imports">
-        <Button onClick={() => setOuvert({ achat: null })}>Nouvel achat</Button>
-      </BarreTitre>
-      {L.length === 0 ? (
-        <Vide titre={AUCUN_ACHAT.titre}>{AUCUN_ACHAT.texte}</Vide>
-      ) : (
-        <Liste
-          nom="achats"
-          colonnes={[
-            { titre: 'Date' },
-            { titre: 'Type' },
-            { titre: 'Fournisseur' },
-            { titre: 'HT', droite: true },
-            { titre: 'Droits', droite: true },
-            { titre: 'TVA payée', droite: true },
-            { titre: 'TVA autoliq.', droite: true },
-            { titre: 'Justificatif' },
-            { titre: '' },
-          ]}
-          lignes={L.map(({ a, t, type }) => ({
-            cle: a.id,
-            cases: [
-              frDate(a.date),
-              type,
-              `${a.fournisseur ?? ''} ${a.libelle ?? ''}`,
-              eur(t.ht),
-              t.droits ? eur(t.droits) : '—',
-              eur(t.tva),
-              t.auto ? eur(t.auto) : '—',
-              a.justif ? a.justif.name || 'Voir' : 'Manquant',
-              '',
-            ],
-            rendu: [
-              undefined,
-              undefined,
-              <>
-                <b>{a.fournisseur}</b>
-                {a.libelle && <div className="text-muted-foreground text-[13px]">{a.libelle}</div>}
-              </>,
-              undefined,
-              undefined,
-              undefined,
-              undefined,
-              a.justif ? (
-                <a href={adresseFichier(a.justif.id)} target="_blank" rel="noopener noreferrer">
-                  {a.justif.name || 'Voir'}
-                </a>
-              ) : (
-                <Badge variant="no">Manquant</Badge>
-              ),
-              <Actions key="a">
-                <Button variant="outline" size="sm" onClick={() => setOuvert({ achat: a })}>
-                  Modifier
-                </Button>
-              </Actions>,
-            ],
-          }))}
-        />
-      )}
-      {ouvert && (
-        <FormulaireAchat
-          key={ouvert.achat?.id ?? 'nouvel'}
-          achat={ouvert.achat}
-          fermer={() => setOuvert(null)}
-        />
-      )}
-    </section>
   );
 }

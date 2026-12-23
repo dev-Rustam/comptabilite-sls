@@ -35,15 +35,19 @@ import { cn } from '@/lib/utils';
  * qui a été lu sur le document, et on désigne le paiement de la banque qui lui
  * correspond (« C'est celui-là »).
  */
-export function FenetrePiece({
+export function FormulairePiece({
   piece,
   ia,
-  fermer,
+  fini,
+  annuler,
 }: {
   piece: Piece;
   /** Vrai si l'IA est réglée sur le serveur : le bouton « Lire avec l'IA » est proposé. */
   ia: boolean;
-  fermer: () => void;
+  /** La correction est enregistrée. */
+  fini: () => void;
+  /** Dans une fenêtre : la refermer sans rien changer. */
+  annuler?: () => void;
 }) {
   const { societeId, d, valider } = useDossier();
   const dire = useMessage();
@@ -107,14 +111,14 @@ export function FenetrePiece({
         },
         choisi,
       );
-      if (await valider(r)) fermer();
+      if (await valider(r)) fini();
     } finally {
       setEnvoi(false);
     }
   };
 
   return (
-    <Fenetre titre={`Corriger : ${p.name ?? ''}`} ouverte fermer={fermer}>
+    <>
       <p className="aide">
         <a href={adresseFichier(p.fileId ?? '')} target="_blank" rel="noopener noreferrer">
           Ouvrir le document
@@ -255,11 +259,30 @@ export function FenetrePiece({
           <Button type="submit" disabled={envoi}>
             Enregistrer
           </Button>
-          <Button variant="outline" onClick={fermer}>
-            Annuler
-          </Button>
+          {annuler && (
+            <Button variant="outline" onClick={annuler}>
+              Annuler
+            </Button>
+          )}
         </div>
       </form>
+    </>
+  );
+}
+
+/** La correction d'un justificatif dans une fenêtre, depuis la liste. */
+export function FenetrePiece({
+  piece,
+  ia,
+  fermer,
+}: {
+  piece: Piece;
+  ia: boolean;
+  fermer: () => void;
+}) {
+  return (
+    <Fenetre titre={`Corriger : ${piece.name ?? ''}`} ouverte fermer={fermer}>
+      <FormulairePiece piece={piece} ia={ia} fini={fermer} annuler={fermer} />
     </Fenetre>
   );
 }

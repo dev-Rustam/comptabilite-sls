@@ -28,7 +28,7 @@ import {
   type ResultatSaisie,
 } from './modifications';
 import { num, type Nombre } from './nombres';
-import { SHORT, lienLab } from './plan-comptable';
+import { SHORT, classementBanque } from './plan-comptable';
 import {
   attachPiece,
   justifResume,
@@ -43,7 +43,8 @@ import {
 } from './rapprochement';
 import type { Etiquette } from './social';
 import { eur } from './texte';
-import type { Dossier, LigneBanque, Piece } from './types';
+import type { Achat, Dossier, Facture, LigneBanque, Piece } from './types';
+import { ventilerAchat, type LigneVentilee } from './ventilation';
 
 /** Ce que l'application fournit pour lire un fichier. */
 export interface OutilsLecture {
@@ -262,9 +263,7 @@ export function ecranPieces(d: Dossier, y: number, aujourdhui: string): EcranPie
     pct: R.pct,
     resume: R.texte,
     controles: R.K.C,
-    manquantes: R.manquantes
-      .slice(0, 200)
-      .map((b) => ({ b, classement: b.lien ? lienLab(d, b.lien) : '' })),
+    manquantes: R.manquantes.slice(0, 200).map((b) => ({ b, classement: classementBanque(d, b) })),
     manquantesCoupees: R.manquantes.length > 200,
     pieces: piecesTriees(d).map((p): LignePiece => {
       const b = p.bankId ? d.banque.find((x) => x.id === p.bankId) : undefined;
@@ -489,6 +488,66 @@ export function creerAchatDePiece(p: Piece, aujourdhui: string): ResultatSaisie 
     if (A.banque) modifications.push(modifier('banque', A.banque.id, { lien: A.banque.lien }));
   }
   return { ok: true, modifications, message: textesPieces.achatCree };
+}
+
+/** Ce qu'on ventile quand on ventile un justificatif. */
+export type CibleVentilation =
+  | { genre: 'vente'; facture: Facture }
+  | { genre: 'achat'; achat: Achat; nouveau: boolean }
+  | { genre: 'banque'; banque: LigneBanque };
+
+/**
+ * Où se range la ventilation d'un justificatif : dans l'achat créé à partir de
+ * lui, sinon dans le paiement auquel il est rattaché, sinon dans l'achat qu'on
+ * va créer. `null` s'il n'y a rien à ventiler (montant inconnu, autre document).
+ */
+export function cibleVentilation(
+  d: Dossier,
+  p: Piece,
+  aujourdhui: string,
+): CibleVentilation | null {
+  const achat = d.achats.find((a) => a.id === p.achatId);
+  if (achat) return { genre: 'achat', achat, nouveau: false };
+  const banque = d.banque.find((b) => b.id === p.bankId);
+  if (banque) {
+    const { lien } = banque;
+    if (lien?.type === 'buy') {
+      const relie = d.achats.find((a) => a.id === lien.id);
+      return relie ? { genre: 'achat', achat: relie, nouveau: false } : null;
+    }
+    if (lien?.type === 'inv') {
+      const facture = d.factures.find((f) => f.id === lien.id);
+      return facture ? { genre: 'vente', facture } : null;
+    }
+    return { genre: 'banque', banque };
+  }
+  if (p.sens === 'vente' || p.sens === 'autre' || !num(p.ttc)) return null;
+  const A = pieceToAchat(p, aujourdhui);
+  return A ? { genre: 'achat', achat: { id: A.id, ...A.achat }, nouveau: true } : null;
+}
+
+/** Crée l'achat d'un justificatif avec sa ventilation, en une fois. */
+export function creerAchatVentile(
+  p: Piece,
+  aujourdhui: string,
+  L: readonly LigneVentilee[],
+): ResultatSaisie {
+  const r = creerAchatDePiece(p, aujourdhui);
+  if (!r.ok) return r;
+  const modifications: Modification[] = [];
+  for (const m of r.modifications) {
+    if (m.op !== 'remplacer' || m.collection !== 'achats') {
+      modifications.push(m);
+      continue;
+    }
+    const v = ventilerAchat({ ...(m.donnees as Achat), id: m.id }, L);
+    if (!v.ok) return v;
+    const [ajout] = v.modifications;
+    modifications.push(
+      ajout?.op === 'modifier' ? { ...m, donnees: { ...m.donnees, ...ajout.donnees } } : m,
+    );
+  }
+  return { ...r, modifications };
 }
 
 /**

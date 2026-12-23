@@ -5,7 +5,7 @@
 import { addDays, endOfMonth, inYear } from './dates';
 import { payT } from './ecritures';
 import { num, r2 } from './nombres';
-import { CATS, SHORT, keyOf } from './plan-comptable';
+import { CATS, SHORT, canonAcc, keyOf } from './plan-comptable';
 import { resultat } from './resultat';
 import { cmp, eur } from './texte';
 import type { Achat, Dossier, LigneBanque, Piece } from './types';
@@ -17,6 +17,14 @@ export const daysBetween = (a: unknown, b: unknown): number =>
 /** Classements qui n'ont pas besoin de facture (virement interne, salaire, impôts…). */
 const SANS_FACTURE = ['interne', 'perso', 'salaire', 'social', 'impots', 'frais'];
 
+/** Les classements d'une ligne reliée à un compte : un seul, ou un par ligne de ventilation. */
+const classements = (b: LigneBanque): string[] =>
+  (b.ventilation?.length ?? 0) > 1
+    ? (b.ventilation ?? []).map((l) => canonAcc(l.compte))
+    : b.lien
+      ? [b.lien.id]
+      : [];
+
 /** Vrai si la dépense a son justificatif (ou n'en a pas besoin). */
 export function bankJustified(d: Dossier, b: LigneBanque): boolean {
   if (b.justif) return true;
@@ -27,18 +35,20 @@ export function bankJustified(d: Dossier, b: LigneBanque): boolean {
     const a = d.achats.find((x) => x.id === id);
     return !!(a && a.justif);
   }
-  return SANS_FACTURE.includes(b.lien.id);
+  return classements(b).every((id) => SANS_FACTURE.includes(id));
 }
 
 /** Vrai pour une dépense qui doit avoir une facture. */
 export const needsJustif = (b: LigneBanque): boolean => {
   if (!(num(b.montant) < 0)) return false;
   if (!(b.lien && b.lien.type === 'other')) return true;
-  const categorie = Object.hasOwn(CATS, b.lien.id) ? CATS[b.lien.id] : undefined;
-  return !(
-    SANS_FACTURE.includes(b.lien.id) ||
-    (categorie && /^(1|4[2-5]|58|63|64|66|69)/.test(categorie[1]))
-  );
+  return classements(b).some((id) => {
+    const categorie = Object.hasOwn(CATS, id) ? CATS[id] : undefined;
+    return !(
+      SANS_FACTURE.includes(id) ||
+      (categorie && /^(1|4[2-5]|58|63|64|66|69)/.test(categorie[1]))
+    );
+  });
 };
 
 /** Mots trop courants dans un libellé de banque pour reconnaître un fournisseur. */
