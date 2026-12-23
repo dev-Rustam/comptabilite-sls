@@ -53,13 +53,43 @@ Clique sur **Deploy**. Après une minute environ, ouvre `https://compta.tondomai
 ## Sauvegardes
 
 - Dans le volume `/data`, tu as `db.json` (factures, achats, banque, réglages), `justificatifs/` (tes PDF et photos) et `sauvegardes/` (une copie automatique par jour).
-- Ces copies restent sur le même VPS. **Garde aussi une copie ailleurs.** Le plus simple est d'activer l'option **Backup automatisé** du VPS dans l'espace client OVH. Sinon, depuis ton ordinateur :
+- Ces copies restent sur le même VPS. **Garde aussi une copie ailleurs.** Le plus simple est d'activer l'option **Backup automatisé** du VPS dans l'espace client OVH. Sinon, fais une copie à la main, comme ci-dessous.
 
-  ```
-  ssh root@IP_DU_VPS "docker run --rm -v ma-compta-data:/d alpine tar czf - -C /d ." > sauvegarde-compta.tar.gz
-  ```
+### Faire une copie à la main
 
-  Le nom exact du volume est affiché dans l'onglet **Persistent Storage** (Coolify ajoute parfois un préfixe) : utilise-le dans la commande.
+1. Ouvre une ligne de commande sur le VPS (sous Windows, dans « Invite de commandes ») :
+
+   ```
+   ssh root@IP_DU_VPS
+   ```
+
+2. Retrouve le nom exact du volume (Coolify met un identifiant devant `ma-compta-data`) :
+
+   ```bash
+   VOLUME=$(docker volume ls -q --filter name=ma-compta-data)
+   echo "Volume : $VOLUME"
+   ```
+
+   Un seul nom doit s'afficher. S'il n'y en a aucun, ou plusieurs, recopie le nom complet affiché dans l'onglet **Persistent Storage** de l'appli : `VOLUME=le-nom-complet`.
+
+3. Fais la copie et vérifie-la :
+
+   ```bash
+   mkdir -p ~/copies-compta && chmod 700 ~/copies-compta
+   COPIE=~/copies-compta/v1-$(date +%F).tar.gz
+   docker run --rm -v "$VOLUME":/d:ro alpine tar czf - -C /d . > "$COPIE"
+   tar tzf "$COPIE" | grep -x './db.json' && ls -lh "$COPIE"
+   ```
+
+   La réponse doit contenir `./db.json`. Sinon, la copie ne vaut rien : le nom du volume n'est pas le bon, reprends au point 2.
+
+4. Rapatrie la copie. Ouvre une **autre** ligne de commande, sur ton ordinateur cette fois :
+
+   ```
+   scp -r root@IP_DU_VPS:copies-compta .
+   ```
+
+Range ces fichiers en lieu sûr : ils contiennent toute ta comptabilité.
 
 ## Changer le mot de passe
 
