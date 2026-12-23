@@ -71,6 +71,61 @@ export interface LectureTexte {
 
 const AM = '(\\d{1,3}(?:[ .\\u00a0\\u202f]?\\d{3})*,\\d{2})';
 
+/**
+ * Vrai si ce texte peut être un numéro de facture : il contient un chiffre, et
+ * ce n'est ni une date ni une année seule. « Date », « Client » ou « 12/03/2026 »
+ * n'en sont pas.
+ */
+export const numeroVraisemblable = (n: string): boolean =>
+  /\d/.test(n) &&
+  !/^\d{1,2}[-/]\d{1,2}([-/]\d{2,4})?$/.test(n) &&
+  !/^\d{4}-\d{2}-\d{2}$/.test(n) &&
+  !/^(19|20)\d{2}$/.test(n);
+
+const NUMERO = '([A-Z0-9][A-Z0-9\\-/]*[A-Z0-9])(?![A-Z0-9À-ÿ])';
+const NO = '(?:n[°ºo]\\.?|num[ée]ro)';
+
+/** Où chercher le numéro quand la lecture de la v1 n'a rien donné de bon, du plus sûr au moins sûr. */
+const LIEUX_NUMERO: readonly RegExp[] = [
+  // « Facture acquittée n° : F-12 »
+  new RegExp(`(?:facture|invoice)[^\\n]{0,40}?${NO}\\s*[:#]?\\s*${NUMERO}`, 'gi'),
+  // « N° de facture : F-12 »
+  new RegExp(`${NO}\\s*(?:de\\s+)?(?:la\\s+)?facture\\s*[:#]?\\s*${NUMERO}`, 'gi'),
+  // une ligne « N° : F-12 »
+  new RegExp(`(?:^|\\n)\\s*${NO}\\s*[:#]?\\s*${NUMERO}[^\\S\\n]*(?=\\n|$)`, 'gi'),
+  // « Facture client F-12 », « Facture de vente » puis « F-12 » seul sur sa ligne
+  /(?:facture|invoice)[^\n]*?[\s:](?!\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?(?!\d))((?=[A-Z0-9\-/]*\d)[A-Z]+[A-Z0-9\-/]*[A-Z0-9]|\d+[-/][A-Z0-9\-/]*[A-Z0-9])(?![A-Z0-9À-ÿ])/gi,
+  /(?:facture|invoice)[^\n]*\n\s*([A-Z]{1,5}[-/]?\d[A-Z0-9\-/]*|\d+[-/][A-Z0-9\-/]*[A-Z0-9])[^\S\n]*(?=\n|$)/gi,
+];
+
+const finDe = (m: RegExpMatchArray): number => (m.index ?? 0) + m[0].length;
+
+/**
+ * Le numéro d'une facture dans son texte. La lecture de la v1 est gardée quand
+ * elle donne un vrai numéro. Mais elle prenait souvent le mot qui suit
+ * « Facture » (« Date », « Client ») : deux factures du même modèle avaient alors
+ * le même numéro, et la seconde était refusée à l'import. Dans ce cas on cherche
+ * ailleurs, et à défaut le numéro reste vide, à compléter.
+ */
+export function numeroLu(txt: string): string {
+  const v1 = txt.match(
+    /(?:facture|invoice|n°\s*facture|ticket)\s*(?:n°|no|#|:)?\s*([A-Z0-9][A-Z0-9\-/]{2,})/i,
+  );
+  if (v1) {
+    const n = v1[1] as string;
+    // « FACTURE » puis « 75000 Paris » à la ligne : un code postal, pas un numéro
+    const adresse =
+      /\n/.test(v1[0]) && /^\d+$/.test(n) && /^ +[a-zà-ÿ]/i.test(txt.slice(finDe(v1)));
+    if (numeroVraisemblable(n) && !adresse) return n;
+  }
+  for (const lieu of LIEUX_NUMERO)
+    for (const m of txt.matchAll(lieu)) {
+      const n = m[1] as string;
+      if (n.length >= 2 && numeroVraisemblable(n)) return n;
+    }
+  return '';
+}
+
 /** Lit le fournisseur, le numéro, la date et les montants dans le texte d'une facture. */
 export function regexRead(texte: string): LectureTexte {
   const txt = texte.replace(/(\d)\s*[,.]\s*(\d{2})\b/g, '$1,$2').replace(/€/g, ' €');
@@ -104,9 +159,6 @@ export function regexRead(texte: string): LectureTexte {
     txt.match(/\b(\d{2})[/.-](\d{2})[/.-]\s?(\d{4})\b/) ||
     txt.match(/\b(\d{2})[/.-](\d{2})[/.:\s-]{1,3}(\d{4})\b/) ||
     txt.match(/\b(\d{2})[/.-](\d{2})[/.-](\d{2})\b/);
-  const nM = txt.match(
-    /(?:facture|invoice|n°\s*facture|ticket)\s*(?:n°|no|#|:)?\s*([A-Z0-9][A-Z0-9\-/]{2,})/i,
-  );
   let tva0: number | null = tvaM ? N(tvaM[1]) : null;
   let tab: { ht?: number; tva: number; ttc: number } | null = null;
   for (let k = 0; k < lines.length - 1 && !tab; k++) {
@@ -170,7 +222,7 @@ export function regexRead(texte: string): LectureTexte {
   return {
     sens: 'achat',
     fournisseur,
-    numero: nM ? (nM[1] as string) : '',
+    numero: numeroLu(txt),
     date: dM ? y + '-' + dM[2] + '-' + dM[1] : '',
     ht,
     tva: tva ?? 0,

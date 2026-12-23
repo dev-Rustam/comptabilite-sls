@@ -15,10 +15,13 @@ import {
   rawPdfXml,
   readPiece,
   regexRead,
+  numeroLu,
+  numeroVraisemblable,
   texteDePage,
   xmlTexte,
   xmlTous,
   type Dossier,
+  type LectureTexte,
   type MorceauPdf,
   type OutilsLecture,
   type Piece,
@@ -29,6 +32,17 @@ import {
 import { AUJOURDHUI, chargerV1, type V1 } from './charger';
 import { FACTURES_XML, SIRET_SOCIETE, cii, ubl } from './factures-xml';
 import { copieJson, hasard, jeuComplet } from './jeux';
+
+/**
+ * Même lecture que la v1, au centime près. Seule différence voulue : la v1
+ * prend parfois un mot ou une date pour le numéro, la v2 jamais.
+ */
+function memeLecture(texte: string, v1: LectureTexte): void {
+  const v2 = regexRead(texte);
+  const attendu = numeroVraisemblable(v1.numero) ? v1.numero : v2.numero;
+  expect(v2, texte).toEqual({ ...v1, numero: attendu });
+  expect(v2.numero === '' || numeroVraisemblable(v2.numero), v2.numero).toBe(true);
+}
 
 /** Textes de factures et de tickets, inventés, tels qu'un PDF ou l'OCR les donne. */
 const TEXTES: string[] = [
@@ -209,7 +223,7 @@ describe('lecture du texte d’une facture : v2 identique à la v1', () => {
   afterAll(() => v1?.fermer());
 
   it.each(TEXTES.map((t, i) => [i + 1, t] as const))('texte n° %i', (_, texte) => {
-    expect(regexRead(texte)).toEqual(v1.appeler('regexRead', texte));
+    memeLecture(texte, v1.appeler('regexRead', texte));
   });
 
   it('exemples connus', () => {
@@ -225,10 +239,32 @@ describe('lecture du texte d’une facture : v2 identique à la v1', () => {
     expect(regexRead(TEXTES[5] as string)).toMatchObject({ ttc: null, guess: null, montants: [] });
   });
 
+  it.each([
+    ['FACTURE\nDate : 12/03/2026\nNuméro : F-2026-014', 'F-2026-014'],
+    ['Facture numéro 2026-014\nDate : 12/03/2026', '2026-014'],
+    ['Facture N° : F-2026-014\nDu 12/03/2026', 'F-2026-014'],
+    ['Facture n° F-2026-014', 'F-2026-014'],
+    ['FACTURE DE VENTE\nF-2026-014\n12/03/2026', 'F-2026-014'],
+    ['FACTURE CLIENT F-2026-014', 'F-2026-014'],
+    ['FACTURE 12/03/2026 F-2026-014', 'F-2026-014'],
+    ['Facture acquittée n° FA0014', 'FA0014'],
+    ['Facture no. 14/2026', '14/2026'],
+    ['Date de facture\n12/03/2026\nN° de facture\nFA-14', 'FA-14'],
+    ['FACTURE\nClient Exemple\nN° FA-14', 'FA-14'],
+    ['FACTURE\n75000 PARIS\nN° de facture : 118', '118'],
+    // pas de numéro sûr : vide, plutôt qu'un mot ou une date
+    ['FACTURE\nDate : 12/03/2026\nClient Exemple', ''],
+    ['Facture du 12 mars 2026\nN° SIRET 000 000 018 00011', ''],
+    ['Facturé à\nClient Exemple\nN° client 4512', ''],
+    ['FACTURE\nN° TVA FR00000000018', ''],
+  ])('numéro de facture lu dans %j', (texte, numero) => {
+    expect(numeroLu(texte)).toBe(numero);
+  });
+
   it('400 textes tirés au hasard', () => {
     const textes = Array.from({ length: 400 }, (_, i) => texteAuHasard(i + 1));
-    const attendu = v1.appeler<unknown[]>('__map', 'regexRead', textes);
-    textes.forEach((t, i) => expect(regexRead(t), t).toEqual(attendu[i]));
+    const attendu = v1.appeler<LectureTexte[]>('__map', 'regexRead', textes);
+    textes.forEach((t, i) => memeLecture(t, attendu[i] as LectureTexte));
     // le jeu doit couvrir les deux cas : montant trouvé ou non
     const lus = textes.map((t) => regexRead(t));
     expect(lus.filter((r) => r.ttc != null).length).toBeGreaterThan(100);
