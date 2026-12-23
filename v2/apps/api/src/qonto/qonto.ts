@@ -120,6 +120,8 @@ export interface ResultatQonto {
   echec: string | null;
   /** Les pièces jointes dont le fichier sert à un justificatif créé pendant ce passage. */
   utilisees: Set<string>;
+  /** Factures que Qonto dit payées par plusieurs opérations. */
+  groupes: { pieceId: string; lignes: string[] }[];
 }
 
 export const MESSAGES_QONTO = {
@@ -284,6 +286,7 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
   const banque = new Map<string, Fiche>(d.banque.map((b) => [b.id, { ...b }]));
   const pieces = new Map<string, Fiche>(d.pieces.map((p) => [p.id, { ...p }]));
   const utilisees = new Set<string>();
+  const groupes: ResultatQonto['groupes'] = [];
   let cfg: Record<string, unknown> | null = null;
   let echec: string | null = null;
   const act = comptesActifs(q.comptes);
@@ -439,6 +442,11 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
           utilisees.add(att);
           res.factures++;
         }
+        // plusieurs paiements rapprochés dans Qonto : reliés après le passage (la v1 n'en gardait qu'un)
+        const lignes = (s.matched_transactions || []).flatMap(
+          (m) => byQ.get(m.transaction_id as string) ?? [],
+        );
+        if (new Set(lignes).size > 1) groupes.push({ pieceId: pid, lignes });
         const p = pieces.get(pid) as Fiche;
         if (!p.bankId) {
           for (const m of s.matched_transactions || []) {
@@ -483,5 +491,6 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
     comptes: act.map(compteVu),
     echec,
     utilisees,
+    groupes,
   };
 }

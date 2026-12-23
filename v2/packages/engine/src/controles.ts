@@ -20,17 +20,17 @@ export const EXPLICATIONS: Readonly<Record<CleControle, { probleme: string; fair
     probleme:
       "Ces dépenses sont sorties de ta banque, mais leur facture n'est pas dans le logiciel. Sans facture, leur TVA n'est pas récupérée.",
     faire:
-      "Joins la facture sur la bonne ligne (PDF ou photo). Si la dépense n'a pas besoin de facture (salaire, impôt, virement entre tes comptes), change son compte avec « Classer ».",
+      "Joins la facture sur la bonne ligne (PDF ou photo). Si la dépense n'a pas besoin de facture (salaire, impôt, virement entre tes comptes), change son compte avec « Classer ».",
   },
   'non-classees': {
     probleme:
       "Ces opérations n'ont pas encore de compte : elles ne sont comptées ni dans tes charges, ni dans tes ventes.",
-    faire: 'Clique sur « Classer » : le logiciel propose un compte, tu confirmes ou tu en changes.',
+    faire: 'Clique sur « Classer » : le logiciel propose un compte, tu confirmes ou tu en changes.',
   },
   'sans-paiement': {
     probleme: "Ces factures sont bien lues, mais aucun paiement du même montant n'a été trouvé.",
     faire:
-      "Ouvre la facture : vérifie son montant et sa date, puis choisis le paiement. Si elle n'est pas encore payée, ou payée en espèces, il n'y a rien à faire.",
+      "Cherche le ou les paiements et relie-les : l'écart est affiché. Si le montant ou la date sont mal lus, corrige-les. Si elle n'est pas encore payée, ou payée en espèces, il n'y a rien à faire.",
   },
   'a-saisir': {
     probleme: "Le logiciel n'a pas réussi à lire le montant de ces documents.",

@@ -2,14 +2,15 @@
 
 import {
   type Achat,
-  TYPES,
   buyT,
   dansOnglet,
   eur,
   frDate,
   listeAchats,
   proposerCompteAchat,
+  reglementAchat,
   suiviAchat,
+  TYPES,
   ventilationAchat,
   ventilerAchat,
 } from '@compta/engine';
@@ -19,6 +20,7 @@ import { DocumentIntrouvable, Fiche, PageDetail, voisins } from '@/components/bo
 import { EditeurVentilation } from '@/components/boite/ventilation';
 import { Visionneuse } from '@/components/boite/visionneuse';
 import { adresseFichier } from '@/lib/client/api';
+import { BlocReglement, FenetrePaiementsAchat } from '@/components/reglement';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { FormulaireAchat } from './formulaire-achat';
@@ -64,7 +66,6 @@ export function DetailAchat({ id }: { id: string }) {
 
   if (!a) return <DocumentIntrouvable retour={retour} />;
   const t = buyT(a);
-  const paiement = d.banque.find((b) => b.lien?.type === 'buy' && b.lien.id === a.id);
 
   return (
     <>
@@ -95,11 +96,11 @@ export function DetailAchat({ id }: { id: string }) {
             ...(t.droits ? [['Droits de douane', eur(t.droits)] as const] : []),
             t.auto ? ['TVA autoliquidée', eur(t.auto)] : ['TVA', eur(t.tva)],
             ['Total payé', eur(t.paye)],
-            [
-              'Rapprochement',
-              paiement ? `${frDate(paiement.date)} · ${paiement.libelle ?? ''}` : 'À rapprocher',
-            ],
           ]}
+        />
+        <BlocReglement
+          R={reglementAchat(d, a)}
+          fenetre={(fermer) => <FenetrePaiementsAchat achat={a} fermer={fermer} />}
         />
         <VentilationAchat achat={a} />
       </PageDetail>

@@ -321,6 +321,29 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
 - La v1 compte aussi, dans « marquées payées sans encaissement », les factures payées ensemble par
   un seul virement. Le nombre est gardé, mais la fenêtre dit qu'elles sont en règle.
 
+### Une facture d'achat payée en plusieurs fois (nouveau, absent de la v1)
+
+- **Total exact : tout seul.** À la lecture d'une facture, et à chaque nouvelle opération de banque,
+  2 à 4 paiements au nom du fournisseur qui font exactement le total sont reliés ensemble
+  (`packages/engine/src/paiements-facture.ts`). Rien au moindre doute : deux groupes possibles, ou
+  des paiements classés dans des comptes différents. La période (120 jours avant, 180 après) est
+  celle des ventes payées en plusieurs fois dans la v1.
+- **Total différent : proposé.** Même pour 0,03 €, c'est à toi de confirmer. « Chercher le
+  paiement » montre les groupes qui s'en approchent, l'écart, et le paiement qui « complète le
+  total ».
+- **Qonto** : quand plusieurs opérations y sont rapprochées d'une même facture, elles sont toutes
+  reliées (la v1 ne gardait que la première).
+- **La comptabilité** : la facture garde son montant et devient un achat relié à chaque paiement. La
+  charge et la TVA comptent une seule fois, et le reste dû se lit au compte 401. Avec un seul
+  paiement du bon montant, rien ne change par rapport à la v1.
+- **Facture jointe depuis un paiement plus petit** : si son total est sûr (PDF, facture électronique,
+  montant corrigé à la main), il est gardé et l'écran dit ce qui manque. Sinon, comme en v1, le
+  montant payé fait foi.
+- **Un paiement décoché à la main ne revient pas tout seul** : ton choix est retenu (champ `ecartes`
+  de la facture et de l'achat) jusqu'à ce que tu le recoches.
+- **Supprimer un achat** remet ses paiements à classer, au lieu de les laisser sur « Achat
+  supprimé ».
+
 ### Comment le site parle à l'API
 
 Le navigateur ne parle **qu'au site** ; l'API n'est jamais publiée sur Internet.

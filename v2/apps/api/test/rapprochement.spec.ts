@@ -258,6 +258,51 @@ describe('rapprochement par l’API', () => {
     expect((await admin.get(`/societes/${societeId}/version`)).body).toEqual({ version });
   });
 
+  it('une facture payée en deux fois est reliée à ses deux paiements, et comptée une seule fois', async () => {
+    const id = (
+      (await admin.post('/societes', { nom: 'Deux Fois' }).expect(200)).body as { id: string }
+    ).id;
+    const moitie = (jour: string, montant: number): object => ({
+      date: `2026-03-${jour}`,
+      libelle: 'PRLV SEPA BRICOMAT',
+      montant,
+    });
+    await envoyer(admin, id, [
+      {
+        op: 'remplacer',
+        collection: 'pieces',
+        id: 'p1',
+        // la facture détaille ses échéances : elle n'est pas rattachée à une seule
+        donnees: { ...piece, montants: [359.88, 200, 159.88] },
+      },
+      { op: 'remplacer', collection: 'banque', id: 'b1', donnees: moitie('04', -200) },
+      { op: 'remplacer', collection: 'banque', id: 'b2', donnees: moitie('20', -159.88) },
+    ]);
+    expect((await admin.post(`/societes/${id}/rapprocher`).expect(200)).body).toEqual({
+      rattachees: 1,
+    });
+    const d = await dossier(admin, id);
+    expect(d.pieces[0]).toMatchObject({ ttc: 359.88, bankId: 'b1', achatId: d.achats[0]?.id });
+    expect(d.achats).toHaveLength(1);
+    expect(d.banque.map((b) => b.lien)).toEqual([
+      { type: 'buy', id: d.achats[0]?.id },
+      { type: 'buy', id: d.achats[0]?.id },
+    ]);
+    expect((await admin.post(`/societes/${id}/rapprocher`).expect(200)).body).toEqual({
+      rattachees: 0,
+    });
+
+    // un paiement décoché à la main ne revient pas, même quand il est le seul du bon montant
+    await envoyer(admin, id, [
+      { op: 'remplacer', collection: 'pieces', id: 'p2', donnees: { ...piece, ecartes: ['b3'] } },
+      { op: 'remplacer', collection: 'banque', id: 'b3', donnees: paiement },
+    ]);
+    expect((await admin.post(`/societes/${id}/rapprocher`).expect(200)).body).toEqual({
+      rattachees: 0,
+    });
+    expect((await dossier(admin, id)).pieces.find((x) => x.id === 'p2')?.ecartes).toEqual(['b3']);
+  });
+
   it('un montant payé différent fait foi : le TTC et le HT sont corrigés', async () => {
     await envoyer(admin, societeId, [
       {

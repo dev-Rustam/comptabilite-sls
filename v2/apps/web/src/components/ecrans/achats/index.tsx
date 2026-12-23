@@ -1,12 +1,14 @@
 'use client';
 
 import {
-  AUCUN_ACHAT,
   type Achat,
+  AUCUN_ACHAT,
+  etiquetteReglement,
   eur,
   fournisseurs,
   frDate,
   listeAchats,
+  reglementAchat,
   resumeVentilation,
   suiviAchat,
   ventilationAchat,
@@ -18,7 +20,7 @@ import { BoiteDocuments } from '@/components/boite/boite-documents';
 import { CompteLigne, MontantTva } from '@/components/boite/compte-ligne';
 import { PageBoite } from '@/components/boite/page-boite';
 import { Liste } from '@/components/liste';
-import { BarreTitre } from '@/components/outils';
+import { BarreTitre, Etiquette } from '@/components/outils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Vide } from '@/components/ui/card';
@@ -33,9 +35,9 @@ function ListeDesAchats() {
   const { societeId, d, y, q, valider } = useDossier();
   const [ouvert, setOuvert] = useState<{ achat: Achat | null } | null>(null);
   const L = useMemo(() => listeAchats(d, y, q), [d, y, q]);
-  const payes = useMemo(
-    () => new Map(d.banque.flatMap((b) => (b.lien?.type === 'buy' ? [[b.lien.id, b]] : []))),
-    [d],
+  const reglements = useMemo(
+    () => new Map(L.map(({ a }) => [a.id, etiquetteReglement(reglementAchat(d, a))])),
+    [d, L],
   );
   // les colonnes de l'import n'encombrent que ceux qui importent
   const imports = L.some(({ t }) => t.droits || t.auto);
@@ -65,8 +67,7 @@ function ListeDesAchats() {
         lignes={L.map(({ a, t, type }) => {
           const adresse = adressePage(societeId, 'achats', 'achat', a.id);
           const V = ventilationAchat(a);
-          const paiement = payes.get(a.id);
-          const rapproche = paiement ? 'Payé le ' + frDate(paiement.date) : 'À rapprocher';
+          const rapproche = reglements.get(a.id) ?? { niveau: 'neutre', texte: 'À rapprocher' };
           return {
             cle: a.id,
             suivi: suiviAchat(a),
@@ -80,7 +81,7 @@ function ListeDesAchats() {
               eur(t.tva),
               ...(imports ? [t.auto ? eur(t.auto) : '—'] : []),
               a.justif ? a.justif.name || 'Voir' : 'Manquant',
-              rapproche,
+              rapproche.texte,
               '',
             ],
             rendu: [
@@ -121,9 +122,7 @@ function ListeDesAchats() {
                   Manquant
                 </Badge>
               ),
-              <Badge key="r" variant={paiement ? 'ok' : 'default'}>
-                {rapproche}
-              </Badge>,
+              <Etiquette key="r" e={rapproche} />,
               <Actions key="a">
                 <Button variant="outline" size="sm" onClick={() => setOuvert({ achat: a })}>
                   Modifier

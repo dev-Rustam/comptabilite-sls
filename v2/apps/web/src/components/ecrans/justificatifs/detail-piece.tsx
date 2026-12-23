@@ -9,10 +9,9 @@ import {
   cibleVentilation,
   creerAchatVentile,
   dansOnglet,
-  eur,
-  frDate,
-  num,
+  payable,
   proposerCompteAchat,
+  reglementPiece,
   retirerPiece,
   suiviPiece,
   textesPieces,
@@ -26,8 +25,8 @@ import { Visionneuse } from '@/components/boite/visionneuse';
 import { VentilationAchat } from '@/components/ecrans/achats/detail-achat';
 import { VentilationBanque } from '@/components/ecrans/banque/ventilation-banque';
 import { BoutonSupprimer } from '@/components/outils';
-import { Badge } from '@/components/ui/badge';
 import { adresseFichier } from '@/lib/client/api';
+import { BlocReglement, FenetrePaiementsPiece } from '@/components/reglement';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { FormulairePiece } from './fenetre-piece';
@@ -101,7 +100,7 @@ export function DetailPiece({
   const retour = adressePage(societeId, 'justificatifs');
   const p = d.pieces.find((x) => x.id === id);
   if (!p) return <DocumentIntrouvable retour={retour} />;
-  const paiement = d.banque.find((b) => b.id === p.bankId);
+  const reglement = reglementPiece(d, p);
   const onglet = ongletChoisi('pieces');
   const ids = pieces
     .filter((l) => l.p.id === id || dansOnglet(suiviPiece(l.p).etat, onglet))
@@ -125,11 +124,11 @@ export function DetailPiece({
         />
       }
     >
-      {paiement && (
-        <p className="mt-0 mb-4 text-sm" data-testid="paiement-relie">
-          <Badge variant="ok">Payé</Badge> {frDate(paiement.date)} · {paiement.libelle} ·{' '}
-          {eur(num(paiement.montant))}
-        </p>
+      {(reglement.lignes.length > 0 || payable(p)) && (
+        <BlocReglement
+          R={reglement}
+          fenetre={(fermer) => <FenetrePaiementsPiece piece={p} fermer={fermer} />}
+        />
       )}
       <FormulairePiece
         key={JSON.stringify([

@@ -102,6 +102,8 @@ export function rapprocher(d: Dossier): { modifications: Modification[]; rattach
     const C: { bid: string; sc: number }[] = [];
     for (const b of d.banque) {
       if (!(Number(b.montant) < 0) || used.has(b.id) || b.justif) continue;
+      // ajouté par la v2 : un paiement décoché à la main ne revient pas tout seul
+      if (p.ecartes?.includes(b.id)) continue;
       const sc = scoreBank(p, b);
       if (sc != null) C.push({ bid: b.id, sc });
     }

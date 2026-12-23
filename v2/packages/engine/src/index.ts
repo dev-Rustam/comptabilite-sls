@@ -31,6 +31,7 @@ export * from './modifications';
 export * from './nombres';
 export * from './paie';
 export * from './paiements';
+export * from './paiements-facture';
 export * from './pcg26';
 export * from './pdf/bulletin';
 export * from './pdf/comptes-annuels';

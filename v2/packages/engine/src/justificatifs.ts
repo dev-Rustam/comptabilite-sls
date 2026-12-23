@@ -28,6 +28,13 @@ import {
   type ResultatSaisie,
 } from './modifications';
 import { num, type Nombre } from './nombres';
+import {
+  etiquetteReglement,
+  paiementsDepuis,
+  paiementsMultiples,
+  reglementPiece,
+  relierPaiementsPiece,
+} from './paiements-facture';
 import { SHORT, classementBanque } from './plan-comptable';
 import {
   attachPiece,
@@ -210,6 +217,8 @@ export interface LignePiece {
   candidats: { id: string; texte: string }[];
   /** Étiquette du paiement ; `null` quand une liste de paiements est proposée. */
   etiquette: Etiquette | null;
+  /** À la place de l'étiquette pour une facture payée en plusieurs fois ou en partie (v2). */
+  reglement: Etiquette | null;
   achatCree: boolean;
   /** Le bouton de correction : « Taper le montant » (mis en avant) ou « Corriger ». */
   corriger: string;
@@ -256,6 +265,12 @@ export const textesPieces = {
   iaLit: "L'IA lit le document…",
 } as const;
 
+/** L'étiquette d'une facture payée en plusieurs fois, ou en partie (`null` : un seul paiement, juste). */
+function reglee(d: Dossier, p: Piece): Etiquette | null {
+  const R = reglementPiece(d, p);
+  return R.lignes.length > 1 || (p.achatId && R.ecart > 0) ? etiquetteReglement(R) : null;
+}
+
 /** L'onglet Justificatifs : ce qui manque, ce qui ne concorde pas, et les documents déposés. */
 export function ecranPieces(d: Dossier, y: number, aujourdhui: string): EcranPieces {
   const R = justifResume(d, y, aujourdhui);
@@ -290,12 +305,16 @@ export function ecranPieces(d: Dossier, y: number, aujourdhui: string): EcranPie
           texte: frDate(x.date) + ' · ' + String(x.libelle).slice(0, 28),
         })),
         etiquette: b
-          ? { niveau: 'ok', texte: frDate(b.date) + ' · ' + String(b.libelle).slice(0, 24) }
+          ? {
+              niveau: 'ok',
+              texte: frDate(b.date) + ' · ' + String(b.libelle).slice(0, 24),
+            }
           : cand.length
             ? null
             : p.sens === 'vente'
               ? { niveau: 'neutre', texte: 'Facture de vente' }
               : { niveau: 'alerte', texte: 'Non trouvé' },
+        reglement: b ? reglee(d, p) : null,
         achatCree: !!p.achatId,
         corriger: aSaisir ? 'Taper le montant' : 'Corriger',
         aSaisir,
@@ -312,6 +331,39 @@ export function ecranPieces(d: Dossier, y: number, aujourdhui: string): EcranPie
 export function modificationsRattachement(p: Piece, b: LigneBanque): Modification[] {
   const R = attachPiece(p, b);
   return [modifier('pieces', p.id, R.piece), modifier('banque', b.id, R.banque)];
+}
+
+/**
+ * Rattache une facture qu'on vient de lire à ce qui la paie. Un paiement du bon
+ * montant suit la règle de la v1. Sinon, des paiements du fournisseur qui font
+ * exactement le total sont reliés ensemble ; et une facture jointe depuis un
+ * paiement plus petit garde son montant, pour qu'on voie ce qui manque.
+ *
+ * @param b le paiement retrouvé ou désigné, s'il y en a un
+ * @param designe vrai si c'est toi qui as désigné ce paiement
+ * @returns `null` si aucun paiement ne correspond ; un message seulement s'il n'est pas celui de la v1
+ */
+export function rattachementApresLecture(
+  d: Dossier,
+  p: Piece,
+  b: LigneBanque | null | undefined,
+  designe: boolean,
+): { modifications: Modification[]; lignes: LigneBanque[]; message: string } | null {
+  const exact = !!b && !!p.ttc && Math.abs(-num(b.montant) - num(p.ttc)) < 0.011;
+  if (!exact) {
+    const suite = b ? paiementsDepuis(d, p, b) : null;
+    const L =
+      suite && (designe || suite.length > 1) ? suite : designe ? null : paiementsMultiples(d, p);
+    const R =
+      L &&
+      relierPaiementsPiece(
+        d,
+        p,
+        L.map((x) => x.id),
+      );
+    if (L && R?.ok) return { modifications: R.modifications, lignes: L, message: R.message ?? '' };
+  }
+  return b ? { modifications: modificationsRattachement(p, b), lignes: [b], message: '' } : null;
 }
 
 /** Rattache un justificatif au paiement choisi dans la liste. */
@@ -390,12 +442,14 @@ export function enregistrerPiece(
   const np: Piece = { ...p, ...u };
   if (np.bankId) return { ok: true, modifications, message: 'Enregistré' };
   const b = choisi ? d.banque.find((x) => x.id === choisi) : matchBank(d, np);
-  if (!b) return { ok: true, modifications, message: messagesDepot.sansPaiement };
-  modifications.push(...modificationsRattachement(np, b));
+  const R = rattachementApresLecture(d, np, b, !!choisi);
+  if (!R) return { ok: true, modifications, message: messagesDepot.sansPaiement };
+  modifications.push(...R.modifications);
   return {
     ok: true,
     modifications,
-    message: messagesDepot.rattachee(frDate(b.date), String(b.libelle)),
+    message:
+      R.message || messagesDepot.rattachee(frDate(R.lignes[0]?.date), String(R.lignes[0]?.libelle)),
   };
 }
 
@@ -458,9 +512,12 @@ export function apresRelecture(d: Dossier, p: Piece, r: LecturePiece): ResultatS
     const b =
       (r.iaPaiement && d.banque.find((x) => x.id === r.iaPaiement && !x.justif)) ||
       matchBank(d, np);
-    if (b) {
-      modifications.push(...modificationsRattachement(np, b));
-      message = 'Document relu et rattaché au paiement du ' + frDate(b.date);
+    const R = rattachementApresLecture(d, np, b, false);
+    if (R) {
+      modifications.push(...R.modifications);
+      message = R.message
+        ? 'Document relu · ' + R.message
+        : 'Document relu et rattaché au paiement du ' + frDate(R.lignes[0]?.date);
     } else message += ' · aucun paiement correspondant trouvé';
   }
   return { ok: true, modifications, message };
@@ -469,11 +526,8 @@ export function apresRelecture(d: Dossier, p: Piece, r: LecturePiece): ResultatS
 /** Retire un justificatif : le paiement qui le portait redevient sans facture. */
 export function retirerPiece(d: Dossier, p: Piece): ResultatSaisie {
   const modifications: Modification[] = [];
-  if (p.bankId) {
-    const b = d.banque.find((x) => x.id === p.bankId);
-    if (b && b.justif && b.justif.pieceId === p.id) {
-      modifications.push(modifier('banque', b.id, { justif: null }));
-    }
+  for (const b of reglementPiece(d, p).lignes) {
+    if (b.justif?.pieceId === p.id) modifications.push(modifier('banque', b.id, { justif: null }));
   }
   modifications.push(supprimer('pieces', p.id));
   return { ok: true, modifications, message: textesPieces.retire };
@@ -565,7 +619,7 @@ export function apresDepot(
 ): { modifications: Modification[]; lue: boolean; rattachee: boolean } {
   const np: Piece = { ...p, ...r };
   const modifications: Modification[] = [modifier('pieces', p.id, r)];
-  const b = paiementApresLecture(d, np, bankId);
-  if (b) modifications.push(...modificationsRattachement(np, b));
-  return { modifications, lue: r.status === 'lue', rattachee: !!b };
+  const R = rattachementApresLecture(d, np, paiementApresLecture(d, np, bankId), !!bankId);
+  if (R) modifications.push(...R.modifications);
+  return { modifications, lue: r.status === 'lue', rattachee: !!R };
 }

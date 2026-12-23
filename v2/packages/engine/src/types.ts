@@ -127,6 +127,8 @@ export interface Achat extends SuiviDocument {
   produits?: ProduitAchete[];
   /** Justificatif d'origine. */
   pieceId?: string;
+  /** Paiements que tu as décochés : le rapprochement automatique ne les remet pas (v2). */
+  ecartes?: string[];
 }
 
 export interface Produit {
@@ -192,7 +194,9 @@ export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
   texte?: string | null;
   montants?: number[];
   bankId?: string | null;
-  achatId?: string;
+  achatId?: string | null;
+  /** Paiements que tu as décochés : le rapprochement automatique ne les remet pas (v2). */
+  ecartes?: string[];
   qontoAttachmentId?: string;
   qontoInvoiceId?: string;
   iaPaiement?: string | null;

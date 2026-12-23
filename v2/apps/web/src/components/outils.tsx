@@ -19,7 +19,11 @@ import { cn } from '@/lib/utils';
 /** Étiquette du moteur : verte (c'est bon), rouge (alerte) ou grise. */
 export function Etiquette({ e }: { e: { niveau: 'ok' | 'alerte' | 'neutre'; texte: string } }) {
   return (
-    <Badge variant={e.niveau === 'ok' ? 'ok' : e.niveau === 'alerte' ? 'no' : 'default'}>
+    <Badge
+      variant={e.niveau === 'ok' ? 'ok' : e.niveau === 'alerte' ? 'no' : 'default'}
+      // « Payé en partie · il manque 40,03 € » passe à la ligne dans une colonne étroite
+      className="whitespace-normal"
+    >
       {e.texte}
     </Badge>
   );
