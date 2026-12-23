@@ -37,6 +37,7 @@ export function ChoixPaiements({
   possibles,
   depart,
   retirable = depart.length > 0,
+  montant = paye,
   valider,
   fermer,
   children,
@@ -52,6 +53,8 @@ export function ChoixPaiements({
   depart: readonly string[];
   /** Faux si le lien a été trouvé tout seul : il n'y a rien à retirer. */
   retirable?: boolean;
+  /** Le montant compté pour une ligne : ce qui est payé, ou ce qui est reçu pour un encaissement. */
+  montant?: (b: LigneBanque) => number;
   /** Enregistre le choix ; rend vrai si c'est fait. */
   valider: (ids: string[]) => Promise<boolean>;
   fermer: () => void;
@@ -76,7 +79,7 @@ export function ChoixPaiements({
     return [...deja, ...proposes];
   }, [recherche, possibles, propositions, depart]);
   const coches = possibles.filter((b) => choisis.has(b.id));
-  const E = ecartPaiements(du, coches);
+  const E = ecartPaiements(du, coches, montant);
 
   const basculer = (id: string): void =>
     setChoisis((C) => {
@@ -138,7 +141,7 @@ export function ChoixPaiements({
                     ))}
                   </span>
                 </span>
-                <b className="num whitespace-nowrap">{eur(paye(b))}</b>
+                <b className="num whitespace-nowrap">{eur(montant(b))}</b>
               </label>
             </li>
           );

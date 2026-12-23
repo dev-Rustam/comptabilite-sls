@@ -23,7 +23,7 @@ import { useMessage } from '@/components/ui/toast';
 import { useDossier } from '@/lib/client/dossier';
 
 /** Le message de relance à copier dans un email (`relForm` de la v1). */
-function FenetreRelance({ facture, fermer }: { facture: Facture; fermer: () => void }) {
+export function FenetreRelance({ facture, fermer }: { facture: Facture; fermer: () => void }) {
   const { d, aujourdhui, enregistrer } = useDossier();
   const dire = useMessage();
   const [modele] = useState(() => texteRelance(d, facture));

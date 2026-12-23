@@ -27,9 +27,16 @@ export interface EcartPaiements {
   etiquette: Etiquette;
 }
 
-/** Compare des paiements au montant dû : « Payé en entier », « Il manque 0,03 € », « 2,00 € de trop ». */
-export function ecartPaiements(du: Nombre, lignes: readonly LigneBanque[]): EcartPaiements {
-  const total = r2(lignes.reduce((s, b) => s + paye(b), 0));
+/**
+ * Compare des paiements au montant dû : « Payé en entier », « Il manque 0,03 € », « 2,00 € de trop ».
+ * Pour des encaissements, `montant` donne ce qui est reçu.
+ */
+export function ecartPaiements(
+  du: Nombre,
+  lignes: readonly LigneBanque[],
+  montant: (b: LigneBanque) => number = paye,
+): EcartPaiements {
+  const total = r2(lignes.reduce((s, b) => s + montant(b), 0));
   const ecart = r2(num(du) - total);
   return {
     total,

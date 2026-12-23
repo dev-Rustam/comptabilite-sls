@@ -38,7 +38,7 @@ import {
   pieceToAchat,
   piecesTriees,
   suggestPayments,
-  type Controle,
+  type ControleDetaille,
   type PaiementCandidat,
 } from './rapprochement';
 import type { Etiquette } from './social';
@@ -224,7 +224,7 @@ export interface EcranPieces {
   pct: number;
   resume: string;
   /** Ce qui ne concorde pas (vide : tout concorde). */
-  controles: Controle[];
+  controles: ControleDetaille[];
   /** Dépenses sans facture, les plus grosses d'abord (200 au plus). */
   manquantes: { b: LigneBanque; classement: string }[];
   /** Vrai s'il y en a plus de 200. */

@@ -20,6 +20,10 @@ export interface Encaissement {
 /** Mots d'une raison sociale qui ne désignent pas le client. */
 const MOTS_SOCIETE = ['sas', 'sarl', 'sasu', 'eurl', 'france', 'societe', 'ets'];
 
+/** Écart accepté entre une facture et son encaissement (règle de la v1) : 0,2 %, 1 € au plus. */
+export const toleranceEncaissement = (ttc: number): number =>
+  Math.max(0.011, Math.min(1, ttc * 0.002));
+
 /**
  * Retrouve les encaissements des factures de vente pas encore reliées :
  * 1. un virement = une facture (même TTC, à l'arrondi près) ;
@@ -55,7 +59,6 @@ export function salesMatches(d: Dossier): Encaissement[] {
       : 0;
   const dist = (b: LigneBanque, f: Facture): number =>
     Math.abs((Date.parse(b.date as string) - Date.parse(f.date as string)) / 864e5);
-  const tol = (t: number): number => Math.max(0.011, Math.min(1, t * 0.002));
   const open = d.factures
     .filter((f) => !linked.has(f.id) && invT(f).ttc > 0)
     .sort((a, b) => cmp(String(a.date), String(b.date)));
@@ -64,7 +67,11 @@ export function salesMatches(d: Dossier): Encaissement[] {
   open.forEach((f) => {
     const t = invT(f).ttc;
     const C = d.banque.filter(
-      (b) => free(b) && !usedB.has(b.id) && inWin(b, f) && Math.abs(num(b.montant) - t) <= tol(t),
+      (b) =>
+        free(b) &&
+        !usedB.has(b.id) &&
+        inWin(b, f) &&
+        Math.abs(num(b.montant) - t) <= toleranceEncaissement(t),
     );
     if (!C.length) return;
     C.sort((a, b) => nameSc(b, f) - nameSc(a, f) || dist(a, f) - dist(b, f));
