@@ -110,6 +110,25 @@ test('ce qui ne concorde pas : chaque ligne ouvre ses éléments, dit quoi faire
   await expect(relance.getByLabel('Message')).toHaveValue(new RegExp(`F${Y}-001`));
   await page.keyboard.press('Escape');
   await expect(relance).toHaveCount(0);
+  // même pressée à l'instant où la fenêtre s'ouvre, Échap ne ferme que celle du dessus
+  await elements.getByRole('button', { name: 'Relancer' }).evaluate(
+    (bouton: HTMLButtonElement) =>
+      new Promise<void>((fini) => {
+        const avant = document.querySelectorAll('[role="dialog"]').length;
+        const guet = new MutationObserver(() => {
+          if (document.querySelectorAll('[role="dialog"]').length === avant) return;
+          guet.disconnect();
+          document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+          );
+          fini();
+        });
+        guet.observe(document.body, { childList: true, subtree: true });
+        bouton.click();
+      }),
+  );
+  await expect(relance).toHaveCount(0);
+  await expect(fenetre.getByTestId('elements-a-corriger')).toBeVisible();
   await elements.getByRole('button', { name: "Relier l'encaissement" }).click();
   const recu = page.getByRole('dialog', { name: /Encaissement de la facture/ });
   await recu.getByRole('checkbox', { name: /MENUISERIE EXEMPLE/ }).check();
