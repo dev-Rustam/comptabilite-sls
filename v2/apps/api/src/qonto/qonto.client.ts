@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { Configuration } from '../config/configuration';
 import { Reseau } from '../commun/reseau';
 import { MESSAGES_QONTO, type PieceJointeQonto } from './qonto';
 
@@ -30,6 +29,16 @@ export class ErreurQonto extends Error {
   }
 }
 
+/** Les appels à Qonto pour une société : la clé est déjà choisie. */
+export interface AppelsQonto {
+  /** Lit une adresse de l'API. */
+  lire<T>(chemin: string): Promise<T>;
+  /** Lit toutes les pages d'une liste. */
+  pages<T>(chemin: string, nom: string): Promise<T[]>;
+  /** Télécharge une pièce jointe : ce que Qonto en dit, et son contenu. */
+  pieceJointe(id: string): Promise<{ piece: PieceJointeQonto; contenu: Buffer }>;
+}
+
 /** Le contenu d'une réponse, sans jamais dépasser la taille permise. */
 async function corps(reponse: Response, max: number): Promise<Buffer> {
   if (Number(reponse.headers.get('content-length')) > max)
@@ -56,10 +65,16 @@ export class QontoClient {
   /** L'attente entre deux essais (remplacée dans les tests). */
   pause: (ms: number) => Promise<void> = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-  constructor(
-    private readonly configuration: Configuration,
-    private readonly reseau: Reseau,
-  ) {}
+  constructor(private readonly reseau: Reseau) {}
+
+  /** Les appels faits avec la clé d'une société (`login:clé`). */
+  avec(cle: string): AppelsQonto {
+    return {
+      lire: (chemin) => this.lire(cle, chemin),
+      pages: (chemin, nom) => this.pages(cle, chemin, nom),
+      pieceJointe: (id) => this.pieceJointe(cle, id),
+    };
+  }
 
   private async appeler(adresse: string, options: RequestInit): Promise<Response> {
     try {
@@ -71,16 +86,16 @@ export class QontoClient {
   }
 
   /** Lit une adresse de l'API. */
-  async lire<T>(chemin: string, essais = 3): Promise<T> {
+  private async lire<T>(cle: string, chemin: string, essais = 3): Promise<T> {
     const r = await this.appeler(QONTO_BASE + chemin, {
-      headers: { Authorization: this.configuration.qontoAuth, Accept: 'application/json' },
+      headers: { Authorization: cle, Accept: 'application/json' },
       signal: AbortSignal.timeout(30_000),
     });
     if (r.status === 429 && essais > 1) {
       await this.pause(
         Math.min(1000 * (Number(r.headers.get('retry-after')) || 5), ATTENTE_MAX_MS),
       );
-      return this.lire(chemin, essais - 1);
+      return this.lire(cle, chemin, essais - 1);
     }
     if (!r.ok) {
       const t = await r.text().catch(() => '');
@@ -93,14 +108,15 @@ export class QontoClient {
   }
 
   /** Lit toutes les pages d'une liste (100 pages de 100 au plus). */
-  async pages<T>(chemin: string, cle: string): Promise<T[]> {
+  private async pages<T>(cle: string, chemin: string, nom: string): Promise<T[]> {
     const liste: T[] = [];
     let page: unknown = 1;
     for (let i = 0; i < 100; i++) {
       const j = await this.lire<Record<string, unknown>>(
+        cle,
         chemin + (chemin.includes('?') ? '&' : '?') + 'per_page=100&page=' + String(page),
       );
-      liste.push(...((j[cle] as T[] | undefined) || []));
+      liste.push(...((j[nom] as T[] | undefined) || []));
       const suivante = (j.meta as { next_page?: unknown } | null | undefined)?.next_page;
       if (!suivante) break;
       page = suivante;
@@ -109,9 +125,13 @@ export class QontoClient {
   }
 
   /** Télécharge une pièce jointe : ce que Qonto en dit, et son contenu. */
-  async pieceJointe(id: string): Promise<{ piece: PieceJointeQonto; contenu: Buffer }> {
+  private async pieceJointe(
+    cle: string,
+    id: string,
+  ): Promise<{ piece: PieceJointeQonto; contenu: Buffer }> {
     const a = (
       await this.lire<{ attachment?: PieceJointeQonto }>(
+        cle,
         '/v2/attachments/' + encodeURIComponent(id),
       )
     ).attachment;

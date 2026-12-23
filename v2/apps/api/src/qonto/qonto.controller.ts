@@ -1,11 +1,27 @@
-import { Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { z } from 'zod';
+import { CompteConnecte, Contexte } from '../commun/decorateurs';
 import { ErreurApi } from '../commun/erreurs';
-import { SOCIETE_PRINCIPALE } from '../societes/societes.service';
+import type { Compte, ContexteRequete } from '../commun/requete';
+import { valider } from '../commun/validation';
 import { Taches } from '../taches/taches';
 import { MESSAGES_QONTO } from './qonto';
+import { type EssaiCle, QontoCles } from './qonto.cles';
 import { type EtatQonto, QontoService, type ReponseSynchro } from './qonto.service';
 
-/** Connexion à Qonto : où elle en est, et « Synchroniser maintenant ». */
+/** Un en-tête HTTP : des caractères visibles, sans espace ni deux-points pour l'identifiant. */
+const schemaCle = z.object({
+  login: z
+    .string()
+    .trim()
+    .regex(/^[\x21-\x39\x3b-\x7e]{1,200}$/),
+  secret: z
+    .string()
+    .trim()
+    .regex(/^[\x21-\x7e]{1,500}$/),
+});
+
+/** Connexion à Qonto d'une société : sa clé, où elle en est, et « Synchroniser maintenant ». */
 @Controller('societes/:societeId/qonto')
 export class QontoController {
   /** Une synchronisation complète peut durer : la demande attend jusqu'à quatre minutes, la tâche continue ensuite. */
@@ -13,12 +29,52 @@ export class QontoController {
 
   constructor(
     private readonly qonto: QontoService,
+    private readonly cles: QontoCles,
     private readonly taches: Taches,
   ) {}
 
   @Get()
   etat(@Param('societeId') societeId: string): Promise<EtatQonto> {
     return this.qonto.etat(societeId);
+  }
+
+  /** Essaie une clé auprès de Qonto et l'enregistre si elle est acceptée. */
+  @Put('cle')
+  async enregistrerCle(
+    @Param('societeId') societeId: string,
+    @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<EssaiCle> {
+    const essai = await this.cles.enregistrer(
+      societeId,
+      valider(schemaCle, corps),
+      compte,
+      origine,
+    );
+    if (essai.ok) await this.qonto.cleChangee(societeId, true);
+    return essai;
+  }
+
+  @Delete('cle')
+  async retirerCle(
+    @Param('societeId') societeId: string,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<{ ok: true }> {
+    await this.cles.retirer(societeId, compte, origine);
+    await this.qonto.cleChangee(societeId, false);
+    return { ok: true };
+  }
+
+  /** Teste la clé déjà réglée. */
+  @Post('tester')
+  @HttpCode(200)
+  tester(
+    @Param('societeId') societeId: string,
+    @CompteConnecte() compte: Compte,
+  ): Promise<EssaiCle> {
+    return this.cles.tester(societeId, compte);
   }
 
   /** Lance une synchronisation et attend son bilan (`?full=1` pour tout relire). */
@@ -28,14 +84,13 @@ export class QontoController {
     @Param('societeId') societeId: string,
     @Query('full') full?: string,
   ): Promise<ReponseSynchro> {
-    if (societeId !== SOCIETE_PRINCIPALE) return { ok: false, error: MESSAGES_QONTO.autreSociete };
     // pas la peine de mettre une tâche en file pour s'entendre dire que rien n'est réglé
-    if (!this.qonto.configure) return { ok: false, error: MESSAGES_QONTO.nonConnecte };
+    if (!(await this.cles.de(societeId))) return { ok: false, error: MESSAGES_QONTO.nonConnecte };
     try {
       return await this.taches.executer<ReponseSynchro>(
         'qonto',
         'synchro',
-        { full: full === '1' },
+        { societeId, full: full === '1' },
         this.attenteMs,
       );
     } catch (erreur) {

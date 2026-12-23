@@ -9,6 +9,7 @@ import {
   inscrire,
   nouvelleSociete,
   ouvrirOnglet,
+  ouvrirPage,
   releve,
   telecharger,
   test,
@@ -95,6 +96,7 @@ test('fiche de paie complète : matricule, champs définitifs, congés, cumuls e
 
   // le modèle des matricules, dans Société
   await ouvrirOnglet(page, 'Société');
+  await ouvrirPage(page, 'Société', 'Paie');
   const modele = page.getByRole('form', { name: 'Matricules des salariés' });
   await expect(modele.getByTestId('exemple-matricule')).toContainText('EMP001, EMP002');
   await modele.getByRole('textbox', { name: 'Préfixe' }).fill('SAL-');

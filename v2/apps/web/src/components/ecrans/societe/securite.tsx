@@ -49,6 +49,7 @@ const EVENEMENTS: Readonly<Record<string, string>> = {
   sessions: 'déconnexion des autres appareils',
   compte: 'comptes',
   societe: 'sociétés',
+  qonto: 'connexion Qonto',
   reprise: 'reprise des données de la version précédente',
 };
 

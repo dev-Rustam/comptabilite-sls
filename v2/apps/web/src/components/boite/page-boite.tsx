@@ -14,7 +14,8 @@ export interface LienMenu {
 }
 
 /**
- * Une page avec son menu à gauche : Ventes, Achats, Banque et Justificatifs.
+ * Une page avec son menu à gauche : Ventes, Achats, Banque,
+ * Justificatifs et Société.
  * Sur téléphone, le menu passe au-dessus et défile en largeur.
  */
 export function PageBoite({

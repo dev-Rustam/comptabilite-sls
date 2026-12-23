@@ -126,7 +126,7 @@ moteur et lance les tâches de fond. Le site ne fait que lui parler.
 | Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                     |
 | Calculs et téléchargements | `…/calculs/:nom` (TVA, résultat, bilan, journal…), `…/exports/:document` (PDF ou CSV), factures, devis et bulletins en PDF      |
 | Justificatifs              | `…/justificatifs` (lecture au dépôt), `…/relire`, `…/ocr/:fichier`, `…/ia/lire`, `…/banque/releve` (relevé PDF), `…/rapprocher` |
-| Banque Qonto               | `…/qonto` (état), `…/qonto/synchroniser`                                                                                        |
+| Banque Qonto               | `…/qonto` (état), `…/qonto/synchroniser`, `…/qonto/cle` (ajouter, retirer), `…/qonto/tester`                                    |
 | Fiche d'entreprise         | `/entreprise?q=` (recherche par SIRET sur recherche-entreprises.api.gouv.fr)                                                    |
 | Surveillance               | `/health`                                                                                                                       |
 
@@ -175,7 +175,7 @@ Elles passent par BullMQ, dans Redis, et tournent dans le même programme que l'
 | --------------- | --------------------------------------------------------------------------------- |
 | `lecture`       | lit les justificatifs : texte des PDF, factures électroniques, OCR, IA en secours |
 | `rapprochement` | rattache factures et paiements après chaque écriture, et toutes les heures        |
-| `qonto`         | synchronise la banque toutes les 30 minutes (société principale)                  |
+| `qonto`         | synchronise la banque de chaque société reliée, toutes les 30 minutes             |
 | `entretien`     | chaque jour, efface les sessions expirées et le journal de plus de 12 mois        |
 
 À l'arrêt du serveur, la tâche en cours va au bout avant que la base ne soit fermée.
@@ -224,7 +224,8 @@ données inventées :
     déposé (un contenu inconnu est refusé, une mauvaise étiquette est corrigée) ; pas plus de
     50 Mo ; lien en HTTPS seulement, et la clé Qonto n'est jamais envoyée ailleurs que chez
     Qonto ; attente de 2 minutes au plus quand Qonto demande de ralentir ; message en français
-    quand Qonto ne répond pas ; première synchronisation dès le démarrage.
+    quand Qonto ne répond pas ; première synchronisation dès le démarrage. Chaque société a sa
+    clé (la v1 n'en avait qu'une, pour la société principale) : voir « Société, page par page ».
 12. **Égalités parfaites** au rapprochement (deux paiements du même jour et du même montant) :
     la v2 prend le premier dans l'ordre des identifiants, la v1 le premier dans l'ordre de
     saisie.
@@ -281,10 +282,27 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
 - **Champs définitifs** : matricule, date d'entrée, date de naissance et n° de Sécurité sociale ne
   changent plus une fois remplis. L'API le vérifie (403 `definitif`) ; seul un super
   administrateur corrige une faute de frappe.
-- **Matricule** : son modèle (`EMP000`, ou le numéro seul) se choisit dans Société.
+- **Matricule** : son modèle (`EMP000`, ou le numéro seul) se choisit dans Société › Paie.
 - **Virement du salaire** : s'il n'est pas retrouvé tout seul, « Chercher le virement » propose les
   paiements du même montant ou au nom du salarié. On peut en relier plusieurs ; l'écart est
   affiché.
+
+### Société, page par page, et un Qonto par société (nouveau, absent de la v1)
+
+- **Six pages** : Infos, Comptes bancaires, Connexions, Paie, Facturation, Utilisateurs et
+  sécurité. Chacune n'enregistre que ses champs. Un relevé s'importe aussi depuis Comptes
+  bancaires.
+- **Connexions** : chaque société saisit sa propre clé API Qonto. Elle est essayée auprès de Qonto
+  avant d'être enregistrée ; la première synchronisation part aussitôt. On peut la tester, la
+  changer ou la retirer (les opérations déjà reçues restent).
+- **La clé est chiffrée** dans la base (AES-256-GCM, avec une clé dérivée d'`AUTH_SECRET` et propre
+  à la société) et l'API ne la rend jamais : elle dit seulement quelle organisation est reliée. Si
+  `AUTH_SECRET` change, la clé est à remettre, et l'écran le dit.
+- **Garde-fous** : pas de clé pour un compte en lecture seule ; 10 essais par quart d'heure ; une
+  organisation Qonto n'est reliée qu'à une société ; ajouts, refus et retraits sont dans le
+  journal de sécurité.
+- **La société principale** peut garder `QONTO_LOGIN` et `QONTO_SECRET_KEY` dans les variables
+  d'environnement ; une clé saisie dans l'écran passe devant.
 
 ### Comment le site parle à l'API
 
@@ -325,22 +343,22 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
   les parcours ci-dessous. Tout test échoue aussi si la page a une erreur de script ou si la
   politique de contenu bloque quelque chose.
 
-| Fichier                   | Ce qui est joué                                                                                                                                         |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `connexion`               | renvoi à la connexion sans session, en-têtes de sécurité, mauvais mot de passe, cookie de session, déconnexion, écriture sans en-tête anti-CSRF refusée |
-| `inscription`             | création de compte ; **un client ne lit jamais une autre société ni ses fichiers** ; l'administrateur voit le compte et retire l'accès                  |
-| `double-authentification` | activation (clé et QR code), connexion avec le code, codes de secours                                                                                   |
-| `sessions`                | « déconnecter tous mes autres appareils », changement de mot de passe, journal des connexions                                                           |
-| `ventes`                  | factures, numérotation, recherche, filtre, tri, PDF, paiement, devis transformé en facture                                                              |
-| `achats-stock`            | import hors UE : TVA autoliquidée (44566 / 4452), droits de douane dans le coût moyen pondéré, marge                                                    |
-| `banque-justificatifs`    | relevé importé sans doublon, encaissement retrouvé, classement dans le plan de comptes, facture PDF lue, rattachée à son paiement puis passée en achat  |
-| `social`                  | fiche de salarié et bulletin : **24 h à 12,31 € donnent un net de 233,03 €**, PDF, registre du personnel                                                |
-| `comptabilite`            | une vente retrouvée dans l'accueil, la TVA, la CA3, le résultat, le FEC (18 colonnes, équilibré), la balance, le bilan équilibré                        |
-| `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, une société par onglet du navigateur              |
-| `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                |
-| `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                      |
-| `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque                        |
-| `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone         |
+| Fichier                   | Ce qui est joué                                                                                                                                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connexion`               | renvoi à la connexion sans session, en-têtes de sécurité, mauvais mot de passe, cookie de session, déconnexion, écriture sans en-tête anti-CSRF refusée                                                       |
+| `inscription`             | création de compte ; **un client ne lit jamais une autre société ni ses fichiers** ; l'administrateur voit le compte et retire l'accès                                                                        |
+| `double-authentification` | activation (clé et QR code), connexion avec le code, codes de secours                                                                                                                                         |
+| `sessions`                | « déconnecter tous mes autres appareils », changement de mot de passe, journal des connexions                                                                                                                 |
+| `ventes`                  | factures, numérotation, recherche, filtre, tri, PDF, paiement, devis transformé en facture                                                                                                                    |
+| `achats-stock`            | import hors UE : TVA autoliquidée (44566 / 4452), droits de douane dans le coût moyen pondéré, marge                                                                                                          |
+| `banque-justificatifs`    | relevé importé sans doublon, encaissement retrouvé, classement dans le plan de comptes, facture PDF lue, rattachée à son paiement puis passée en achat                                                        |
+| `social`                  | fiche de salarié et bulletin : **24 h à 12,31 € donnent un net de 233,03 €**, PDF, registre du personnel                                                                                                      |
+| `comptabilite`            | une vente retrouvée dans l'accueil, la TVA, la CA3, le résultat, le FEC (18 colonnes, équilibré), la balance, le bilan équilibré                                                                              |
+| `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, Qonto connecté par un client (réponses inventées), relevé importé, une société par onglet du navigateur |
+| `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                      |
+| `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                            |
+| `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque                                                                              |
+| `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone                                                               |
 
 **Voir les écrans sans rien installer.** La visite garde une capture de chaque écran (une
 soixantaine d'images) et une page `index.html` pour les feuilleter. Dans GitHub : onglet
@@ -467,7 +485,8 @@ a été modifiée), 3 si des différences ont été trouvées ou si des élémen
 - **Les identifiants de la v1 sont gardés** : les numéros de pièce du journal en dépendent.
 - **Dates** : du texte `AAAA-MM-JJ`, comme en v1 (une date lue sur un justificatif peut être
   incomplète).
-- **Secrets** : jamais dans le dépôt, seulement dans les variables d'environnement.
+- **Secrets** : jamais dans le dépôt, seulement dans les variables d'environnement. Seule
+  exception : la clé Qonto d'une société, saisie à l'écran et chiffrée dans la base.
 - **Données d'essai** : toujours inventées (le dépôt est public).
 
 ## Travailler sur la v2
