@@ -7,38 +7,45 @@ import {
   type Bulletin,
   COLONNES_APERCU,
   type ImportDsn,
-  type Modification,
+  type Nombre,
   type Salarie,
-  ajouter,
+  type SuiviPaie,
   apercuBulletin,
   aucunBulletin,
+  bulletinDuMois,
   bulletinExiste,
   calcBulletin,
   coutEmployeur,
   dsnTexte,
   ecranPaie,
   endOfMonth,
-  enregistrerBulletin,
+  enregistrerBulletinComplet,
   enregistrerBulletinSimple,
-  enregistrerSalarie,
+  enregistrerDsn,
   enregistrerTaux,
   eur,
-  ficheSalarie,
   ficheTaux,
+  heuresPayees,
   importDsn,
+  imposable,
   listeSalaries,
   messagesPaie,
   nomsSalaries,
   nouveauBulletinSimple,
-  nouvellesVariables,
   parseDsn,
+  proposerVirements,
+  relierVirements,
   remettreTauxParDefaut,
-  remplacer,
+  resumeSuivi,
+  suiviPaie,
   supprimer,
   tauxInfo,
   variablesSaisies,
+  virementsBulletin,
+  virementsPossibles,
 } from '@compta/engine';
 import { useId, useMemo, useState } from 'react';
+import { ChoixPaiements } from '@/components/choix-paiements';
 import { Liste } from '@/components/liste';
 import {
   BarreTitre,
@@ -51,7 +58,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Vide } from '@/components/ui/card';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
-import { Input, Select } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { Champ } from '@/components/ui/label';
 import { Actions, LigneTotal, Table, Td, Th } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
@@ -59,82 +66,7 @@ import { nouvelId } from '@/lib/client/dates';
 import { useDossier } from '@/lib/client/dossier';
 import { enTexte } from '@/lib/client/saisie';
 import { useTelechargement } from '@/lib/client/telechargement';
-
-/** Fiche d'un salarié (`salForm` de la v1). */
-function FicheSalarie({ salarie, fermer }: { salarie: Salarie | null; fermer: () => void }) {
-  const { d, enregistrer, valider } = useDossier();
-  const dire = useMessage();
-  const [fiche] = useState(() => ficheSalarie(salarie, d.taux));
-  const [saisie, setSaisie] = useState<Record<string, string>>(() =>
-    Object.fromEntries(fiche.champs.map((c) => [c.cle, c.valeur])),
-  );
-  const [envoi, setEnvoi] = useState(false);
-  const changer = (cle: string, v: string): void => setSaisie((s) => ({ ...s, [cle]: v }));
-
-  return (
-    <Fenetre titre={fiche.titre} ouverte fermer={fermer} large>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          setEnvoi(true);
-          void valider(enregistrerSalarie(d, salarie, saisie))
-            .then((ok) => {
-              if (ok) fermer();
-            })
-            .finally(() => setEnvoi(false));
-        }}
-      >
-        <Grille colonnes={2}>
-          {fiche.champs.map((c) => (
-            <Champ key={c.cle} libelle={c.libelle}>
-              {c.options ? (
-                <Select
-                  value={saisie[c.cle] ?? ''}
-                  onChange={(e) => changer(c.cle, e.target.value)}
-                >
-                  {c.options.map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l || '—'}
-                    </option>
-                  ))}
-                </Select>
-              ) : (
-                <Input
-                  type={c.type === 'date' ? 'date' : 'text'}
-                  inputMode={c.type === 'nombre' ? 'decimal' : undefined}
-                  required={c.requis}
-                  value={saisie[c.cle] ?? ''}
-                  onChange={(e) => changer(c.cle, e.target.value)}
-                />
-              )}
-            </Champ>
-          ))}
-        </Grille>
-        <BoutonsFenetre
-          droite={
-            salarie && (
-              <BoutonSupprimer
-                supprimer={async () => {
-                  if (await enregistrer([supprimer('salaries', salarie.id)])) {
-                    dire(messagesPaie.salarieSupprime);
-                    fermer();
-                  }
-                }}
-              />
-            )
-          }
-        >
-          <Button type="submit" disabled={envoi}>
-            {fiche.bouton}
-          </Button>
-          <Button variant="outline" onClick={fermer}>
-            Annuler
-          </Button>
-        </BoutonsFenetre>
-      </form>
-    </Fenetre>
-  );
-}
+import { FicheSalarie } from './fiche-salarie';
 
 /**
  * Le bulletin d'un salarié (`bulForm` de la v1) : les variables du mois,
@@ -144,10 +76,22 @@ function BulletinSalarie({ salarie, fermer }: { salarie: Salarie; fermer: () => 
   const { d, aujourdhui, enregistrer } = useDossier();
   const dire = useMessage();
   const telecharger = useTelechargement();
-  const [saisie, setSaisie] = useState(() => {
-    const v = nouvellesVariables(aujourdhui);
-    return { mois: v.mois, hs25: '0', hs50: '0', prime: '0', absence: '0', datePaie: v.datePaie };
-  });
+  /** Un mois déjà fait rouvre avec ce qui y était tapé. */
+  const remplir = (mois: string) => {
+    const { variables: v, conges } = bulletinDuMois(d, salarie, mois);
+    const n = (x: Nombre): string => String(x ?? 0).replace('.', ',');
+    return {
+      mois,
+      hs25: n(v.hs25),
+      hs50: n(v.hs50),
+      prime: n(v.prime),
+      absence: n(v.absence),
+      datePaie: v.datePaie,
+      acquis: n(conges.acquis),
+      pris: n(conges.pris),
+    };
+  };
+  const [saisie, setSaisie] = useState(() => remplir(aujourdhui.slice(0, 7)));
   /** Premier clic sur un mois déjà fait : le bouton demande confirmation. */
   const [confirme, setConfirme] = useState(false);
   const [envoi, setEnvoi] = useState(false);
@@ -155,6 +99,18 @@ function BulletinSalarie({ salarie, fermer }: { salarie: Salarie; fermer: () => 
   const apercu = useMemo(
     () => apercuBulletin(calcBulletin(salarie, v, d.taux)),
     [salarie, v, d.taux],
+  );
+  const { acquis, pris } = saisie;
+  const suivi = useMemo(
+    () =>
+      v.mois
+        ? suiviPaie(
+            d,
+            salarie,
+            enregistrerBulletinComplet(d, salarie, v, { acquis, pris }).bulletin,
+          )
+        : null,
+    [d, salarie, v, acquis, pris],
   );
   const changer = (cle: keyof typeof saisie, valeur: string): void =>
     setSaisie((s) => ({ ...s, [cle]: valeur }));
@@ -166,7 +122,7 @@ function BulletinSalarie({ salarie, fermer }: { salarie: Salarie; fermer: () => 
     }
     setEnvoi(true);
     try {
-      const R = enregistrerBulletin(d, salarie, v);
+      const R = enregistrerBulletinComplet(d, salarie, v, { acquis, pris });
       const m = R.modifications[0];
       const ids = await enregistrer(R.modifications);
       if (!ids || !m) return;
@@ -189,7 +145,13 @@ function BulletinSalarie({ salarie, fermer }: { salarie: Salarie; fermer: () => 
             onChange={(e) => {
               const mois = e.target.value;
               setConfirme(false);
-              setSaisie((s) => ({ ...s, mois, datePaie: mois ? endOfMonth(mois) : s.datePaie }));
+              if (mois === saisie.mois) return;
+              // un mois neuf garde ce qui est déjà tapé, un mois déjà fait reprend son bulletin
+              setSaisie((s) =>
+                mois && !bulletinExiste(d, salarie, mois) && !bulletinExiste(d, salarie, s.mois)
+                  ? { ...s, mois, datePaie: endOfMonth(mois) }
+                  : remplir(mois),
+              );
             }}
           />
         </Champ>
@@ -228,7 +190,22 @@ function BulletinSalarie({ salarie, fermer }: { salarie: Salarie; fermer: () => 
             onChange={(e) => changer('datePaie', e.target.value)}
           />
         </Champ>
+        <Champ libelle="Congés acquis (jours)">
+          <Input
+            inputMode="decimal"
+            value={saisie.acquis}
+            onChange={(e) => changer('acquis', e.target.value)}
+          />
+        </Champ>
+        <Champ libelle="Congés pris (jours)">
+          <Input
+            inputMode="decimal"
+            value={saisie.pris}
+            onChange={(e) => changer('pris', e.target.value)}
+          />
+        </Champ>
       </Grille>
+      {suivi && <SuiviBulletin suivi={suivi} />}
       <div className="mt-2 max-h-[48vh] overflow-auto" data-testid="apercu-bulletin">
         <Table>
           <thead>
@@ -268,6 +245,38 @@ function BulletinSalarie({ salarie, fermer }: { salarie: Salarie; fermer: () => 
   );
 }
 
+/** Le numéro, les congés et les cumuls qui seront imprimés sur le bulletin. */
+function SuiviBulletin({ suivi }: { suivi: SuiviPaie }) {
+  return (
+    <>
+      <dl
+        className="border-border my-2 grid grid-cols-4 gap-x-4 gap-y-2 border p-3 text-sm max-[760px]:grid-cols-2"
+        data-testid="suivi-bulletin"
+      >
+        {resumeSuivi(suivi, eur).map(([titre, valeur]) => (
+          <div key={titre}>
+            <dt className="text-muted-foreground text-xs">{titre}</dt>
+            <dd className="num m-0 font-semibold">{valeur}</dd>
+          </div>
+        ))}
+      </dl>
+      {suivi.conges.caisse && (
+        <p className="aide">
+          Ta convention confie les congés à une caisse (CIBTP) : c&apos;est son compteur qui fait
+          foi, celui-ci est indicatif.
+        </p>
+      )}
+      {suivi.aCompleter.length > 0 && (
+        <p className="aide alerte">
+          Il manque le net imposable ou les heures d&apos;un bulletin recopié (
+          {suivi.aCompleter.map((m) => `${m.slice(5)}/${m.slice(0, 4)}`).join(', ')}) : ajoute-les
+          avec « Modifier » dans la liste de la paie, sinon ce cumul est marqué « non connu ».
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Un bulletin recopié du TESE, ou la correction d'un bulletin (`payForm` de la v1). */
 function BulletinSimple({ bulletin, fermer }: { bulletin: Bulletin | null; fermer: () => void }) {
   const { d, aujourdhui, enregistrer, valider } = useDossier();
@@ -283,6 +292,10 @@ function BulletinSimple({ bulletin, fermer }: { bulletin: Bulletin | null; ferme
       pas: enTexte(bulletin?.pas),
       cotSal: enTexte(bulletin?.cotSal),
       cotPat: enTexte(bulletin?.cotPat),
+      netImp: enTexte(bulletin && imposable(bulletin)),
+      heures: enTexte(bulletin && heuresPayees(bulletin)),
+      congesAcquis: enTexte(bulletin?.congesAcquis),
+      congesPris: enTexte(bulletin?.congesPris),
     };
   });
   const [envoi, setEnvoi] = useState(false);
@@ -339,6 +352,23 @@ function BulletinSimple({ bulletin, fermer }: { bulletin: Bulletin | null; ferme
           </Champ>
           <Champ libelle="Coût total employeur">
             <Input readOnly tabIndex={-1} value={coutEmployeur(saisie.brut, saisie.cotPat)} />
+          </Champ>
+        </Grille>
+        <p className="aide mt-2">
+          Facultatif : ces chiffres servent aux cumuls et aux congés des fiches de paie suivantes.
+        </p>
+        <Grille colonnes={2}>
+          <Champ libelle="Net imposable">
+            <Input inputMode="decimal" {...champ('netImp')} />
+          </Champ>
+          <Champ libelle="Heures payées">
+            <Input inputMode="decimal" {...champ('heures')} />
+          </Champ>
+          <Champ libelle="Congés acquis (jours)">
+            <Input inputMode="decimal" placeholder="2,5" {...champ('congesAcquis')} />
+          </Champ>
+          <Champ libelle="Congés pris (jours)">
+            <Input inputMode="decimal" placeholder="0" {...champ('congesPris')} />
           </Champ>
         </Grille>
         <datalist id={liste}>
@@ -433,17 +463,40 @@ function ParametresPaie({ fermer }: { fermer: () => void }) {
   );
 }
 
+/** Retrouver le virement d'un salaire quand il n'a pas été trouvé tout seul. */
+function VirementSalaire({ bulletin, fermer }: { bulletin: Bulletin; fermer: () => void }) {
+  const { d, valider } = useDossier();
+  const V = useMemo(() => virementsBulletin(d, bulletin), [d, bulletin]);
+  const depart = useMemo(() => V.lignes.map((b) => b.id), [V]);
+  const propositions = useMemo(() => proposerVirements(d, bulletin), [d, bulletin]);
+  const possibles = useMemo(() => virementsPossibles(d, bulletin), [d, bulletin]);
+  return (
+    <ChoixPaiements
+      titre={`Virement du salaire · ${bulletin.salarie ?? ''} · ${(bulletin.mois ?? '').split('-').reverse().join('/')}`}
+      du={bulletin.net}
+      quoi="Net du bulletin"
+      propositions={propositions}
+      possibles={possibles}
+      depart={depart}
+      retirable={V.choisis}
+      fermer={fermer}
+      valider={(ids) => valider(relierVirements(d, bulletin, ids))}
+    />
+  );
+}
+
 type Ouverte =
   | { type: 'salarie'; salarie: Salarie | null }
   | { type: 'bulletin'; salarie: Salarie }
   | { type: 'simple'; bulletin: Bulletin | null }
+  | { type: 'virement'; bulletin: Bulletin }
   | { type: 'taux' }
   | { type: 'dsn'; compte: Extract<ImportDsn, { ok: true }> }
   | null;
 
 /** Sous-onglet Paie : les salariés, puis les bulletins de l'année. */
 export function Paie() {
-  const { d, y, enregistrer } = useDossier();
+  const { d, y, moi, enregistrer } = useDossier();
   const dire = useMessage();
   const telecharger = useTelechargement();
   const [ouverte, setOuverte] = useState<Ouverte>(null);
@@ -461,18 +514,8 @@ export function Paie() {
       dire(R.erreur);
       return;
     }
-    const lot: Modification[] = [];
-    for (const l of R.lignes) {
-      lot.push(remplacer('salaries', l.salarie.id, l.salarie.donnees));
-      if (l.bulletin) {
-        lot.push(
-          l.bulletin.id
-            ? remplacer('paie', l.bulletin.id, l.bulletin.donnees)
-            : ajouter('paie', l.bulletin.donnees),
-        );
-      }
-    }
-    if (await enregistrer(lot)) setOuverte({ type: 'dsn', compte: R });
+    if (await enregistrer(enregistrerDsn(d, R, moi.role === 'superadmin')))
+      setOuverte({ type: 'dsn', compte: R });
   };
 
   return (
@@ -494,6 +537,7 @@ export function Paie() {
             nom="salaries"
             colonnes={[
               { titre: 'Salarié' },
+              { titre: 'Matricule' },
               { titre: 'Emploi' },
               { titre: 'Salaire de base', droite: true },
               { titre: 'Heures', droite: true },
@@ -502,9 +546,18 @@ export function Paie() {
             ]}
             lignes={salaries.map(({ s, salaireBase, heures, impot }) => ({
               cle: s.id,
-              cases: [s.nom ?? '', s.emploi ?? '', eur(salaireBase), heures, impot, ''],
+              cases: [
+                s.nom ?? '',
+                s.matricule ?? '',
+                s.emploi ?? '',
+                eur(salaireBase),
+                heures,
+                impot,
+                '',
+              ],
               rendu: [
                 <b key="n">{s.nom}</b>,
+                undefined,
                 undefined,
                 undefined,
                 undefined,
@@ -564,7 +617,7 @@ export function Paie() {
             { titre: 'Virement' },
             { titre: '' },
           ]}
-          lignes={E.lignes.map(({ x, t, mois, etat, ecart }) => ({
+          lignes={E.lignes.map(({ x, t, mois, virement, etat, ecart }) => ({
             cle: x.id,
             cases: [
               mois,
@@ -612,6 +665,14 @@ export function Paie() {
                 )}
                 <Button
                   size="sm"
+                  variant={virement ? 'outline' : 'default'}
+                  aria-label={virement ? 'Changer le virement' : undefined}
+                  onClick={() => setOuverte({ type: 'virement', bulletin: x })}
+                >
+                  {virement ? 'Virement' : 'Chercher le virement'}
+                </Button>
+                <Button
+                  size="sm"
                   variant="outline"
                   onClick={() => setOuverte({ type: 'simple', bulletin: x })}
                 >
@@ -652,6 +713,9 @@ export function Paie() {
         <BulletinSalarie salarie={ouverte.salarie} fermer={fermer} />
       )}
       {ouverte?.type === 'simple' && <BulletinSimple bulletin={ouverte.bulletin} fermer={fermer} />}
+      {ouverte?.type === 'virement' && (
+        <VirementSalaire bulletin={ouverte.bulletin} fermer={fermer} />
+      )}
       {ouverte?.type === 'taux' && <ParametresPaie fermer={fermer} />}
       {ouverte?.type === 'dsn' && (
         <Fenetre titre={ouverte.compte.titre} ouverte fermer={fermer}>

@@ -24,6 +24,7 @@ import { useMessage } from '@/components/ui/toast';
 import { useDossier } from '@/lib/client/dossier';
 import { cn } from '@/lib/utils';
 import { ComptesEtSocietes } from './comptes';
+import { Matricules } from './matricules';
 import { SecuriteCompte } from './securite';
 
 /** La fiche de la société, telle qu'elle apparaît sur les factures. */
@@ -217,6 +218,7 @@ export function EcranSociete() {
       <h2>Ta société</h2>
       <p className="aide">Ces informations apparaissent sur tes factures.</p>
       <FicheSociete key={(pret ? 'p' : 'c') + cle} depart={d.cfg} />
+      <Matricules key={'m' + (d.cfg.matricule ?? '')} />
       <SecuriteCompte />
       {moi.role === 'superadmin' && <ComptesEtSocietes />}
     </section>

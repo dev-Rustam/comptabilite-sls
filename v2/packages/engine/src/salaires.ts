@@ -2,18 +2,20 @@
  * Paie : bulletins de l'année, bulletin recopié à la main, fiches des salariés,
  * bulletin calculé et paramètres de paie (`04-comptabilite` et `06-paie` de la v1).
  */
-import { MOIS, addDays, endOfMonth, frDate } from './dates';
+import { MOIS, endOfMonth, frDate } from './dates';
 import { payT, type TotauxPaie } from './ecritures';
 import {
   ajouter,
   regler,
   remplacer,
+  type Modification,
   type ResultatSaisie,
   type SaisieAcceptee,
 } from './modifications';
 import { num, type Nombre } from './nombres';
 import { TAUX_DEF, TAUX_LAB, calcBulletin, tauxDe, type Taux } from './paie';
 import type { Etiquette } from './social';
+import { congesDuMois, ficheDuBulletin } from './suivi-paie';
 import { cmp, eur } from './texte';
 import type {
   Bulletin,
@@ -23,6 +25,7 @@ import type {
   Salarie,
   VariablesPaie,
 } from './types';
+import { virementsBulletin } from './virements-paie';
 
 /** Un nombre comme on l'écrit en français : la virgule à la place du point. */
 const virgule = (v: unknown): string => String(v).replace('.', ',');
@@ -66,21 +69,13 @@ export function ecranPaie(d: Dossier, y: number): EcranPaie {
     (Object.keys(total) as (keyof typeof total)[]).forEach((k) => {
       total[k] += t[k];
     });
-    const virement = d.banque.find(
-      (b) =>
-        num(b.montant) < 0 &&
-        Math.abs(-num(b.montant) - t.net) < 0.011 &&
-        String(b.date).slice(0, 7) >= mois &&
-        String(b.date) <= addDays(endOfMonth(mois), 20),
-    );
+    const V = virementsBulletin(d, x);
     return {
       x,
       t,
       mois: MOIS[+mois.slice(5, 7) - 1] ?? '',
-      virement,
-      etat: virement
-        ? { niveau: 'ok', texte: 'Trouvé le ' + frDate(virement.date) }
-        : { niveau: 'neutre', texte: 'Pas trouvé' },
+      virement: V.lignes[0],
+      etat: V.etat,
       ecart: t.ecart ? { niveau: 'alerte', texte: 'écart ' + eur(t.ecart) } : null,
     };
   });
@@ -124,7 +119,14 @@ export interface SaisieBulletinSimple {
   /** Laissé vide : les cotisations salariales sont brut − net − impôt. */
   cotSal: string;
   cotPat: Nombre;
+  /** Pour les cumuls et les congés de la fiche de paie (v2) : laissés vides, rien n'est noté. */
+  netImp?: string;
+  heures?: string;
+  congesAcquis?: string;
+  congesPris?: string;
 }
+
+const COMPLEMENTS = ['netImp', 'heures', 'congesAcquis', 'congesPris'] as const;
 
 /** Enregistre un bulletin recopié (création ou modification). */
 export function enregistrerBulletinSimple(
@@ -140,6 +142,13 @@ export function enregistrerBulletinSimple(
     pas: num(s.pas),
     cotSal: cs === '' ? '' : num(cs),
     cotPat: num(s.cotPat),
+    ...Object.fromEntries(
+      COMPLEMENTS.flatMap((k) => {
+        const v = s[k]?.trim();
+        return v ? [[k, num(v)]] : [];
+      }),
+    ),
+    ...(x?.virements?.length ? { virements: x.virements } : {}),
   };
   return {
     ok: true,
@@ -470,6 +479,60 @@ export function enregistrerBulletin(
     modifications: [old ? remplacer('paie', old.id, body) : ajouter('paie', body)],
     message: 'Bulletin enregistré dans la paie',
     detail: B,
+  };
+}
+
+/** Les jours de congé d'un bulletin, tels qu'ils sont tapés. */
+export interface SaisieConges {
+  acquis: Nombre;
+  pris: Nombre;
+}
+
+/**
+ * Le bulletin tel qu'il sera enregistré par la v2 : celui de la v1, avec les
+ * congés du mois et l'identité du salarié ce jour-là. Un bulletin remplacé
+ * garde les virements qu'on lui avait choisis.
+ */
+export function enregistrerBulletinComplet(
+  d: Dossier,
+  sal: Salarie,
+  v: VariablesPaie,
+  conges: SaisieConges,
+): SaisieAcceptee & { bulletin: Omit<Bulletin, 'id'> } {
+  const R = enregistrerBulletin(d, sal, v);
+  const m = R.modifications[0] as Extract<Modification, { op: 'ajouter' | 'remplacer' }>;
+  const ancien = m.op === 'remplacer' ? d.paie.find((p) => p.id === m.id) : undefined;
+  const bulletin: Omit<Bulletin, 'id'> = {
+    ...m.donnees,
+    congesAcquis: num(conges.acquis),
+    congesPris: num(conges.pris),
+    fiche: ficheDuBulletin(sal),
+    ...(ancien?.virements?.length ? { virements: ancien.virements } : {}),
+  };
+  return { ...R, modifications: [{ ...m, donnees: bulletin }], bulletin };
+}
+
+/**
+ * Ce que le formulaire d'un bulletin propose pour ce mois : les valeurs du
+ * bulletin déjà fait, sinon aucune variable et les congés de la règle générale.
+ */
+export function bulletinDuMois(
+  d: Dossier,
+  sal: Salarie,
+  mois: string,
+): { variables: Required<VariablesPaie>; conges: SaisieConges } {
+  const x = d.paie.find((p) => p.salId === sal.id && p.mois === mois);
+  const v = x?.variables;
+  return {
+    variables: {
+      mois,
+      hs25: v?.hs25 ?? 0,
+      hs50: v?.hs50 ?? 0,
+      prime: v?.prime ?? 0,
+      absence: v?.absence ?? 0,
+      datePaie: v?.datePaie || (mois ? endOfMonth(mois) : ''),
+    },
+    conges: { acquis: x?.congesAcquis ?? congesDuMois(sal), pris: x?.congesPris ?? 0 },
   };
 }
 

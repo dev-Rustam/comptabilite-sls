@@ -192,6 +192,8 @@ model Societe {
   prevNcPat     Decimal?
   prevCaSal     Decimal?
   prevCaPat     Decimal?
+  /// Modèle des matricules des salariés, par exemple EMP000 (v2).
+  matricule     String?
   extra         String?
   creeLe        DateTime @default(now())
   modifieLe     DateTime @updatedAt
@@ -675,47 +677,60 @@ model Fichier {
 // ───────────────────────── Social ─────────────────────────
 
 model Salarie {
-  societeId       String
-  id              String
-  nom             String?
-  emploi          String?
-  classification  String?
-  entree          String?
-  sortie          String?
-  contrat         String?
+  societeId        String
+  id               String
+  nom              String?
+  emploi           String?
+  classification   String?
+  entree           String?
+  sortie           String?
+  contrat          String?
   /// noncadre ou cadre.
-  statut          String?
-  sexe            String?
-  naissance       String?
-  nationalite     String?
-  titreType       String?
-  titreNum        String?
+  statut           String?
+  sexe             String?
+  naissance        String?
+  nationalite      String?
+  titreType        String?
+  titreNum         String?
   /// Suivi médical : vip, vipa ou sir.
-  suivi           String?
-  secu            String?
-  salaireBase     Decimal?
-  heures          Decimal?
-  tauxHoraire     Decimal?
+  suivi            String?
+  secu             String?
+  salaireBase      Decimal?
+  heures           Decimal?
+  tauxHoraire      Decimal?
   /// Taux d'impôt à la source, en %.
-  pas             Decimal?
+  pas              Decimal?
   /// Taux accident du travail propre au salarié, en % (sinon celui de la société).
-  at              Decimal?
-  mutuelleSal     Decimal?
-  mutuellePat     Decimal?
+  at               Decimal?
+  mutuelleSal      Decimal?
+  mutuellePat      Decimal?
   /// Prévoyance en % du brut, puis en euros par mois.
-  prevSalPct      Decimal?
-  prevPatPct      Decimal?
-  prevSal         Decimal?
-  prevPat         Decimal?
+  prevSalPct       Decimal?
+  prevPatPct       Decimal?
+  prevSal          Decimal?
+  prevPat          Decimal?
   /// Carte BTP.
-  carteNumero     String?
-  carteDemande    String?
-  carteRecue      String?
-  carteExpiration String?
-  carteDesactivee Boolean?
-  extra           String?
-  creeLe          DateTime @default(now())
-  modifieLe       DateTime @updatedAt
+  carteNumero      String?
+  carteDemande     String?
+  carteRecue       String?
+  carteExpiration  String?
+  carteDesactivee  Boolean?
+  /// Mentions du bulletin (v2) : adresse, matricule, ancienneté.
+  adr              String?
+  ville            String?
+  matricule        String?
+  anciennete       String?
+  /// Ce que le salarié avait avant son premier bulletin fait ici (v2).
+  repriseBulletins Int?
+  repriseConges    Decimal?
+  repriseAnnee     Int?
+  repriseBrut      Decimal?
+  repriseNet       Decimal?
+  repriseImposable Decimal?
+  repriseHeures    Decimal?
+  extra            String?
+  creeLe           DateTime @default(now())
+  modifieLe        DateTime @updatedAt
 
   societe Societe          @relation(fields: [societeId], references: [id], onDelete: Cascade)
   visites VisiteMedicale[]
@@ -744,40 +759,57 @@ model VisiteMedicale {
 
 /// Un bulletin de paie (`paie` en v1) : saisi à la main, calculé, ou repris d'une DSN.
 model Bulletin {
-  societeId   String
-  id          String
+  societeId           String
+  id                  String
   /// AAAA-MM.
-  mois        String?
-  salarie     String?
-  salId       String?
-  brut        Decimal?
-  net         Decimal?
+  mois                String?
+  salarie             String?
+  salId               String?
+  brut                Decimal?
+  net                 Decimal?
   /// Impôt prélevé à la source.
-  pas         Decimal?
+  pas                 Decimal?
   /// Cotisations salariales. Vide = la v1 les déduit (brut − net − impôt).
-  cotSal      Decimal?
-  cotPat      Decimal?
+  cotSal              Decimal?
+  cotPat              Decimal?
   /// Bulletin calculé par le logiciel.
-  genere      Boolean?
-  datePaie    String?
+  genere              Boolean?
+  datePaie            String?
   /// Date des taux utilisés.
-  tauxMaj     String?
+  tauxMaj             String?
   /// Variables du mois saisies pour le calcul.
-  varMois     String?
-  varHs25     Decimal?
-  varHs50     Decimal?
-  varPrime    Decimal?
-  varAbsence  Decimal?
-  varDatePaie String?
+  varMois             String?
+  varHs25             Decimal?
+  varHs50             Decimal?
+  varPrime            Decimal?
+  varAbsence          Decimal?
+  varDatePaie         String?
   /// Reprise d'une DSN : fichier et montants déclarés (net, impôt, net fiscal, brut).
-  dsnFichier  String?
-  dsnNet      Decimal?
-  dsnPas      Decimal?
-  dsnRnf      Decimal?
-  dsnBrut     Decimal?
-  extra       String?
-  creeLe      DateTime @default(now())
-  modifieLe   DateTime @updatedAt
+  dsnFichier          String?
+  dsnNet              Decimal?
+  dsnPas              Decimal?
+  dsnRnf              Decimal?
+  dsnBrut             Decimal?
+  /// Net imposable et heures d'un bulletin recopié, congés du mois (v2).
+  netImp              Decimal?
+  heures              Decimal?
+  congesAcquis        Decimal?
+  congesPris          Decimal?
+  /// Lignes de banque choisies à la main comme virement du salaire (v2).
+  virements           String[]
+  /// Identité du salarié au moment du bulletin (v2).
+  ficheAdr            String?
+  ficheVille          String?
+  ficheEmploi         String?
+  ficheClassification String?
+  ficheStatut         String?
+  ficheMatricule      String?
+  ficheEntree         String?
+  ficheAnciennete     String?
+  ficheSecu           String?
+  extra               String?
+  creeLe              DateTime @default(now())
+  modifieLe           DateTime @updatedAt
 
   societe Societe         @relation(fields: [societeId], references: [id], onDelete: Cascade)
   detail  BulletinDetail?

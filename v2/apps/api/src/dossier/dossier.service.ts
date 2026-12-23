@@ -8,9 +8,11 @@ import {
   type Modification,
   type Reglage,
   buyT,
+  definitifsChanges,
   dossierVide,
   SUIVIS,
   invT,
+  refusDefinitifs,
   refusVentilationBanque,
   refusVentilationHt,
 } from '@compta/engine';
@@ -100,6 +102,8 @@ export interface OptionsEcriture {
   origine?: string;
   /** La personne qui écrit, pour l'historique des documents. */
   auteur?: string;
+  /** Vrai pour un super administrateur : il peut corriger les champs définitifs d'un salarié. */
+  superAdmin?: boolean;
 }
 
 /**
@@ -221,7 +225,7 @@ export class DossierService {
   async appliquer(
     societeId: string,
     modifications: readonly Modification[],
-    { siVersion, origine, auteur }: OptionsEcriture = {},
+    { siVersion, origine, auteur, superAdmin = false }: OptionsEcriture = {},
   ): Promise<ResultatEcriture> {
     const propres = modifications.map((m) => this.verifier(m));
     const resultat = await this.prisma.$transaction(
@@ -238,6 +242,8 @@ export class DossierService {
         const histoire: Prisma.HistoriqueDocumentCreateManyInput[] = [];
         const par = auteur ?? 'Automatique';
         for (const m of propres) {
+          // une tâche de fond n'écrit pas les fiches des salariés : seules les personnes sont limitées
+          if (auteur && !superAdmin) await this.verifierDefinitifs(tx, societeId, m);
           const ecrit = await this.ecrire(tx, societeId, m);
           ids.push(ecrit.id);
           if (ecrit.action && ecrit.id && m.op !== 'regler') {
@@ -391,6 +397,21 @@ export class DossierService {
           ? refusVentilationHt('vente', ventilation, invT(document).ht)
           : refusVentilationHt('achat', ventilation, buyT(document).ht);
     if (refus) throw new ErreurApi(400, 'ventilation', refus);
+  }
+
+  /** Refuse de changer un champ définitif déjà rempli d'un salarié (matricule, date d'entrée…). */
+  private async verifierDefinitifs(
+    tx: Prisma.TransactionClient,
+    societeId: string,
+    m: Modification,
+  ): Promise<void> {
+    if (m.op === 'regler' || m.collection !== 'salaries') return;
+    if (m.op !== 'remplacer' && m.op !== 'modifier') return;
+    const ancienne = await this.fiche(societeId, 'salaries', m.id, tx);
+    if (!ancienne) return;
+    const nouvelle = m.op === 'modifier' ? { ...ancienne, ...m.donnees } : m.donnees;
+    const changes = definitifsChanges(ancienne, nouvelle);
+    if (changes.length) throw new ErreurApi(403, 'definitif', refusDefinitifs(changes));
   }
 
   /** L'historique d'un document, du plus récent au plus ancien (200 actions au plus). */
