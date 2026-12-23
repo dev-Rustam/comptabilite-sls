@@ -95,6 +95,22 @@ export const proposerPaiementsAchat = (d: Dossier, a: Achat): PaiementPropose[] 
     raisonNom: 'nom du fournisseur',
   });
 
+/**
+ * Retient les paiements que tu décoches (et oublie ceux que tu recoches), pour
+ * que le rapprochement automatique ne les remette pas. `{}` si rien ne change.
+ */
+export function ecarter(
+  x: Pick<Achat, 'ecartes'>,
+  avant: readonly LigneBanque[],
+  ids: readonly string[],
+): Pick<Achat, 'ecartes'> {
+  const deja = x.ecartes ?? [];
+  const ecartes = [...new Set([...deja, ...avant.map((b) => b.id)])].filter(
+    (id) => !ids.includes(id),
+  );
+  return ecartes.join() === deja.join() ? {} : { ecartes };
+}
+
 /** Relie ces paiements, et seulement eux, à l'achat (aucun : le lien est retiré). */
 export function relierPaiementsAchat(d: Dossier, a: Achat, ids: readonly string[]): ResultatSaisie {
   const possibles = paiementsPossiblesAchat(d, a);
@@ -103,9 +119,11 @@ export function relierPaiementsAchat(d: Dossier, a: Achat, ids: readonly string[
   const avant = paiementsAchat(d, a);
   const choisis = possibles.filter((b) => ids.includes(b.id));
   const E = ecartPaiements(buyT(a).paye, choisis);
+  const retenu = ecarter(a, avant, ids);
   return {
     ok: true,
     modifications: [
+      ...(retenu.ecartes ? [modifier('achats', a.id, retenu)] : []),
       ...avant
         .filter((b) => !ids.includes(b.id))
         .map((b) => modifier('banque', b.id, { lien: null, ...sansVentilation(b) })),

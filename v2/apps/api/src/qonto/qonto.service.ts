@@ -320,6 +320,7 @@ export class QontoService implements OnApplicationBootstrap {
         })),
       }),
     ]);
+    await this.rapprochement.relierSignales(societeId, resultat.groupes);
     await this.rapprochement.rapprocher(societeId);
     this.journal.log(`Synchro Qonto : ${JSON.stringify(bilan)}`);
     return { ok: true, ...bilan };

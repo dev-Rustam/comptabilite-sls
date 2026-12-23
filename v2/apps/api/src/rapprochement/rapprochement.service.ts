@@ -1,3 +1,8 @@
+import {
+  type Modification,
+  relierPaiementsSignales,
+  relierPlusieursPaiements,
+} from '@compta/engine';
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleInit } from '@nestjs/common';
 import { DossierService } from '../dossier/dossier.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -60,8 +65,20 @@ export class RapprochementService implements OnModuleInit, OnApplicationBootstra
     }
   }
 
-  /** Rapproche les factures et les paiements d'une société. Rend le nombre de factures rattachées. */
+  /**
+   * Rapproche les factures et les paiements d'une société. Rend le nombre de
+   * factures rattachées. Les factures payées en plusieurs fois passent d'abord :
+   * sinon une facture qui détaille ses échéances serait rattachée à une seule.
+   */
   async rapprocher(societeId: string): Promise<number> {
+    const plusieurs = await this.dossiers.transformer(
+      societeId,
+      (d) => {
+        const R = relierPlusieursPaiements(d);
+        return { modifications: R.modifications, resultat: R.reliees };
+      },
+      ORIGINE_RAPPROCHEMENT,
+    );
     const n = await this.dossiers.transformer(
       societeId,
       (d) => {
@@ -70,9 +87,31 @@ export class RapprochementService implements OnModuleInit, OnApplicationBootstra
       },
       ORIGINE_RAPPROCHEMENT,
     );
-    if (n)
-      this.journal.log(`Rapprochement : ${n} facture(s) rattachée(s) à la banque (${societeId})`);
-    return n;
+    const total = plusieurs + n;
+    if (total)
+      this.journal.log(
+        `Rapprochement : ${total} facture(s) rattachée(s) à la banque (${societeId})`,
+      );
+    return total;
+  }
+
+  /** Relie les factures que la banque dit payées en plusieurs fois. */
+  async relierSignales(
+    societeId: string,
+    groupes: readonly { pieceId: string; lignes: readonly string[] }[],
+  ): Promise<void> {
+    for (const g of groupes) {
+      await this.dossiers.transformer(
+        societeId,
+        (d) => {
+          const p = d.pieces.find((x) => x.id === g.pieceId);
+          const R = p ? relierPaiementsSignales(d, p, g.lignes) : null;
+          const modifications: Modification[] = R?.ok ? R.modifications : [];
+          return { modifications, resultat: null };
+        },
+        ORIGINE_RAPPROCHEMENT,
+      );
+    }
   }
 
   /** Toutes les sociétés, l'une après l'autre. */

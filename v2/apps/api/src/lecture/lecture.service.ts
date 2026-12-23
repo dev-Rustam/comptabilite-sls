@@ -10,9 +10,9 @@ import {
   apresRelecture,
   matchBank,
   messageRelues,
-  modificationsRattachement,
   nouvellePiece,
   piecesARelire,
+  rattachementApresLecture,
   readPiece,
 } from '@compta/engine';
 import { Injectable, Logger } from '@nestjs/common';
@@ -251,9 +251,9 @@ export class LectureService {
     const modifications: Modification[] = [
       { op: 'modifier', collection: 'pieces', id: p.id, donnees: r },
     ];
-    const b = matchBank(d, np);
-    if (b) modifications.push(...modificationsRattachement(np, b));
-    return { modifications, resultat: { lue, rattachee: !!b, message: '' } };
+    const R = rattachementApresLecture(d, np, matchBank(d, np), false);
+    if (R) modifications.push(...R.modifications);
+    return { modifications, resultat: { lue, rattachee: !!R, message: '' } };
   }
 
   /** Les anciens justificatifs à relire une fois avec la lecture actuelle (30 au plus). */

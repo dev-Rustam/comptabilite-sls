@@ -12,15 +12,16 @@ import {
   frDate,
   lignesBanqueAVentiler,
   num,
+  payable,
   phraseLecture,
   rattacherPiece,
   resumeVentilation,
   retirerPiece,
   suiviPiece,
   textesPieces,
+  ventesEncaissees,
   ventilationAchat,
   ventilationVente,
-  ventesEncaissees,
 } from '@compta/engine';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
@@ -35,6 +36,7 @@ import { Select } from '@/components/ui/input';
 import { Actions } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, adresseFichier, appel, cheminSociete } from '@/lib/client/api';
+import { FenetrePaiementsPiece } from '@/components/reglement';
 import { useDossier } from '@/lib/client/dossier';
 import { useTelechargement } from '@/lib/client/telechargement';
 import { adressePage } from '@/lib/types';
@@ -55,9 +57,10 @@ function comptePiece(d: Dossier, p: Piece, aujourdhui: string): string {
 
 /** Les factures déposées : ce qui a été lu, le paiement retrouvé, et les corrections. */
 function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean }) {
-  const { societeId, d, aujourdhui, valider, recharger } = useDossier();
+  const { societeId, moi, d, aujourdhui, valider, recharger } = useDossier();
   const dire = useMessage();
   const [corrigee, setCorrigee] = useState<Piece | null>(null);
+  const [aPayer, setAPayer] = useState<Piece | null>(null);
   const [occupees, setOccupees] = useState<ReadonlySet<string>>(new Set());
   const occuper = (id: string, oui: boolean): void =>
     setOccupees((O) => {
@@ -124,7 +127,7 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
               comptePiece(d, p, aujourdhui),
               l.ttc,
               l.tva,
-              l.etiquette?.texte ?? textesPieces.rattacherA,
+              (l.reglement ?? l.etiquette)?.texte ?? textesPieces.rattacherA,
               '',
             ],
             rendu: [
@@ -152,7 +155,7 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
               undefined,
               <span key="p" className="flex flex-wrap items-center gap-1.5">
                 {l.etiquette ? (
-                  <Etiquette e={l.etiquette} />
+                  <Etiquette e={l.reglement ?? l.etiquette} />
                 ) : (
                   <Select
                     aria-label={`Paiement de ${p.name ?? 'ce document'}`}
@@ -172,6 +175,13 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
                   </Select>
                 )}
                 {l.achatCree && <Badge variant="ok">Achat créé</Badge>}
+                {!moi.lecture &&
+                  payable(p) &&
+                  (!l.paiement || l.reglement?.niveau === 'alerte') && (
+                    <Button size="sm" variant="outline" onClick={() => setAPayer(p)}>
+                      {l.paiement ? 'Compléter' : 'Chercher'}
+                    </Button>
+                  )}
               </span>,
               <Actions key="a">
                 <Button
@@ -214,6 +224,9 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
           };
         })}
       />
+      {aPayer && (
+        <FenetrePaiementsPiece key={aPayer.id} piece={aPayer} fermer={() => setAPayer(null)} />
+      )}
       {corrigee && (
         <FenetrePiece key={corrigee.id} piece={corrigee} ia={ia} fermer={() => setCorrigee(null)} />
       )}

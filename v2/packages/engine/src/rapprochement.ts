@@ -277,7 +277,8 @@ export function matchBankTous(d: Dossier, p: Piece): PaiementCandidat[] | null {
  * de second candidat à 5 points près (sauf si le montant est exactement le même).
  */
 export function matchBank(d: Dossier, p: Piece): LigneBanque | null {
-  const C = matchBankTous(d, p);
+  // un paiement décoché à la main ne revient pas tout seul
+  const C = matchBankTous(d, p)?.filter((x) => !p.ecartes?.includes(x.b.id));
   if (!C || !C.length) return null;
   const best = C[0] as PaiementCandidat;
   if (best.s < 100) return null;

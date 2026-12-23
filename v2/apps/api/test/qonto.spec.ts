@@ -735,6 +735,7 @@ describe('synchronisation Qonto', () => {
     };
     // le vrai rapprochement revient (un test a pu le remplacer)
     Reflect.deleteProperty(rapprochement, 'rapprocher');
+    Reflect.deleteProperty(rapprochement, 'relierSignales');
     await etatAvant();
     await poser('main', dossierVide());
   });
@@ -765,6 +766,8 @@ describe('synchronisation Qonto', () => {
       appli.reseau.recuperer = faux.recuperer;
       let rapprochements = 0;
       rapprochement.rapprocher = () => Promise.resolve(rapprochements++);
+      // la v1 ne gardait que le premier paiement d'une facture : la suite est vérifiée plus bas
+      rapprochement.relierSignales = () => Promise.resolve();
       const reponse = enJson(await service.synchroniser('main', jeu.full));
 
       const nom = `graine ${graine}`;
@@ -1122,6 +1125,56 @@ describe('synchronisation Qonto', () => {
       ),
     ).toBe(true);
     expect(complet.appels.some((a) => a.url.includes('updated_at_from'))).toBe(false);
+  });
+
+  it('une facture payée par deux opérations dans Qonto est reliée aux deux, même à quelques centimes près', async () => {
+    const s = simple();
+    const [compte] = s.comptes;
+    const operation = (id: string, amount: number, jour: string): OperationQonto => ({
+      id,
+      side: 'debit',
+      amount,
+      settled_at: `2026-03-${jour}T09:00:00.000Z`,
+      clean_counterparty_name: 'Bois Inventés',
+      operation_type: 'direct_debit',
+    });
+    s.operations[compte?.id as string] = [
+      operation('tx-a', 60, '02'),
+      operation('tx-b', 40, '09'),
+      operation('tx-c', 40, '10'),
+    ];
+    s.factures = [
+      {
+        id: 'inv-bois',
+        status: 'paid',
+        total_amount: { value: '100.03' },
+        total_tax_amount: { value: '16.67' },
+        total_amount_excluding_taxes: { value: '83.36' },
+        supplier_name: 'Bois Inventés',
+        invoice_number: 'B-12',
+        issue_date: '2026-03-01',
+        attachment_id: 'att-2',
+        matched_transactions: [{ transaction_id: 'tx-a' }, { transaction_id: 'tx-b' }],
+      },
+    ];
+    appli.reseau.recuperer = fauxQonto(s).recuperer;
+    expect(await service.synchroniser('main', false)).toMatchObject({ ok: true, factures: 1 });
+    const d = await lire('main');
+    const [piece] = d.pieces;
+    const [achat] = d.achats;
+    expect(d.achats).toHaveLength(1);
+    expect(achat).toMatchObject({ fournisseur: 'Bois Inventés', ht: 83.36, tva: 16.67 });
+    expect(piece).toMatchObject({ bankId: 'qtx-a', achatId: achat?.id, ttc: 100.03 });
+    const lien = { type: 'buy', id: achat?.id };
+    expect(d.banque.map((b) => [b.id, b.lien, b.justif?.pieceId])).toEqual([
+      ['qtx-a', lien, piece?.id],
+      ['qtx-b', lien, piece?.id],
+      ['qtx-c', null, undefined],
+    ]);
+    // la fois suivante : rien ne change
+    await service.synchroniser('main', true);
+    expect((await lire('main')).achats).toEqual(d.achats);
+    expect((await lire('main')).banque).toEqual(d.banque);
   });
 
   it('une ligne déjà importée du relevé CSV est complétée, pas doublée', async () => {

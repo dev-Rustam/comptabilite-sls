@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.spec.ts'],
+    setupFiles: ['test/souffler.ts'],
     // la v1 lit la date du jour à l'heure locale : on fixe le fuseau de l'utilisateur
     env: { TZ: 'Europe/Paris' },
     testTimeout: 60_000,

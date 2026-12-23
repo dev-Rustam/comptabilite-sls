@@ -2,14 +2,14 @@
 
 import {
   type Achat,
-  TYPES,
   achatAModifier,
   enregistrerAchat,
   messagesAchat,
   nouvelAchat,
-  supprimer,
+  supprimerAchat,
   ttcAchat,
   tvaProposee,
+  TYPES,
 } from '@compta/engine';
 import { useState } from 'react';
 import { BoutonSupprimer, Grille } from '@/components/outils';
@@ -32,7 +32,7 @@ interface ProduitSaisi {
 
 /** Création ou modification d'un achat (`buyForm` de la v1). */
 export function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer: () => void }) {
-  const { societeId, d, aujourdhui, valider, enregistrer } = useDossier();
+  const { societeId, d, aujourdhui, valider } = useDossier();
   const dire = useMessage();
   const [depart] = useState(() => nouvelAchat(aujourdhui));
   const a: Partial<Achat> = achat ?? depart;
@@ -257,10 +257,7 @@ export function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer
             achat && (
               <BoutonSupprimer
                 supprimer={async () => {
-                  if (await enregistrer([supprimer('achats', achat.id)])) {
-                    dire(messagesAchat.supprime);
-                    fermer();
-                  }
+                  if (await valider(supprimerAchat(d, achat))) fermer();
                 }}
               />
             )

@@ -5,21 +5,16 @@ import {
   type ControleDetaille,
   type EcranPieces,
   type ElementControle,
-  EXPLICATIONS,
   doublonSupprimable,
   elementsControle,
   encaissementsFacture,
   encaissementsPossibles,
-  buyT,
+  EXPLICATIONS,
   invT,
   messagesControles,
-  paiementsAchat,
-  paiementsPossiblesAchat,
   proposerEncaissements,
-  proposerPaiementsAchat,
   recu,
   relierEncaissements,
-  relierPaiementsAchat,
   retirerPiece,
   supprimerDoublon,
   textesPieces,
@@ -36,6 +31,7 @@ import { BoutonFichiers, BoutonSupprimer } from '@/components/outils';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
+import { FenetrePaiementsAchat, FenetrePaiementsPiece } from '@/components/reglement';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -47,7 +43,15 @@ const LOT = 50;
 
 /** La fenêtre de correction ouverte par-dessus la liste. */
 interface Correction {
-  quoi: 'classer' | 'piece' | 'achat' | 'paiement' | 'encaissement' | 'relance' | 'virement';
+  quoi:
+    | 'classer'
+    | 'piece'
+    | 'achat'
+    | 'paiement'
+    | 'paiement-facture'
+    | 'encaissement'
+    | 'relance'
+    | 'virement';
   id: string;
 }
 
@@ -71,18 +75,11 @@ function FenetreCorrection({ c, ia, fermer }: { c: Correction; ia: boolean; ferm
     }
     case 'paiement': {
       const a = trouver(d.achats);
-      return a ? (
-        <ChoixPaiements
-          titre={`Paiement de l'achat · ${a.fournisseur ?? ''}`}
-          du={buyT(a).paye}
-          quoi="Total de l'achat"
-          propositions={proposerPaiementsAchat(d, a)}
-          possibles={paiementsPossiblesAchat(d, a)}
-          depart={paiementsAchat(d, a).map((b) => b.id)}
-          valider={(ids) => valider(relierPaiementsAchat(d, a, ids))}
-          fermer={fermer}
-        />
-      ) : null;
+      return a ? <FenetrePaiementsAchat achat={a} fermer={fermer} /> : null;
+    }
+    case 'paiement-facture': {
+      const p = trouver(d.pieces);
+      return p ? <FenetrePaiementsPiece piece={p} fermer={fermer} /> : null;
     }
     case 'encaissement': {
       const f = trouver(d.factures);
@@ -152,7 +149,10 @@ function BoutonsCorrection({
     case 'non-classees':
       return bouton('classer', 'Classer');
     case 'sans-paiement':
-      return bouton('piece', 'Choisir le paiement');
+      return [
+        bouton('paiement-facture', 'Chercher le paiement'),
+        bouton('piece', 'Corriger', true),
+      ];
     case 'a-saisir':
       return bouton('piece', 'Taper le montant');
     case 'achats-impayes':

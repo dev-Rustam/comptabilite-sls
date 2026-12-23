@@ -24,6 +24,18 @@ import { useDossier } from '@/lib/client/dossier';
 /** Au-delà, la liste demande de préciser la recherche. */
 const MAXIMUM = 40;
 
+/** « Ces 2 paiements font 100,00 € : il manque 0,03 €. » */
+function ditGroupe(
+  du: Nombre,
+  L: readonly LigneBanque[],
+  montant: (b: LigneBanque) => number,
+): string {
+  const E = ecartPaiements(du, L, montant);
+  return `Ces ${L.length} paiements font ${eur(E.total)} : ${
+    E.ecart ? E.etiquette.texte.toLowerCase() : 'le compte est bon'
+  }.`;
+}
+
 /**
  * Choisir le ou les paiements de la banque qui paient quelque chose. Les
  * propositions sont en haut avec leurs raisons, la recherche porte sur tous
@@ -38,6 +50,7 @@ export function ChoixPaiements({
   depart,
   retirable = depart.length > 0,
   montant = paye,
+  groupe,
   valider,
   fermer,
   children,
@@ -55,6 +68,8 @@ export function ChoixPaiements({
   retirable?: boolean;
   /** Le montant compté pour une ligne : ce qui est payé, ou ce qui est reçu pour un encaissement. */
   montant?: (b: LigneBanque) => number;
+  /** Des paiements dont le total tombe juste, ou presque : à cocher d'un clic. */
+  groupe?: readonly LigneBanque[] | null;
   /** Enregistre le choix ; rend vrai si c'est fait. */
   valider: (ids: string[]) => Promise<boolean>;
   fermer: () => void;
@@ -69,17 +84,23 @@ export function ChoixPaiements({
     () => new Map(propositions.map((p) => [p.b.id, p.raisons])),
     [propositions],
   );
+  const coches = useMemo(() => possibles.filter((b) => choisis.has(b.id)), [possibles, choisis]);
+  const E = ecartPaiements(du, coches, montant);
+  // un paiement coché, il manque quelque chose : ceux qui font exactement le reste
+  const complements = useMemo(
+    () =>
+      coches.length && E.ecart > 0
+        ? possibles.filter((b) => !choisis.has(b.id) && Math.abs(montant(b) - E.ecart) < 0.005)
+        : [],
+    [coches, E.ecart, possibles, choisis, montant],
+  );
   const lignes = useMemo(() => {
     if (recherche.trim()) return chercherLignes(possibles, recherche);
-    // les paiements déjà cochés restent visibles, puis viennent les propositions
+    // les paiements cochés restent visibles, puis ceux qui complètent, puis les propositions
     const proposes = propositions.map((p) => p.b);
-    const deja = possibles.filter(
-      (b) => depart.includes(b.id) && !proposes.some((p) => p.id === b.id),
-    );
-    return [...deja, ...proposes];
-  }, [recherche, possibles, propositions, depart]);
-  const coches = possibles.filter((b) => choisis.has(b.id));
-  const E = ecartPaiements(du, coches, montant);
+    const devant = [...coches, ...complements].filter((b) => !proposes.includes(b));
+    return [...devant, ...proposes];
+  }, [recherche, possibles, propositions, coches, complements]);
 
   const basculer = (id: string): void =>
     setChoisis((C) => {
@@ -114,6 +135,17 @@ export function ChoixPaiements({
             ? 'Paiements qui peuvent correspondre. Coche le bon, ou plusieurs.'
             : 'Aucun paiement ne correspond tout seul : cherche-le par son nom, son montant ou sa date.'}
       </p>
+      {groupe && !coches.length && !recherche.trim() && (
+        <p
+          className="bg-muted mt-0 mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md px-3.5 py-2.5"
+          data-testid="groupe-propose"
+        >
+          <span>{ditGroupe(du, groupe, montant)}</span>
+          <Button size="sm" onClick={() => setChoisis(new Set(groupe.map((b) => b.id)))}>
+            Les cocher
+          </Button>
+        </p>
+      )}
       <ul
         className="border-border m-0 max-h-[42vh] list-none overflow-auto border p-0 empty:hidden"
         data-testid="choix-paiements"
@@ -134,6 +166,7 @@ export function ChoixPaiements({
                   <span className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
                     {frDate(b.date)}
                     {classement && <span>· {classement}</span>}
+                    {complements.includes(b) && <Badge variant="ok">complète le total</Badge>}
                     {raisons.get(b.id)?.map((r) => (
                       <Badge key={r} variant="ok">
                         {r}
