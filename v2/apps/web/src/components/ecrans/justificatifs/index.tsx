@@ -30,15 +30,16 @@ import { Liste } from '@/components/liste';
 import { BoutonFichiers, BoutonSupprimer, Etiquette } from '@/components/outils';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Card, Vide } from '@/components/ui/card';
+import { Vide } from '@/components/ui/card';
 import { Select } from '@/components/ui/input';
 import { Actions } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, adresseFichier, appel, cheminSociete } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
 import { useTelechargement } from '@/lib/client/telechargement';
-import { adresseOnglet, adressePage } from '@/lib/types';
+import { adressePage } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { Controles } from './controles';
 import { ACCEPTE_JUSTIFICATIFS, useDepot } from './depot';
 import { DetailPiece } from './detail-piece';
 import { FenetrePiece } from './fenetre-piece';
@@ -428,30 +429,6 @@ function SansFacture({ E }: { E: EcranPieces }) {
   );
 }
 
-function Controles({ E }: { E: EcranPieces }) {
-  const { societeId } = useDossier();
-  return (
-    <>
-      <Card className="mt-0">
-        <h3>Ce qui ne concorde pas</h3>
-        <ul className="m-0 list-disc pl-5" data-testid="controles">
-          {E.controles.length ? (
-            E.controles.map((c) => (
-              <li key={c.txt} className={c.lvl === 'bad' ? 'alerte' : undefined}>
-                <Link href={adresseOnglet(societeId, c.go)} className="text-inherit">
-                  {c.txt}
-                </Link>
-              </li>
-            ))
-          ) : (
-            <li>{textesPieces.toutConcorde}</li>
-          )}
-        </ul>
-      </Card>
-    </>
-  );
-}
-
 /**
  * Onglet Justificatifs : les factures déposées, les dépenses sans facture, ce
  * qui ne concorde pas, les encaissements, et la page de chaque document.
@@ -498,7 +475,7 @@ export function EcranJustificatifs({ chemin }: { chemin: readonly string[] }) {
       ]}
     >
       {page === 'sans-facture' && <SansFacture E={E} />}
-      {page === 'controles' && <Controles E={E} />}
+      {page === 'controles' && <Controles E={E} ia={ia} />}
       {page === 'ventes' && (
         <>
           <h2>Factures de vente et encaissements</h2>

@@ -1,13 +1,18 @@
 'use client';
 
 import { Dialog as DialogPrimitive } from 'radix-ui';
+import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+
+/** Les fenêtres ouvertes, de la première à celle du dessus. */
+const ouvertes: { fermer: () => void }[] = [];
 
 /**
  * Fenêtre de saisie de la v1 : fond assombri, panneau de 760 px au plus, qui
  * défile s'il est plus haut que l'écran. Elle se ferme avec Échap ou d'un clic
- * à côté.
+ * à côté. Quand une fenêtre en recouvre une autre, seule celle du dessus se
+ * ferme, même si Échap est pressée à l'instant où elle s'ouvre.
  */
 function Fenetre({
   titre,
@@ -23,8 +28,26 @@ function Fenetre({
   /** Pour les grands tableaux (aperçu d'un bulletin, d'un relevé). */
   large?: boolean;
 }) {
+  const fenetre = useRef({ fermer });
+  useLayoutEffect(() => {
+    fenetre.current.fermer = fermer;
+  }, [fermer]);
+  useLayoutEffect(() => {
+    if (!ouverte) return;
+    const f = fenetre.current;
+    ouvertes.push(f);
+    return () => {
+      ouvertes.splice(ouvertes.indexOf(f), 1);
+    };
+  }, [ouverte]);
+
   return (
-    <DialogPrimitive.Root open={ouverte} onOpenChange={(o) => !o && fermer()}>
+    <DialogPrimitive.Root
+      open={ouverte}
+      onOpenChange={(o) => {
+        if (!o) (ouvertes.at(-1) ?? fenetre.current).fermer();
+      }}
+    >
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 flex items-start justify-center overflow-auto bg-black/45 px-3 py-[max(4vh,16px)]">
           <DialogPrimitive.Content

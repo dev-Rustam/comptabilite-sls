@@ -304,6 +304,23 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
 - **La société principale** peut garder `QONTO_LOGIN` et `QONTO_SECRET_KEY` dans les variables
   d'environnement ; une clé saisie dans l'écran passe devant.
 
+### Ce qui ne concorde pas, élément par élément (nouveau, absent de la v1)
+
+- **Justificatifs › À vérifier** : chaque ligne ouvre une fenêtre qui dit ce qui ne va pas, quoi
+  faire, et montre les éléments concernés avec le bouton qui les corrige (joindre la facture,
+  classer, chercher le paiement, relancer…). La liste se met à jour après chaque correction.
+- **Les nombres restent ceux de la v1** : `checks` rend toujours exactement la même chose ;
+  `controlesDetailles` (`packages/engine/src/rapprochement.ts`) y ajoute les éléments, et
+  `packages/engine/src/controles.ts` les textes.
+- **Paiements et encaissements** (`packages/engine/src/liens-paiements.ts`) : on peut relier
+  plusieurs lignes de banque à un achat ou à une facture de vente ; l'écart est affiché. Un acompte
+  ne rend pas la facture payée : il doit manquer au plus l'écart accepté par la v1 (0,2 %, 1 € au
+  plus).
+- **Une opération en double** ne se supprime que si elle vient d'un relevé et n'est reliée à rien.
+  Deux opérations Qonto identiques sont deux vrais paiements.
+- La v1 compte aussi, dans « marquées payées sans encaissement », les factures payées ensemble par
+  un seul virement. Le nombre est gardé, mais la fenêtre dit qu'elles sont en règle.
+
 ### Comment le site parle à l'API
 
 Le navigateur ne parle **qu'au site** ; l'API n'est jamais publiée sur Internet.

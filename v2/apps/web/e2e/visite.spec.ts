@@ -103,47 +103,42 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Les fenêtres de saisie à ouvrir : onglet, partie éventuelle, puis les boutons qui les ouvrent. */
-const FENETRES: readonly (readonly [onglet: string, partie: string, boutons: readonly string[]])[] =
+const FENETRES: readonly (readonly [
+  onglet: string,
+  partie: string,
+  boutons: readonly (string | RegExp)[],
+])[] = [
+  ['Ventes', 'Factures', ['Nouvelle facture', 'Modifier']],
+  ['Ventes', 'Devis', ['Nouveau devis']],
+  ['Ventes', 'Clients', ['Nouveau client', 'Modifier']],
+  ['Achats et imports', '', ['Nouvel achat', 'Modifier']],
+  ['Stock', '', ['Nouveau produit', 'Modifier']],
+  ['Banque', '', ['Ventiler']],
+  ['Justificatifs', '', ['Corriger']],
+  // un contrôle s'ouvre sur ses éléments (le texte de la ligne porte leur nombre)
+  ['Justificatifs', 'À vérifier', [/dépenses? sans facture/]],
   [
-    ['Ventes', 'Factures', ['Nouvelle facture', 'Modifier']],
-    ['Ventes', 'Devis', ['Nouveau devis']],
-    ['Ventes', 'Clients', ['Nouveau client', 'Modifier']],
-    ['Achats et imports', '', ['Nouvel achat', 'Modifier']],
-    ['Stock', '', ['Nouveau produit', 'Modifier']],
-    ['Banque', '', ['Ventiler']],
-    ['Justificatifs', '', ['Corriger']],
-    [
-      'Social',
-      'Paie',
-      [
-        'Paramètres de paie',
-        'Nouveau salarié',
-        'Faire le bulletin',
-        'Recopier un bulletin du TESE',
-      ],
-    ],
-    ['Social', 'Retraite et prévoyance', ['Organismes']],
-    ['Social', 'Visites médicales', ['Ajouter une visite', 'Historique']],
-    ['Social', 'Cartes BTP', ['Modifier']],
-    ['Documents', '', ['Ajouter un document', 'Nouvelle version', 'Modifier']],
-    [
-      'Comptabilité',
-      '',
-      [
-        'Ajouter une immobilisation',
-        'Ajouter une écriture',
-        "Bilan d'ouverture",
-        'Plaquette banque',
-      ],
-    ],
-    // (la double authentification de l'administrateur n'est pas touchée)
-    [
-      'Société',
-      'Utilisateurs et sécurité',
-      ['Changer mon mot de passe', 'Journal des connexions', 'Créer un compte'],
-    ],
-    ['Société', 'Infos', ['Ajouter une autre société']],
-  ];
+    'Social',
+    'Paie',
+    ['Paramètres de paie', 'Nouveau salarié', 'Faire le bulletin', 'Recopier un bulletin du TESE'],
+  ],
+  ['Social', 'Retraite et prévoyance', ['Organismes']],
+  ['Social', 'Visites médicales', ['Ajouter une visite', 'Historique']],
+  ['Social', 'Cartes BTP', ['Modifier']],
+  ['Documents', '', ['Ajouter un document', 'Nouvelle version', 'Modifier']],
+  [
+    'Comptabilité',
+    '',
+    ['Ajouter une immobilisation', 'Ajouter une écriture', "Bilan d'ouverture", 'Plaquette banque'],
+  ],
+  // (la double authentification de l'administrateur n'est pas touchée)
+  [
+    'Société',
+    'Utilisateurs et sécurité',
+    ['Changer mon mot de passe', 'Journal des connexions', 'Créer un compte'],
+  ],
+  ['Société', 'Infos', ['Ajouter une autre société']],
+];
 
 /** Nom de fichier d'une capture : « 02-ventes-devis ». */
 const nomCapture = (rang: number, ...mots: string[]): string =>
@@ -437,10 +432,14 @@ async function ouvrirFenetres(
     await ouvrirOnglet(page, onglet);
     await ouvrirPartie(page, onglet, partie);
     for (const bouton of boutons) {
-      const titre = `${partie ? `${onglet} · ${partie}` : onglet} : « ${bouton} »`;
+      const nom = typeof bouton === 'string' ? bouton : bouton.source.replaceAll('?', '');
+      const titre = `${partie ? `${onglet} · ${partie}` : onglet} : « ${nom} »`;
       await page
         .getByRole('main')
-        .getByRole('button', { name: bouton, exact: true })
+        .getByRole(
+          'button',
+          typeof bouton === 'string' ? { name: bouton, exact: true } : { name: bouton },
+        )
         .first()
         .click();
       await expect(fenetre, `la fenêtre ${titre}`).toBeVisible();
@@ -449,7 +448,7 @@ async function ouvrirFenetres(
         expect(await depassements(fenetre), `sur téléphone, la fenêtre ${titre}`).toEqual([]);
         expect(await debordement(page), `sur téléphone, la page sous ${titre}`).toBe(0);
       }
-      await photographier(page, dossier, nomCapture(rang++, onglet, bouton), titre, true);
+      await photographier(page, dossier, nomCapture(rang++, onglet, nom), titre, true);
       await page.keyboard.press('Escape');
       await expect(fenetre).toHaveCount(0);
     }

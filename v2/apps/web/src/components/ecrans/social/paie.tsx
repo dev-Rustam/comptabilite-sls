@@ -464,7 +464,7 @@ function ParametresPaie({ fermer }: { fermer: () => void }) {
 }
 
 /** Retrouver le virement d'un salaire quand il n'a pas été trouvé tout seul. */
-function VirementSalaire({ bulletin, fermer }: { bulletin: Bulletin; fermer: () => void }) {
+export function VirementSalaire({ bulletin, fermer }: { bulletin: Bulletin; fermer: () => void }) {
   const { d, valider } = useDossier();
   const V = useMemo(() => virementsBulletin(d, bulletin), [d, bulletin]);
   const depart = useMemo(() => V.lignes.map((b) => b.id), [V]);

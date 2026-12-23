@@ -404,6 +404,28 @@ export interface Controle {
   n: number;
 }
 
+/** Ce qu'un contrôle regarde. */
+export type CleControle =
+  | 'sans-facture'
+  | 'non-classees'
+  | 'sans-paiement'
+  | 'a-saisir'
+  | 'achats-impayes'
+  | 'ventes-sans-encaissement'
+  | 'retards'
+  | 'paiements-doubles'
+  | 'pieces-doubles'
+  | 'tva'
+  | 'achats-sans-justificatif'
+  | 'salaires';
+
+/** Un contrôle avec les éléments concernés, pour les montrer et les corriger (ajouté par la v2). */
+export interface ControleDetaille extends Controle {
+  cle: CleControle;
+  /** Identifiants des éléments ; pour un doublon, tous ceux qui se ressemblent. */
+  ids: string[];
+}
+
 export interface Controles {
   C: Controle[];
   /** Dépenses de l'année sans facture. */
@@ -418,39 +440,81 @@ const s = (n: number): string => (n > 1 ? 's' : '');
 
 /** Contrôles de cohérence de l'année `y` : ce qui manque et ce qui ne concorde pas. */
 export function checks(d: Dossier, y: number, aujourdhui: string): Controles {
+  const { C, miss, exp } = controlesDetailles(d, y, aujourdhui);
+  return {
+    C: C.map(({ lvl, txt, go, n }) => ({ lvl, txt, go, n })),
+    miss,
+    exp,
+    att: resultat(d, y).att,
+  };
+}
+
+/** Les groupes d'éléments qui ont la même clé, à partir de deux. */
+function doublons<T>(L: readonly T[], cle: (x: T) => string): T[][] {
+  const groupes = new Map<string, T[]>();
+  for (const x of L) {
+    const k = cle(x);
+    const g = groupes.get(k);
+    if (g) g.push(x);
+    else groupes.set(k, [x]);
+  }
+  return [...groupes.values()].filter((g) => g.length > 1);
+}
+
+/** Les mêmes contrôles que `checks`, avec les éléments concernés par chacun. */
+export function controlesDetailles(
+  d: Dossier,
+  y: number,
+  aujourdhui: string,
+): { C: ControleDetaille[]; miss: LigneBanque[]; exp: LigneBanque[] } {
   const t = aujourdhui;
-  const C: Controle[] = [];
-  const add = (lvl: Controle['lvl'], txt: string, go: Controle['go'], n: number): void => {
-    if (n) C.push({ lvl, txt, go, n });
+  const C: ControleDetaille[] = [];
+  const add = (
+    cle: CleControle,
+    lvl: Controle['lvl'],
+    txt: string,
+    go: Controle['go'],
+    n: number,
+    elements: readonly { id: string }[],
+  ): void => {
+    if (n) C.push({ lvl, txt, go, n, cle, ids: elements.map((x) => x.id) });
   };
   const exp = d.banque.filter((b) => inYear(b.date, y) && needsJustif(b));
   const miss = exp.filter((b) => !bankJustified(d, b));
   add(
+    'sans-facture',
     'bad',
     `${miss.length} dépense${s(miss.length)} sans facture en ${y} (${eur(miss.reduce((acc, b) => acc - num(b.montant), 0))})`,
     'pieces',
     miss.length,
+    miss,
   );
   const unc = d.banque.filter((b) => inYear(b.date, y) && !b.lien);
   add(
+    'non-classees',
     'bad',
     `${unc.length} ligne${s(unc.length)} de banque non classée${s(unc.length)}`,
     'banque',
     unc.length,
+    unc,
   );
   const orph = d.pieces.filter((p) => p.status === 'lue' && p.sens !== 'vente' && !p.bankId);
   add(
+    'sans-paiement',
     'warn',
     `${orph.length} facture${s(orph.length)} reçue${s(orph.length)} sans paiement trouvé dans la banque`,
     'pieces',
     orph.length,
+    orph,
   );
   const err = d.pieces.filter((p) => p.status === 'erreur' || p.status === 'a_saisir');
   add(
+    'a-saisir',
     'warn',
     `${err.length} document${s(err.length)} dont il faut taper le montant`,
     'pieces',
     err.length,
+    err,
   );
   const linkedBuy = new Set(
     d.banque.flatMap((b) => (b.lien && b.lien.type === 'buy' ? [b.lien.id] : [])),
@@ -459,83 +523,94 @@ export function checks(d: Dossier, y: number, aujourdhui: string): Controles {
     (a) => inYear(a.date, y) && !linkedBuy.has(a.id) && daysBetween(t, a.date) > 30,
   );
   add(
+    'achats-impayes',
     'warn',
     `${unpaidBuy.length} achat${s(unpaidBuy.length)} saisi${s(unpaidBuy.length)} sans paiement relié en banque depuis plus de 30 jours`,
     'achats',
     unpaidBuy.length,
+    unpaidBuy,
   );
   const linkedInv = new Set(
     d.banque.flatMap((b) => (b.lien && b.lien.type === 'inv' ? [b.lien.id] : [])),
   );
   const paidNoBank = d.factures.filter((f) => f.payee && !linkedInv.has(f.id));
   add(
+    'ventes-sans-encaissement',
     'warn',
     `${paidNoBank.length} facture${s(paidNoBank.length)} client marquée${s(paidNoBank.length)} payée${s(paidNoBank.length)} sans encaissement retrouvé en banque`,
     'ventes',
     paidNoBank.length,
+    paidNoBank,
   );
   const late = d.factures.filter((f) => !f.payee && f.echeance && f.echeance < t);
   add(
+    'retards',
     'bad',
     `${late.length} facture${s(late.length)} client en retard de paiement`,
     'ventes',
     late.length,
+    late,
   );
-  const seen = new Map<string, number>();
-  let dup = 0;
-  d.banque
-    .filter((b) => inYear(b.date, y))
-    .forEach((b) => {
-      const k = b.date + '|' + b.montant + '|' + b.libelle;
-      const n = (seen.get(k) || 0) + 1;
-      seen.set(k, n);
-      if (n === 2) dup++;
-    });
+  const memes = doublons(
+    d.banque.filter((b) => inYear(b.date, y)),
+    (b) => b.date + '|' + b.montant + '|' + b.libelle,
+  );
+  const dup = memes.length;
   add(
+    'paiements-doubles',
     'warn',
     `${dup} paiement${s(dup)} en double possible${s(dup)} (même jour, même montant, même libellé)`,
     'banque',
     dup,
+    memes.flat(),
   );
-  const pk = new Map<string, number>();
-  let dupP = 0;
-  d.pieces
-    .filter((p) => p.status === 'lue' && p.numero)
-    .forEach((p) => {
-      const k = keyOf(p.fournisseur) + '|' + p.numero;
-      const n = (pk.get(k) || 0) + 1;
-      pk.set(k, n);
-      if (n === 2) dupP++;
-    });
-  add('warn', `${dupP} facture${s(dupP)} déposée${s(dupP)} deux fois`, 'pieces', dupP);
+  const deposees = doublons(
+    d.pieces.filter((p) => p.status === 'lue' && p.numero),
+    (p) => keyOf(p.fournisseur) + '|' + p.numero,
+  );
+  const dupP = deposees.length;
+  add(
+    'pieces-doubles',
+    'warn',
+    `${dupP} facture${s(dupP)} déposée${s(dupP)} deux fois`,
+    'pieces',
+    dupP,
+    deposees.flat(),
+  );
   const badTva = d.achats.filter(
     (a) =>
       inYear(a.date, y) && a.type !== 'import' && num(a.ht) > 0 && num(a.tva) > num(a.ht) * 0.205,
   );
   add(
+    'tva',
     'warn',
     `${badTva.length} achat${s(badTva.length)} avec une TVA supérieure à 20 %`,
     'achats',
     badTva.length,
+    badTva,
   );
   const noJ = d.achats.filter((a) => inYear(a.date, y) && !a.justif);
   add(
+    'achats-sans-justificatif',
     'warn',
     `${noJ.length} achat${s(noJ.length)} saisi${s(noJ.length)} sans justificatif`,
     'achats',
     noJ.length,
+    noJ,
   );
   const payNo = d.paie.filter((x) => {
     const mois = x.mois;
     return mois && +mois.slice(0, 4) === y && !virementsBulletin(d, x).lignes.length;
   });
   add(
+    'salaires',
     'warn',
     `${payNo.length} salaire${s(payNo.length)} sans virement retrouvé`,
     'paie',
     payNo.length,
+    payNo,
   );
-  return { C, miss, exp, att: resultat(d, y).att };
+  return { C, miss, exp };
 }
 
 /** Le bandeau de l'onglet Justificatifs : part des dépenses justifiées et ce qui manque. */
@@ -544,14 +619,14 @@ export function justifResume(
   y: number,
   aujourdhui: string,
 ): {
-  K: Controles;
+  K: ReturnType<typeof controlesDetailles>;
   /** Part des dépenses justifiées, en %. */
   pct: number;
   texte: string;
   /** Dépenses sans facture, les plus grosses d'abord. */
   manquantes: LigneBanque[];
 } {
-  const K = checks(d, y, aujourdhui);
+  const K = controlesDetailles(d, y, aujourdhui);
   const tot = K.exp.length;
   const ok = tot - K.miss.length;
   const pct = tot ? Math.round((ok / tot) * 100) : 100;
