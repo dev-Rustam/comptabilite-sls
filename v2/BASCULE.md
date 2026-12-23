@@ -65,15 +65,15 @@ La v2 a donc **sa propre base PostgreSQL et son propre Redis**. Elle ne partage 
 Page **Environment Variables**. Coolify y a déjà créé les variables que la v2 attend. Les trois
 premières du tableau sont obligatoires : Coolify refuse de déployer tant qu'elles sont vides.
 
-| Nom                               | Valeur                                                                                                                                                         |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`               | Le mot de passe de la base : une trentaine de lettres et de chiffres au hasard, sans autre signe. Tu n'auras jamais à le taper.                                |
-| `AUTH_SECRET`                     | Le secret de l'application : au moins 32 caractères au hasard. **Ne le change plus jamais ensuite** : il protège les connexions et la double authentification. |
-| `COMPTA_PASSWORD`                 | Le mot de passe de l'administrateur principal, 10 caractères au moins. Mets le même que dans la v1 : tu n'en auras qu'un à retenir.                            |
-| `COMPTA_2FA`                      | Coolify propose `0`. Mets `1` si la v1 a `COMPTA_2FA=1` (double authentification activée).                                                                     |
-| `COMPTA_INSCRIPTION`              | Coolify propose `1`. Mets `0` si la v1 a `COMPTA_INSCRIPTION=0` (création de compte fermée).                                                                   |
-| `ANTHROPIC_API_KEY`               | La même que dans la v1 si tu utilises la lecture par l'IA (et `ANTHROPIC_MODEL` si la v1 l'a). Sinon, laisse vide.                                             |
-| `QONTO_LOGIN`, `QONTO_SECRET_KEY` | **Laisse vide pour l'instant.** Tu les mettras le jour de la bascule.                                                                                          |
+| Nom                               | Valeur                                                                                                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POSTGRES_PASSWORD`               | Le mot de passe de la base : une trentaine de lettres et de chiffres au hasard, sans autre signe. Tu n'auras jamais à le taper.                                                |
+| `AUTH_SECRET`                     | Le secret de l'application : au moins 32 caractères au hasard. **Ne le change plus jamais ensuite** : il protège les connexions, la double authentification et les clés Qonto. |
+| `COMPTA_PASSWORD`                 | Le mot de passe de l'administrateur principal, 10 caractères au moins. Mets le même que dans la v1 : tu n'en auras qu'un à retenir.                                            |
+| `COMPTA_2FA`                      | Coolify propose `0`. Mets `1` si la v1 a `COMPTA_2FA=1` (double authentification activée).                                                                                     |
+| `COMPTA_INSCRIPTION`              | Coolify propose `1`. Mets `0` si la v1 a `COMPTA_INSCRIPTION=0` (création de compte fermée).                                                                                   |
+| `ANTHROPIC_API_KEY`               | La même que dans la v1 si tu utilises la lecture par l'IA (et `ANTHROPIC_MODEL` si la v1 l'a). Sinon, laisse vide.                                                             |
+| `QONTO_LOGIN`, `QONTO_SECRET_KEY` | **Laisse vide pour l'instant.** Tu les mettras le jour de la bascule.                                                                                                          |
 
 Pour fabriquer les deux premières valeurs, tape sur le VPS `openssl rand -hex 24` (mot de passe
 de la base), puis `openssl rand -base64 32` (secret de l'application), et copie ce qui s'affiche.
@@ -317,7 +317,9 @@ pendant l'opération.
 9. **Efface la copie** : recolle le bloc [Efface la copie](#7-efface-la-copie).
 10. **Branche la banque sur la v2**, si tu utilises Qonto : dans les **Environment Variables** de
     la v2, mets `QONTO_LOGIN` et `QONTO_SECRET_KEY` (les mêmes que dans la v1). Ils seront pris en
-    compte au point suivant.
+    compte au point suivant. Ou bien laisse-les vides, et saisis la clé dans la v2 une fois la
+    bascule finie : **Société › Connexions**. C'est là aussi que chaque autre société connecte
+    son propre compte Qonto.
 11. **Donne l'adresse de la v1 à la v2**, dans cet ordre :
     - dans la v1, page **Domains** : remplace `compta.tondomaine.fr` par
       `v1.compta.tondomaine.fr`. La v1 reste arrêtée : cela sert seulement à libérer son

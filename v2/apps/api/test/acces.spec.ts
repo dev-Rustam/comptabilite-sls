@@ -103,6 +103,10 @@ const ECRITURE = [
   'POST /societes/:societeId/banque/releve',
   'POST /societes/:societeId/rapprocher',
   'POST /societes/:societeId/qonto/synchroniser',
+  // la clé Qonto d'une société : jamais relue, seulement ajoutée, testée ou retirée
+  'PUT /societes/:societeId/qonto/cle',
+  'DELETE /societes/:societeId/qonto/cle',
+  'POST /societes/:societeId/qonto/tester',
 ];
 
 const REFUS_SOCIETE = { error: 'forbidden', message: "Tu n'as pas accès à cette société" };
@@ -348,7 +352,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
   it('un compte d’une autre société ne lit et n’écrit rien, sur aucune route d’une société', async () => {
     const avant = await etat();
     const visees = de([...LECTURE, ...ECRITURE]);
-    expect(visees.length).toBe(32);
+    expect(visees.length).toBe(35);
     for (const { nom, visiteur } of voisins) {
       for (const route of visees) {
         const r = await essai(visiteur, route, a);

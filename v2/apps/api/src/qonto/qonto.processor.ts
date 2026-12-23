@@ -4,17 +4,22 @@ import { QontoService, type ReponseSynchro } from './qonto.service';
 import { Ouvrier } from '../taches/ouvrier';
 
 /**
- * L'ouvrier de la file `qonto`. Une seule synchronisation tourne à la fois
- * (le service y veille) : une deuxième demande reçoit tout de suite
- * « Synchronisation déjà en cours », comme en v1 — d'où deux places ici.
+ * L'ouvrier de la file `qonto`. Une seule synchronisation tourne à la fois pour
+ * une société (le service y veille) : une deuxième demande reçoit tout de suite
+ * « Synchronisation déjà en cours », comme en v1. Quatre places : une société
+ * lente à synchroniser ne fait pas attendre les autres.
  */
-@Processor('qonto', { concurrency: 2 })
+@Processor('qonto', { concurrency: 4 })
 export class QontoProcessor extends Ouvrier {
   constructor(private readonly qonto: QontoService) {
     super();
   }
 
-  process(job: Job<{ full?: boolean }>): Promise<ReponseSynchro> {
-    return this.qonto.synchroniser(job.data.full === true);
+  /** Une société donnée, ou toutes celles qui sont reliées (le rendez-vous des 30 minutes). */
+  async process(job: Job<{ societeId?: string; full?: boolean }>): Promise<ReponseSynchro | null> {
+    const { societeId, full } = job.data;
+    if (societeId) return this.qonto.synchroniser(societeId, full === true);
+    await this.qonto.synchroniserTout(full === true);
+    return null;
   }
 }

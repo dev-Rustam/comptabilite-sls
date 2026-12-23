@@ -4,12 +4,17 @@ import {
   aujourdhui,
   autreNavigateur,
   choixSociete,
+  compteInvente,
   connecter,
+  deposer,
   dit,
   expect,
   hasard,
+  inscrire,
   nouvelleSociete,
   ouvrirOnglet,
+  ouvrirPage,
+  releve,
   silence,
   societeOuverte,
   test,
@@ -67,22 +72,14 @@ test.describe('société', () => {
       'SAS, société par actions simplifiée',
     );
     await expect(page.getByLabel('Code APE / NAF')).toHaveValue('46.69B');
-    await expect(page.getByLabel('Convention collective (pour les bulletins)')).toHaveValue(
-      'Commerces de gros (IDCC 573)',
+    await expect(page.getByTestId('convention-trouvee')).toContainText(
+      'Code APE 46.69B : convention collective Commerces de gros (IDCC 573)',
     );
     const infogreffe = page.getByRole('link', {
       name: /Vérifier sur Infogreffe \(SIREN 123456789/,
     });
     await expect(infogreffe).toHaveAttribute('href', /^https:\/\/www\.infogreffe\.fr\//);
     await expect(infogreffe).toHaveAttribute('rel', /noopener/);
-
-    // la convention collective, avec les taux de prévoyance de la v1
-    const convention = page.getByTestId('convention');
-    await expect(convention).toContainText(
-      'Code APE 46.69B : convention collective Commerces de gros (IDCC 573)',
-    );
-    await expect(convention).toContainText('0,62 % du salaire brut (60 % employeur, 40 % salarié)');
-    await expect(convention).toContainText('Prévoyance cadres : 1,50 % de la tranche 1');
 
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await dit(page, 'Informations enregistrées');
@@ -91,6 +88,18 @@ test.describe('société', () => {
     );
     // le nom change aussi dans la liste des sociétés
     await expect(choixSociete(page).locator('option:checked')).toHaveText('NÉGOCE DES PARCOURS');
+
+    // la convention collective, dans la page Paie, avec les taux de prévoyance de la v1
+    await page.getByRole('link', { name: 'Société › Paie' }).click();
+    await expect(page.getByLabel('Convention collective (pour les bulletins)')).toHaveValue(
+      'Commerces de gros (IDCC 573)',
+    );
+    const convention = page.getByTestId('convention');
+    await expect(convention).toContainText(
+      'Code APE 46.69B : convention collective Commerces de gros (IDCC 573)',
+    );
+    await expect(convention).toContainText('0,62 % du salaire brut (60 % employeur, 40 % salarié)');
+    await expect(convention).toContainText('Prévoyance cadres : 1,50 % de la tranche 1');
 
     // un clic applique les taux aux salariés : le net devient celui de la v1
     await silence(page);
@@ -110,6 +119,7 @@ test.describe('société', () => {
     const nom = `Parcours Comptes ${hasard()}`;
     const societe = await nouvelleSociete(page, nom);
     await ouvrirOnglet(page, 'Société');
+    await ouvrirPage(page, 'Société', 'Utilisateurs et sécurité');
     const comptes = page.getByTestId('comptes');
 
     // l'administrateur crée le compte, rattaché à cette société seulement
@@ -150,7 +160,14 @@ test.describe('société', () => {
     expect(journal.statut).toBe(200);
     // … mais ni l'écran ni l'API ne le laissent modifier
     await ouvrirOnglet(comptable.page, 'Société');
+    await ouvrirPage(comptable.page, 'Société', 'Utilisateurs et sécurité');
+    await expect(comptable.page.getByTestId('securite')).toBeVisible();
     await expect(comptable.page.getByTestId('comptes')).toHaveCount(0);
+    // la connexion à la banque se voit, sans pouvoir y toucher
+    await ouvrirPage(comptable.page, 'Société', 'Connexions');
+    await expect(comptable.page.getByTestId('etat-qonto')).toContainText('Pas encore connectée');
+    await expect(comptable.page.getByRole('form', { name: 'Connecter Qonto' })).toHaveCount(0);
+    await ouvrirPage(comptable.page, 'Société', 'Infos');
     await comptable.page.getByLabel('Nom de la société').fill('Nom changé par le comptable');
     await comptable.page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await dit(comptable.page, 'Accès en lecture seule');
@@ -172,6 +189,94 @@ test.describe('société', () => {
     await expect(comptable.page).toHaveURL(/\/connexion/);
     expect(comptable.erreurs).toEqual([]);
     await comptable.contexte.close();
+  });
+
+  test('un client connecte son Qonto depuis Société › Connexions, et change chaque page à part', async ({
+    page,
+  }) => {
+    await inscrire(page, compteInvente('Atelier des Connexions'));
+    await ouvrirOnglet(page, 'Banque');
+    await page.getByRole('link', { name: 'Connecter Qonto' }).click();
+    const formulaire = page.getByRole('form', { name: 'Connecter Qonto' });
+
+    // aucun appel ne part vers le vrai Qonto : le navigateur reçoit des réponses inventées
+    // (l'enregistrement et le chiffrement de la clé sont vérifiés par les tests de l'API)
+    let etat: object = { configure: false, enCours: false };
+    let refuser = true;
+    const recu: unknown[] = [];
+    await page.route(/\/societes\/[a-z0-9]+\/qonto(\/.*)?$/, (route) => {
+      const demande = route.request();
+      const comptes = [{ nom: 'Compte courant', iban: 'FR76…1234', solde: 1500.5 }];
+      if (demande.method() === 'GET') return route.fulfill({ json: etat });
+      if (demande.method() === 'DELETE') {
+        etat = { configure: false, enCours: false };
+        return route.fulfill({ json: { ok: true } });
+      }
+      if (demande.method() === 'PUT') {
+        recu.push(demande.postDataJSON());
+        if (refuser) return route.fulfill({ json: { ok: false, error: 'Qonto refuse cette clé' } });
+        etat = {
+          configure: true,
+          enCours: false,
+          source: 'societe',
+          login: 'atelier-1234',
+          depuis: '2026-03-10T09:00:00.000Z',
+          comptes,
+        };
+      }
+      return route.fulfill({ json: { ok: true, comptes } });
+    });
+
+    await formulaire.getByLabel('Identifiant (login)').fill('atelier-1234');
+    await formulaire.getByLabel('Clé secrète').fill('cle-inventee');
+    await formulaire.getByRole('button', { name: 'Tester et connecter' }).click();
+    await expect(page.getByTestId('essai-qonto')).toHaveText('Qonto refuse cette clé');
+    // la saisie reste là pour être corrigée
+    await expect(formulaire.getByLabel('Identifiant (login)')).toHaveValue('atelier-1234');
+    refuser = false;
+    await formulaire.getByRole('button', { name: 'Tester et connecter' }).click();
+    await dit(page, 'Qonto est connecté');
+    expect(recu.at(-1)).toEqual({ login: 'atelier-1234', secret: 'cle-inventee' });
+    await expect(page.getByTestId('essai-qonto')).toContainText('Compte courant FR76…1234');
+    const cle = page.getByTestId('cle-qonto');
+    await expect(cle).toContainText('Organisation atelier-1234, reliée le 10/03/2026');
+    await expect(formulaire).toHaveCount(0);
+
+    await cle.getByRole('button', { name: 'Tester la connexion' }).click();
+    await expect(page.getByTestId('essai-qonto')).toContainText('La connexion fonctionne.');
+    await cle.getByRole('button', { name: 'Retirer la clé' }).click();
+    await cle.getByRole('button', { name: 'Confirmer : retirer la clé' }).click();
+    await expect(formulaire).toBeVisible();
+
+    // les autres pages enregistrent leurs champs sans toucher à ceux des voisines
+    const enregistrer = async (nom: string): Promise<void> => {
+      await page
+        .getByRole('form', { name: nom })
+        .getByRole('button', { name: 'Enregistrer', exact: true })
+        .click();
+      await dit(page, 'Informations enregistrées');
+    };
+    await ouvrirPage(page, 'Société', 'Comptes bancaires');
+    await page.getByLabel('IBAN').fill('FR76 0000 0000 0000 0000 0001 234');
+    await enregistrer('Compte bancaire');
+    await ouvrirPage(page, 'Société', 'Facturation');
+    await page.getByLabel('Préfixe des devis').fill('DEV-');
+    await silence(page);
+    await enregistrer('Facturation');
+    await page.reload();
+    await expect(page.getByLabel('Préfixe des devis')).toHaveValue('DEV-');
+    await ouvrirPage(page, 'Société', 'Comptes bancaires');
+    await expect(page.getByLabel('IBAN')).toHaveValue('FR76 0000 0000 0000 0000 0001 234');
+    // un relevé s'importe aussi d'ici
+    await deposer(
+      page.getByTestId('import-banque'),
+      'releve.csv',
+      'text/csv',
+      releve([['CB FOURNITURES DE BUREAU', '-45,90']]),
+    );
+    await dit(page, /1 ligne ajoutée/);
+    await page.getByRole('link', { name: 'Banque › Relevés bancaires' }).click();
+    await expect(page.getByTestId('liste-releves')).toBeVisible();
   });
 
   test('chaque société s’ouvre dans un nouvel onglet du navigateur', async ({ page, context }) => {

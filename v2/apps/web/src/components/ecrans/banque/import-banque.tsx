@@ -14,6 +14,8 @@ import {
   messagesImport,
   remplacer,
 } from '@compta/engine';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -23,6 +25,7 @@ import { Table, Td, Th } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, appel, cheminSociete } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
+import { adressePage } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /** Nombre de lignes envoyées d'un coup pendant un import. */
@@ -160,12 +163,24 @@ interface AffichageQonto {
   texte: string;
   bouton: string | null;
   occupe: boolean;
+  /** Pas encore de clé : le bouton mène à Société › Connexions. */
+  aConnecter?: boolean;
 }
+
+const A_CONNECTER: AffichageQonto = {
+  texte:
+    'Pas encore connectée. Ajoute la clé de cette société : tes paiements, justificatifs et factures fournisseurs arriveront tout seuls.',
+  bouton: null,
+  occupe: false,
+  aConnecter: true,
+};
 
 /** Connexion Qonto : où elle en est, et « Synchroniser maintenant ». */
 export function ConnexionQonto() {
-  const { societeId, recharger } = useDossier();
+  const { societeId, moi, recharger } = useDossier();
   const dire = useMessage();
+  const chemin = usePathname();
+  const connexions = adressePage(societeId, 'societe', 'connexions');
   const [etat, setEtat] = useState<AffichageQonto>({
     texte: 'Vérification…',
     bouton: null,
@@ -177,11 +192,15 @@ export function ConnexionQonto() {
   useEffect(() => {
     let actif = true;
     let bientot: ReturnType<typeof setTimeout> | undefined;
+    let enCours = false;
     const lire = (): void => {
       appel<EtatQonto>(cheminSociete(societeId, '/qonto'))
         .then((j) => {
           if (!actif) return;
-          setEtat(etatQonto(j, Date.now()));
+          setEtat(j.configure ? etatQonto(j, Date.now()) : A_CONNECTER);
+          // une synchronisation vient de finir : ses opérations apparaissent
+          if (enCours && !j.enCours) void recharger();
+          enCours = !!j.enCours;
           // pendant une synchronisation, l'état est relu toutes les 4 secondes
           if (j.enCours) bientot = setTimeout(lire, 4000);
         })
@@ -196,7 +215,7 @@ export function ConnexionQonto() {
       clearTimeout(bientot);
       clearInterval(rythme);
     };
-  }, [societeId]);
+  }, [societeId, recharger]);
 
   const synchroniser = async (): Promise<void> => {
     setSynchro(true);
@@ -226,6 +245,11 @@ export function ConnexionQonto() {
         {etat.bouton && (
           <Button disabled={etat.occupe || synchro} onClick={() => void synchroniser()}>
             {synchro ? 'Synchronisation…' : etat.bouton}
+          </Button>
+        )}
+        {etat.aConnecter && !moi.lecture && chemin !== connexions && (
+          <Button asChild>
+            <Link href={connexions}>Connecter Qonto</Link>
           </Button>
         )}
       </div>

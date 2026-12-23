@@ -131,7 +131,8 @@ services:
       COMPTA_PASSWORD: ${COMPTA_PASSWORD:?}
       COMPTA_INSCRIPTION: ${COMPTA_INSCRIPTION:-1}
       COMPTA_2FA: ${COMPTA_2FA:-0}
-      # facultatif : banque Qonto, et lecture des justificatifs par l'IA
+      # facultatif : banque Qonto de la société principale (les autres saisissent leur clé dans
+      # Société › Connexions), et lecture des justificatifs par l'IA
       QONTO_LOGIN: ${QONTO_LOGIN:-}
       QONTO_SECRET_KEY: ${QONTO_SECRET_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}

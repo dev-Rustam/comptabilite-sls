@@ -7,6 +7,7 @@ import {
   expect,
   inscrire,
   ouvrirOnglet,
+  ouvrirPage,
   refus,
   silence,
   test,
@@ -24,6 +25,7 @@ test('sessions : déconnecter les autres appareils, changer de mot de passe, jou
 
   // « Déconnecter tous mes autres appareils » : l'autre appareil tombe, celui-ci reste connecté
   await ouvrirOnglet(page, 'Société');
+  await ouvrirPage(page, 'Société', 'Utilisateurs et sécurité');
   const securite = page.getByTestId('securite');
   await securite.getByRole('button', { name: 'Déconnecter tous mes autres appareils' }).click();
   await dit(page, 'Tous tes autres appareils sont déconnectés');
@@ -76,6 +78,7 @@ test('sessions : déconnecter les autres appareils, changer de mot de passe, jou
   await expect(securite.getByRole('button', { name: 'Journal des connexions' })).toHaveCount(0);
   await connecter(autre.page);
   await ouvrirOnglet(autre.page, 'Société');
+  await ouvrirPage(autre.page, 'Société', 'Utilisateurs et sécurité');
   await autre.page
     .getByTestId('securite')
     .getByRole('button', { name: 'Journal des connexions' })

@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
-import { Configuration } from '../config/configuration';
 import { ErreurApi } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
 import { CODE_DOSSIER_CHANGE, DossierService } from '../dossier/dossier.service';
@@ -9,7 +8,6 @@ import { TYPES, contenuConforme } from '../fichiers/signatures';
 import { PrismaService } from '../prisma/prisma.service';
 import { RapprochementService } from '../rapprochement/rapprochement.service';
 import { RedisService } from '../redis/redis.service';
-import { SOCIETE_PRINCIPALE } from '../societes/societes.service';
 import { Taches } from '../taches/taches';
 import {
   type BilanQonto,
@@ -32,7 +30,8 @@ import {
   parisDate,
   passageQonto,
 } from './qonto';
-import { ErreurQonto, QontoClient } from './qonto.client';
+import { type AppelsQonto, ErreurQonto, QontoClient } from './qonto.client';
+import { QontoCles, type SourceCle } from './qonto.cles';
 
 /** Marque des écritures faites par la synchronisation. */
 export const ORIGINE_QONTO = 'qonto';
@@ -40,8 +39,8 @@ export const ORIGINE_QONTO = 'qonto';
 /** Toutes les 30 minutes, comme en v1. */
 const INTERVALLE_MS = 30 * 60e3;
 
-/** Le témoin « synchronisation en cours », dans Redis. */
-const CLE_EN_COURS = 'compta:qonto:en-cours';
+/** Le témoin « synchronisation en cours » d'une société, dans Redis. */
+const cleEnCours = (societeId: string): string => 'compta:qonto:en-cours:' + societeId;
 /** Le témoin s'efface seul au bout de ce délai si le serveur s'arrête en pleine synchronisation. */
 const DUREE_TEMOIN_S = 15 * 60;
 
@@ -57,6 +56,11 @@ export interface EtatQonto {
   dernier?: BilanQonto;
   error?: string;
   lastTry?: string;
+  /** D'où vient la clé : saisie pour la société, ou réglée sur le serveur (société principale). */
+  source?: SourceCle;
+  /** L'organisation Qonto reliée, et depuis quand (clé saisie dans le logiciel). */
+  login?: string;
+  depuis?: string;
 }
 
 /** Quand le contenu ne correspond pas au type annoncé, les types qu'on sait reconnaître. */
@@ -82,17 +86,17 @@ const echecDe = (erreur: unknown): EchecQonto => ({
 });
 
 /**
- * Synchronisation avec Qonto (API officielle, clé dans les variables
- * d'environnement) : opérations, TVA, justificatifs joints et factures
- * fournisseurs, toutes les 30 minutes et à la demande. Réglée pour la société
- * principale, comme en v1.
+ * Synchronisation avec Qonto (API officielle) : opérations, TVA, justificatifs
+ * joints et factures fournisseurs, toutes les 30 minutes et à la demande. Chaque
+ * société a sa clé, saisie dans Société › Connexions ; la société principale peut
+ * garder celle des variables d'environnement, comme en v1.
  */
 @Injectable()
 export class QontoService implements OnApplicationBootstrap {
   private readonly journal = new Logger(QontoService.name);
 
   constructor(
-    private readonly configuration: Configuration,
+    private readonly cles: QontoCles,
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly dossiers: DossierService,
@@ -103,32 +107,54 @@ export class QontoService implements OnApplicationBootstrap {
     private readonly taches: Taches,
   ) {}
 
-  get configure(): boolean {
-    return !!this.configuration.qontoAuth;
+  onApplicationBootstrap(): void {
+    if (this.taches.automatique) void this.rendezVous();
   }
 
-  /** Le rendez-vous des 30 minutes : pris si Qonto est connecté, retiré sinon. */
-  onApplicationBootstrap(): void {
-    if (!this.taches.automatique) return;
-    void (
-      this.configure
+  /** Le rendez-vous des 30 minutes : pris si une société est reliée à Qonto, retiré sinon. */
+  private async rendezVous(): Promise<void> {
+    try {
+      await ((
+        await this.cles.societes()
+      ).length
         ? this.taches.programmer('qonto', 'synchro', INTERVALLE_MS, { full: false })
-        : this.taches.deprogrammer('qonto', 'synchro')
-    ).catch((e: unknown) => this.journal.warn(`Rendez-vous Qonto : ${String(e)}`));
+        : this.taches.deprogrammer('qonto', 'synchro'));
+    } catch (e) {
+      this.journal.warn(`Rendez-vous Qonto : ${String(e)}`);
+    }
+  }
+
+  /** Une clé vient d'être ajoutée ou retirée : la première synchronisation part tout de suite. */
+  async cleChangee(societeId: string, ajoutee: boolean): Promise<void> {
+    if (!this.taches.automatique) return;
+    await this.rendezVous();
+    if (ajoutee) await this.taches.lancer('qonto', 'synchro', { societeId, full: true });
+  }
+
+  /** Le passage des 30 minutes : chaque société reliée, l'une après l'autre. */
+  async synchroniserTout(full: boolean): Promise<void> {
+    for (const societeId of await this.cles.societes()) await this.synchroniser(societeId, full);
   }
 
   // ───────────── état ─────────────
 
-  async enCours(): Promise<boolean> {
-    return (await this.redis.client.exists(CLE_EN_COURS)) === 1;
+  async enCours(societeId: string): Promise<boolean> {
+    return (await this.redis.client.exists(cleEnCours(societeId))) === 1;
   }
 
   /** Où en est la connexion à Qonto, pour l'écran Banque. */
   async etat(societeId: string): Promise<EtatQonto> {
-    const enCours = await this.enCours();
-    if (societeId !== SOCIETE_PRINCIPALE) return { configure: false, enCours };
+    const enCours = await this.enCours(societeId);
+    const cle = await this.cles.de(societeId);
+    const base = {
+      configure: !!cle,
+      enCours,
+      ...(cle ? { source: cle.source } : {}),
+      ...(cle?.source === 'societe' ? { login: cle.login, depuis: cle.depuis } : {}),
+    };
+    // (sans clé, le dernier état connu reste rendu : celui repris de la v1, par exemple)
+    if (cle?.auth === null) return { ...base, error: MESSAGES_QONTO.cleIllisible };
     const etat = await this.prisma.qontoEtat.findUnique({ where: { societeId } });
-    const base = { configure: this.configure, enCours };
     if (!etat) return base;
     const reussi = etat.lastSync != null;
     const comptes = reussi
@@ -155,49 +181,64 @@ export class QontoService implements OnApplicationBootstrap {
   // ───────────── synchronisation ─────────────
 
   /**
-   * Synchronise la société principale.
+   * Synchronise une société.
    *
    * @param full tout relire depuis le 1er janvier de l'année précédente, au lieu des derniers jours
    */
-  async synchroniser(full: boolean): Promise<ReponseSynchro> {
-    if (!this.configure) return { ok: false, error: MESSAGES_QONTO.nonConnecte };
+  async synchroniser(societeId: string, full: boolean): Promise<ReponseSynchro> {
+    const cle = await this.cles.de(societeId);
+    if (!cle) return { ok: false, error: MESSAGES_QONTO.nonConnecte };
+    if (cle.auth === null) return { ok: false, error: MESSAGES_QONTO.cleIllisible };
     const jeton = randomBytes(16).toString('hex');
-    if ((await this.redis.client.set(CLE_EN_COURS, jeton, 'EX', DUREE_TEMOIN_S, 'NX')) !== 'OK') {
+    const temoin = cleEnCours(societeId);
+    if ((await this.redis.client.set(temoin, jeton, 'EX', DUREE_TEMOIN_S, 'NX')) !== 'OK') {
       return { ok: false, error: MESSAGES_QONTO.enCours };
     }
     // tant que la synchronisation avance, le témoin reste allumé
     const veille = setInterval(
-      () => void this.temoin('expire', jeton).catch(() => undefined),
+      () => void this.temoin('expire', temoin, jeton).catch(() => undefined),
       60_000,
     );
     const started = this.horloge.maintenant().toISOString();
     try {
-      return await this.passer(full, started);
+      return await this.passer(
+        societeId,
+        this.client.avec(cle.auth),
+        full,
+        started,
+        cle.source === 'societe' ? MESSAGES_QONTO.cleSocieteRefusee : MESSAGES_QONTO.cleRefusee,
+      );
     } catch (erreur) {
       // un imprévu : il est noté comme une erreur de synchronisation, la suivante réessaiera
       const message = erreur instanceof Error ? erreur.message : String(erreur);
       this.journal.error(`Synchro Qonto en échec : ${message}`);
-      await this.noterEchec(message, started).catch(() => undefined);
+      await this.noterEchec(societeId, message, started).catch(() => undefined);
       return { ok: false, error: message };
     } finally {
       clearInterval(veille);
-      await this.temoin('del', jeton).catch(() => undefined);
+      await this.temoin('del', temoin, jeton).catch(() => undefined);
     }
   }
 
   /** Prolonge ou éteint le témoin, seulement s'il est encore le nôtre. */
-  private async temoin(action: 'expire' | 'del', jeton: string): Promise<void> {
+  private async temoin(action: 'expire' | 'del', cle: string, jeton: string): Promise<void> {
     const script =
       action === 'del'
         ? "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
         : "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('expire', KEYS[1], ARGV[2]) else return 0 end";
-    await this.redis.client.eval(script, 1, CLE_EN_COURS, jeton, String(DUREE_TEMOIN_S));
+    await this.redis.client.eval(script, 1, cle, jeton, String(DUREE_TEMOIN_S));
   }
 
-  private async passer(full: boolean, started: string): Promise<ReponseSynchro> {
+  private async passer(
+    societeId: string,
+    qonto: AppelsQonto,
+    full: boolean,
+    started: string,
+    cleRefusee: string,
+  ): Promise<ReponseSynchro> {
     const maintenant = new Date(started);
     const etat = await this.prisma.qontoEtat.findUnique({
-      where: { societeId: SOCIETE_PRINCIPALE },
+      where: { societeId },
     });
     const since = depuis(etat?.lastSync, full);
     const from = debutHistorique(maintenant);
@@ -206,11 +247,11 @@ export class QontoService implements OnApplicationBootstrap {
     const donnees: DonneesQonto = { comptes: [], operations: [] };
     try {
       donnees.comptes =
-        (await this.client.lire<{ bank_accounts?: CompteQonto[] }>('/v2/bank_accounts'))
-          .bank_accounts || [];
+        (await qonto.lire<{ bank_accounts?: CompteQonto[] }>('/v2/bank_accounts')).bank_accounts ||
+        [];
       for (const compte of comptesActifs(donnees.comptes)) {
         donnees.operations.push(
-          await this.client.pages<OperationQonto>(
+          await qonto.pages<OperationQonto>(
             cheminOperations(String(compte.id), since, from),
             'transactions',
           ),
@@ -221,7 +262,7 @@ export class QontoService implements OnApplicationBootstrap {
     }
     if (!donnees.echec) {
       try {
-        donnees.factures = await this.client.pages<FactureQonto>(
+        donnees.factures = await qonto.pages<FactureQonto>(
           cheminFactures(since),
           'supplier_invoices',
         );
@@ -235,43 +276,43 @@ export class QontoService implements OnApplicationBootstrap {
     const telecharges = new Map<string, Telechargement>();
     let resultat: ResultatQonto;
     try {
-      resultat = await this.ecrire(donnees, telecharges, aujourdhui);
+      resultat = await this.ecrire(societeId, qonto, donnees, telecharges, aujourdhui);
     } catch (erreur) {
       // rien n'a été écrit : les fichiers téléchargés ne servent à rien, le prochain passage les reprendra
       for (const t of telecharges.values()) {
-        if (t.ok)
-          await this.fichiers.retirer(SOCIETE_PRINCIPALE, t.fichier.fileId).catch(() => undefined);
+        if (t.ok) await this.fichiers.retirer(societeId, t.fichier.fileId).catch(() => undefined);
       }
       throw erreur;
     }
     // un fichier téléchargé qui ne sert finalement à aucun justificatif n'est pas gardé
     for (const [id, t] of telecharges) {
       if (t.ok && !resultat.utilisees.has(id))
-        await this.fichiers.retirer(SOCIETE_PRINCIPALE, t.fichier.fileId);
+        await this.fichiers.retirer(societeId, t.fichier.fileId);
     }
 
     // 3. l'état, puis le rapprochement
     if (resultat.echec != null) {
-      await this.noterEchec(resultat.echec, started);
-      this.journal.error(`Synchro Qonto en échec : ${resultat.echec}`);
-      return { ok: false, error: resultat.echec };
+      const message = resultat.echec === MESSAGES_QONTO.cleRefusee ? cleRefusee : resultat.echec;
+      await this.noterEchec(societeId, message, started);
+      this.journal.error(`Synchro Qonto en échec : ${message}`);
+      return { ok: false, error: message };
     }
     const { bilan, comptes } = resultat;
     await this.prisma.$transaction([
       this.prisma.qontoEtat.upsert({
-        where: { societeId: SOCIETE_PRINCIPALE },
+        where: { societeId },
         create: {
-          societeId: SOCIETE_PRINCIPALE,
+          societeId,
           lastSync: started,
           error: '',
           dernier: { ...bilan },
         },
         update: { lastSync: started, lastTry: null, error: '', dernier: { ...bilan } },
       }),
-      this.prisma.qontoCompte.deleteMany({ where: { societeId: SOCIETE_PRINCIPALE } }),
+      this.prisma.qontoCompte.deleteMany({ where: { societeId } }),
       this.prisma.qontoCompte.createMany({
         data: comptes.map((c, rang) => ({
-          societeId: SOCIETE_PRINCIPALE,
+          societeId,
           rang,
           nom: c.nom ?? null,
           iban: c.iban,
@@ -279,7 +320,7 @@ export class QontoService implements OnApplicationBootstrap {
         })),
       }),
     ]);
-    await this.rapprochement.rapprocher(SOCIETE_PRINCIPALE);
+    await this.rapprochement.rapprocher(societeId);
     this.journal.log(`Synchro Qonto : ${JSON.stringify(bilan)}`);
     return { ok: true, ...bilan };
   }
@@ -290,12 +331,14 @@ export class QontoService implements OnApplicationBootstrap {
    * calcul est refait sur le dossier à jour.
    */
   private async ecrire(
+    societeId: string,
+    qonto: AppelsQonto,
     donnees: DonneesQonto,
     telecharges: Map<string, Telechargement>,
     aujourdhui: string,
   ): Promise<ResultatQonto> {
     for (let essai = 1; ; essai++) {
-      const { version, dossier } = await this.dossiers.lire(SOCIETE_PRINCIPALE);
+      const { version, dossier } = await this.dossiers.lire(societeId);
       // à blanc : quelles pièces jointes faudra-t-il ?
       const besoins: string[] = [];
       passageQonto(dossier, donnees, {
@@ -306,7 +349,7 @@ export class QontoService implements OnApplicationBootstrap {
         idPiece: () => `pq-a-blanc-${besoins.length}-${Math.random()}`,
         aujourdhui,
       });
-      for (const id of besoins) telecharges.set(id, await this.telecharger(id));
+      for (const id of besoins) telecharges.set(id, await this.telecharger(societeId, qonto, id));
       const resultat = passageQonto(dossier, donnees, {
         fichier: (id) => {
           const t = telecharges.get(id);
@@ -318,7 +361,7 @@ export class QontoService implements OnApplicationBootstrap {
       });
       try {
         if (resultat.modifications.length) {
-          await this.dossiers.appliquer(SOCIETE_PRINCIPALE, resultat.modifications, {
+          await this.dossiers.appliquer(societeId, resultat.modifications, {
             siVersion: version,
             origine: ORIGINE_QONTO,
           });
@@ -332,25 +375,24 @@ export class QontoService implements OnApplicationBootstrap {
   }
 
   /** Garde le message d'erreur et l'heure de l'essai ; le reste de l'état ne bouge pas. */
-  private async noterEchec(message: string, started: string): Promise<void> {
+  private async noterEchec(societeId: string, message: string, started: string): Promise<void> {
     await this.prisma.qontoEtat.upsert({
-      where: { societeId: SOCIETE_PRINCIPALE },
-      create: { societeId: SOCIETE_PRINCIPALE, error: message, lastTry: started },
+      where: { societeId },
+      create: { societeId, error: message, lastTry: started },
       update: { error: message, lastTry: started },
     });
   }
 
-  /** Télécharge une pièce jointe et la range parmi les fichiers de la société principale. */
-  private async telecharger(id: string): Promise<Telechargement> {
+  /** Télécharge une pièce jointe et la range parmi les fichiers de la société. */
+  private async telecharger(
+    societeId: string,
+    qonto: AppelsQonto,
+    id: string,
+  ): Promise<Telechargement> {
     try {
-      const { piece, contenu } = await this.client.pieceJointe(id);
+      const { piece, contenu } = await qonto.pieceJointe(id);
       const ext = extensionVerifiee(extensionQonto(piece), contenu);
-      const depose = await this.fichiers.deposer(
-        SOCIETE_PRINCIPALE,
-        'qonto' + ext,
-        contenu,
-        'qonto',
-      );
+      const depose = await this.fichiers.deposer(societeId, 'qonto' + ext, contenu, 'qonto');
       return { ok: true, fichier: fichierQonto(piece, depose.id, ext) };
     } catch (erreur) {
       return { ok: false, message: erreur instanceof Error ? erreur.message : String(erreur) };

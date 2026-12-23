@@ -4,6 +4,7 @@ import {
   expect,
   inscrire,
   ouvrirOnglet,
+  ouvrirPage,
   refus,
   telecharger,
   test,
@@ -17,6 +18,7 @@ test('double authentification : activation, connexion avec le code, code de seco
   const compte = compteInvente('Atelier Double Clé');
   await inscrire(page, compte);
   await ouvrirOnglet(page, 'Société');
+  await ouvrirPage(page, 'Société', 'Utilisateurs et sécurité');
   const securite = page.getByTestId('securite');
   await expect(securite).toContainText('Double authentification désactivée');
 
@@ -65,6 +67,7 @@ test('double authentification : activation, connexion avec le code, code de seco
 
   // désactivation avec un code de secours
   await ouvrirOnglet(page, 'Société');
+  await ouvrirPage(page, 'Société', 'Utilisateurs et sécurité');
   await securite.getByRole('button', { name: 'Désactiver', exact: true }).click();
   const retrait = page.getByRole('dialog');
   await retrait.getByLabel('Code de ton application ou code de secours').fill(secours[0] ?? '');

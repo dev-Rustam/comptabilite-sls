@@ -12,6 +12,8 @@ export type TypeEvenement =
   | 'compte'
   | 'societe'
   | 'fichier'
+  /** Clé Qonto d'une société ajoutée ou retirée. */
+  | 'qonto'
   /** Reprise des données de la v1 (`scripts/import-v1.ts`). */
   | 'reprise';
 

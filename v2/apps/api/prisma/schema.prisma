@@ -204,6 +204,7 @@ model Societe {
   taux         TauxPaie?
   qonto        QontoEtat?
   qontoComptes QontoCompte[]
+  qontoCle     QontoCle?
   factures     Facture[]
   devis        Devis[]
   achats       Achat[]
@@ -337,6 +338,22 @@ model QontoEtat {
   societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
 
   @@map("qonto_etat")
+}
+
+/// La clé API Qonto d'une société, saisie dans Société › Connexions (v2).
+model QontoCle {
+  societeId String   @id
+  /// Identifiant de l'organisation dans Qonto (il n'est pas secret).
+  login     String
+  /// Clé secrète chiffrée (AES-256-GCM, clé dérivée d'AUTH_SECRET) : jamais rendue par l'API.
+  secret    String
+  /// Qui l'a ajoutée, et quand.
+  par       String?
+  creeLe    DateTime @default(now())
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@map("qonto_cles")
 }
 
 /// Comptes Qonto vus à la dernière synchronisation (IBAN masqué).

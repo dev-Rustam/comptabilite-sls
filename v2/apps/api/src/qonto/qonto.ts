@@ -123,10 +123,13 @@ export interface ResultatQonto {
 }
 
 export const MESSAGES_QONTO = {
-  nonConnecte: "Qonto n'est pas connecté : ajoute QONTO_LOGIN et QONTO_SECRET_KEY dans Coolify.",
+  nonConnecte: "Qonto n'est pas connecté : ajoute sa clé dans Société › Connexions.",
   enCours: 'Synchronisation déjà en cours',
-  autreSociete: 'La synchronisation Qonto est réglée pour la société principale',
   cleRefusee: 'Clé Qonto refusée : vérifie QONTO_LOGIN et QONTO_SECRET_KEY',
+  /** La même chose, pour une clé saisie dans le logiciel. */
+  cleSocieteRefusee: 'Clé Qonto refusée : remets-la dans Société › Connexions',
+  cleIllisible:
+    "La clé Qonto enregistrée n'est plus lisible (le secret du serveur a changé) : remets-la dans Société › Connexions",
   sansLien: 'pièce jointe sans lien',
   telechargement: (statut: number): string => 'téléchargement ' + statut,
   justificatif: (id: string, message: string): string => 'Justificatif ' + id + ' : ' + message,
@@ -194,6 +197,13 @@ export const fichierQonto = (a: PieceJointeQonto, fileId: string, ext: string): 
 /** Les comptes suivis : ni fermés, ni externes. */
 export const comptesActifs = (comptes: CompteQonto[]): CompteQonto[] =>
   comptes.filter((a) => a.status !== 'closed' && !a.is_external_account);
+
+/** Un compte tel qu'on le montre : l'IBAN est masqué. */
+export const compteVu = (a: CompteQonto): CompteVu => ({
+  ...(a.name === undefined ? {} : { nom: a.name }),
+  iban: a.iban ? String(a.iban).slice(0, 4) + '…' + String(a.iban).slice(-4) : '',
+  solde: a.balance != null ? Number(a.balance) : null,
+});
 
 /** Depuis quand relire : trois jours avant la dernière synchronisation réussie (rien pour tout relire). */
 export const depuis = (lastSync: string | null | undefined, full: boolean): string | null =>
@@ -470,11 +480,7 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
   return {
     modifications,
     bilan: res,
-    comptes: act.map((a) => ({
-      ...(a.name === undefined ? {} : { nom: a.name }),
-      iban: a.iban ? String(a.iban).slice(0, 4) + '…' + String(a.iban).slice(-4) : '',
-      solde: a.balance != null ? Number(a.balance) : null,
-    })),
+    comptes: act.map(compteVu),
     echec,
     utilisees,
   };

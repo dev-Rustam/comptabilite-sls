@@ -8,6 +8,7 @@ import {
   expect,
   nouvelleSociete,
   ouvrirOnglet,
+  ouvrirPage,
   releve,
   test,
 } from './outils/parcours';
@@ -42,6 +43,12 @@ test('sur téléphone : les douze onglets s’utilisent sans rien qui dépasse',
     await ouvrirOnglet(page, nom);
     await expect(page.getByRole('main')).not.toBeEmpty();
     expect(await debordement(page), `l'onglet ${nom} dépasse en largeur`).toBe(0);
+  }
+
+  // les pages de Société, menu compris
+  for (const nom of ['Comptes bancaires', 'Connexions', 'Paie', 'Facturation']) {
+    await ouvrirPage(page, 'Société', nom);
+    expect(await debordement(page), `la page ${nom} dépasse en largeur`).toBe(0);
   }
 
   // une liste devient une suite de fiches : chaque valeur garde son titre

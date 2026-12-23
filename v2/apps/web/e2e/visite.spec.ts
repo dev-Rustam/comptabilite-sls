@@ -53,6 +53,14 @@ const PAGES: Readonly<Record<string, readonly string[]>> = {
   'Achats et imports': ['Achats', 'Fournisseurs'],
   Banque: ['Transactions', 'Relevés bancaires', 'Comptes', 'Règles'],
   Justificatifs: ['Factures déposées', 'Dépenses sans facture', 'À vérifier', 'Ventes encaissées'],
+  Société: [
+    'Infos',
+    'Comptes bancaires',
+    'Connexions',
+    'Paie',
+    'Facturation',
+    'Utilisateurs et sécurité',
+  ],
 };
 
 /**
@@ -85,8 +93,13 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
   TVA: ['tableau-tva', 'ca3'],
   Résultat: ['resultat-montant', 'compte-resultat', 'tresorerie'],
   Comptabilité: ['telecharger', 'bilan-actif', 'liasse-a', 'liasse-b', 'liste-balance'],
+  'Société · Infos': ['convention-trouvee'],
+  'Société · Comptes bancaires': [],
+  'Société · Connexions': ['etat-qonto'],
+  'Société · Paie': ['convention', 'exemple-matricule'],
+  'Société · Facturation': [],
   // la liste des comptes arrive après le reste de la page
-  Société: ['securite', 'bilan-societes'],
+  'Société · Utilisateurs et sécurité': ['securite', 'bilan-societes'],
 };
 
 /** Les fenêtres de saisie à ouvrir : onglet, partie éventuelle, puis les boutons qui les ouvrent. */
@@ -126,14 +139,10 @@ const FENETRES: readonly (readonly [onglet: string, partie: string, boutons: rea
     // (la double authentification de l'administrateur n'est pas touchée)
     [
       'Société',
-      '',
-      [
-        'Changer mon mot de passe',
-        'Journal des connexions',
-        'Créer un compte',
-        'Ajouter une autre société',
-      ],
+      'Utilisateurs et sécurité',
+      ['Changer mon mot de passe', 'Journal des connexions', 'Créer un compte'],
     ],
+    ['Société', 'Infos', ['Ajouter une autre société']],
   ];
 
 /** Nom de fichier d'une capture : « 02-ventes-devis ». */
@@ -169,8 +178,12 @@ async function preparer(page: Page): Promise<void> {
     .getByLabel('Retrouver ta société par son SIRET ou SIREN')
     .fill(ENTREPRISE_INVENTEE.siret);
   await expect(page.getByText("Rempli d'après le registre officiel des entreprises")).toBeVisible();
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await dit(page, 'Informations enregistrées');
+  await ouvrirPage(page, 'Société', 'Comptes bancaires');
   await page.getByLabel('Solde du compte bancaire (€)').fill('5000');
   await page.getByLabel('À la date du').fill(`${annee()}-01-01`);
+  await silence(page);
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await dit(page, 'Informations enregistrées');
 

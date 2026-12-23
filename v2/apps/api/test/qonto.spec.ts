@@ -700,8 +700,12 @@ describe('synchronisation Qonto', () => {
     });
   };
   const etat = async (): Promise<Record<string, unknown>> => {
-    const { configure, enCours, ...reste } = await service.etat('main');
-    expect({ configure, enCours }).toEqual({ configure: true, enCours: false });
+    const { configure, enCours, source, ...reste } = await service.etat('main');
+    expect({ configure, enCours, source }).toEqual({
+      configure: true,
+      enCours: false,
+      source: 'serveur',
+    });
     return enJson(reste);
   };
   const lire = async (societeId: string): Promise<Dossier> =>
@@ -761,7 +765,7 @@ describe('synchronisation Qonto', () => {
       appli.reseau.recuperer = faux.recuperer;
       let rapprochements = 0;
       rapprochement.rapprocher = () => Promise.resolve(rapprochements++);
-      const reponse = enJson(await service.synchroniser(jeu.full));
+      const reponse = enJson(await service.synchroniser('main', jeu.full));
 
       const nom = `graine ${graine}`;
       expect(reponse, nom).toEqual(ancienne.reponse);
@@ -914,6 +918,7 @@ describe('synchronisation Qonto', () => {
     expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({
       configure: true,
       enCours: false,
+      source: 'serveur',
     });
     const faux = fauxQonto(simple());
     appli.reseau.recuperer = faux.recuperer;
@@ -1036,6 +1041,7 @@ describe('synchronisation Qonto', () => {
     expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({
       configure: true,
       enCours: false,
+      source: 'serveur',
       lastSync: '2026-03-15T10:30:00.000Z',
       comptes: [{ nom: 'Compte principal', iban: 'FR76…1234', solde: 1500.5 }],
       dernier: { nouvelles: 4, misesAJour: 0, justificatifs: 1, factures: 1, erreurs: [] },
@@ -1057,7 +1063,7 @@ describe('synchronisation Qonto', () => {
 
   it('la fois suivante : seulement ce qui a bougé depuis trois jours avant la dernière synchronisation, sans doublon', async () => {
     appli.reseau.recuperer = fauxQonto(simple()).recuperer;
-    await service.synchroniser(false);
+    await service.synchroniser('main', false);
     const avant = await lire('main');
     // l'utilisateur classe une opération ; Qonto, lui, corrige une note
     await ecrire('main', [
@@ -1076,7 +1082,7 @@ describe('synchronisation Qonto', () => {
     appli.horloge.fixe = new Date('2026-03-15T11:00:00.000Z');
     const faux = fauxQonto(s);
     appli.reseau.recuperer = faux.recuperer;
-    expect(await service.synchroniser(false)).toEqual({
+    expect(await service.synchroniser('main', false)).toEqual({
       ok: true,
       nouvelles: 0,
       misesAJour: 4,
@@ -1133,7 +1139,7 @@ describe('synchronisation Qonto', () => {
       },
     ]);
     appli.reseau.recuperer = fauxQonto(simple()).recuperer;
-    expect(await service.synchroniser(false)).toMatchObject({
+    expect(await service.synchroniser('main', false)).toMatchObject({
       ok: true,
       nouvelles: 3,
       misesAJour: 1,
@@ -1168,6 +1174,7 @@ describe('synchronisation Qonto', () => {
     expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({
       configure: true,
       enCours: true,
+      source: 'serveur',
     });
     expect((await admin.post('/societes/main/qonto/synchroniser').expect(200)).body).toEqual({
       ok: false,
@@ -1188,7 +1195,7 @@ describe('synchronisation Qonto', () => {
 
   it('clé refusée : le message de la v1, et l’état d’avant est gardé', async () => {
     appli.reseau.recuperer = fauxQonto(simple()).recuperer;
-    await service.synchroniser(false);
+    await service.synchroniser('main', false);
     const avant = await lire('main');
     appli.horloge.fixe = new Date('2026-03-15T11:00:00.000Z');
     const faux = fauxQonto({ ...simple(), pannes: { comptes: 401 } });
@@ -1202,6 +1209,7 @@ describe('synchronisation Qonto', () => {
     expect((await admin.get('/societes/main/qonto').expect(200)).body).toEqual({
       configure: true,
       enCours: false,
+      source: 'serveur',
       lastSync: '2026-03-15T10:30:00.000Z',
       comptes: [{ nom: 'Compte principal', iban: 'FR76…1234', solde: 1500.5 }],
       dernier: { nouvelles: 4, misesAJour: 0, justificatifs: 1, factures: 1, erreurs: [] },
@@ -1210,7 +1218,7 @@ describe('synchronisation Qonto', () => {
     });
     // la synchronisation suivante efface l'erreur
     appli.reseau.recuperer = fauxQonto(simple()).recuperer;
-    await service.synchroniser(false);
+    await service.synchroniser('main', false);
     expect(await etat()).toMatchObject({ error: '' });
     expect(await etat()).not.toHaveProperty('lastTry');
   });
@@ -1224,7 +1232,7 @@ describe('synchronisation Qonto', () => {
     s.pannes = { operations: { 'compte-2': 500 } };
     const faux = fauxQonto(s);
     appli.reseau.recuperer = faux.recuperer;
-    expect(await service.synchroniser(false)).toEqual({
+    expect(await service.synchroniser('main', false)).toEqual({
       ok: false,
       error: 'Qonto 500 sur /v2/transactions : {"message":"indisponible"}',
     });
@@ -1242,7 +1250,7 @@ describe('synchronisation Qonto', () => {
     // la fois suivante, tout rentre sans doublon
     delete s.pannes;
     appli.reseau.recuperer = fauxQonto(s).recuperer;
-    expect(await service.synchroniser(false)).toEqual({
+    expect(await service.synchroniser('main', false)).toEqual({
       ok: true,
       nouvelles: 1,
       misesAJour: 4,
@@ -1260,7 +1268,7 @@ describe('synchronisation Qonto', () => {
     ] as const) {
       await poser('main', dossierVide());
       appli.reseau.recuperer = fauxQonto({ ...simple(), pannes: { factures: statut } }).recuperer;
-      expect(await service.synchroniser(false)).toEqual({
+      expect(await service.synchroniser('main', false)).toEqual({
         ok: true,
         nouvelles: 4,
         misesAJour: 0,
@@ -1273,7 +1281,7 @@ describe('synchronisation Qonto', () => {
 
   it('Qonto injoignable : un message en français, et rien n’est perdu', async () => {
     appli.reseau.recuperer = () => Promise.reject(new TypeError('fetch failed'));
-    expect(await service.synchroniser(false)).toEqual({
+    expect(await service.synchroniser('main', false)).toEqual({
       ok: false,
       error: 'Qonto ne répond pas, réessaie plus tard',
     });
@@ -1290,23 +1298,23 @@ describe('synchronisation Qonto', () => {
       () =>
         Promise.resolve(new Response('trop de demandes', { status: 429, headers: entetes }));
     appli.reseau.recuperer = lent({ 'retry-after': '7' });
-    expect(await service.synchroniser(false)).toEqual({
+    expect(await service.synchroniser('main', false)).toEqual({
       ok: false,
       error: 'Qonto 429 sur /v2/bank_accounts : trop de demandes',
     });
     expect(pauses).toEqual([7000, 7000]);
     pauses = [];
     appli.reseau.recuperer = lent({});
-    await service.synchroniser(false);
+    await service.synchroniser('main', false);
     expect(pauses).toEqual([5000, 5000]);
     pauses = [];
     appli.reseau.recuperer = lent({ 'retry-after': '86400' });
-    await service.synchroniser(false);
+    await service.synchroniser('main', false);
     expect(pauses).toEqual([120_000, 120_000]);
     // un seul ralentissement : la synchronisation aboutit
     pauses = [];
     appli.reseau.recuperer = fauxQonto({ ...simple(), ralentis: ['/v2/transactions'] }).recuperer;
-    expect(await service.synchroniser(false)).toMatchObject({ ok: true, nouvelles: 4 });
+    expect(await service.synchroniser('main', false)).toMatchObject({ ok: true, nouvelles: 4 });
     expect(pauses).toEqual([2000]);
   });
 
@@ -1362,7 +1370,7 @@ describe('synchronisation Qonto', () => {
     const faux = fauxQonto(s);
     appli.reseau.recuperer = faux.recuperer;
     const avant = await appli.prisma.fichier.count();
-    expect(await service.synchroniser(false)).toEqual({
+    expect(await service.synchroniser('main', false)).toEqual({
       ok: true,
       nouvelles: 1,
       misesAJour: 0,
@@ -1426,7 +1434,7 @@ describe('synchronisation Qonto', () => {
     });
     appli.reseau.recuperer = faux.recuperer;
     const fichiersAvant = await appli.prisma.fichier.count();
-    expect(await service.synchroniser(false)).toMatchObject({
+    expect(await service.synchroniser('main', false)).toMatchObject({
       ok: true,
       nouvelles: 3,
       misesAJour: 1,
@@ -1450,7 +1458,7 @@ describe('synchronisation Qonto', () => {
 
   it('Qonto est réglé pour la société principale ; chacun ne voit que ce à quoi il a droit', async () => {
     appli.reseau.recuperer = fauxQonto(simple()).recuperer;
-    await service.synchroniser(false);
+    await service.synchroniser('main', false);
     const faux = fauxQonto(simple());
     appli.reseau.recuperer = faux.recuperer;
 
@@ -1474,7 +1482,7 @@ describe('synchronisation Qonto', () => {
     });
     expect((await client.post(`/societes/${temoin}/qonto/synchroniser`).expect(200)).body).toEqual({
       ok: false,
-      error: 'La synchronisation Qonto est réglée pour la société principale',
+      error: "Qonto n'est pas connecté : ajoute sa clé dans Société › Connexions.",
     });
 
     // lecture seule sur la société principale : il voit l'état, il ne lance rien
@@ -1573,11 +1581,11 @@ describe('sans identifiants Qonto', () => {
     });
     expect((await admin.post('/societes/main/qonto/synchroniser').expect(200)).body).toEqual({
       ok: false,
-      error: "Qonto n'est pas connecté : ajoute QONTO_LOGIN et QONTO_SECRET_KEY dans Coolify.",
+      error: "Qonto n'est pas connecté : ajoute sa clé dans Société › Connexions.",
     });
-    expect(await appli.app.get(QontoService).synchroniser(true)).toEqual({
+    expect(await appli.app.get(QontoService).synchroniser('main', true)).toEqual({
       ok: false,
-      error: "Qonto n'est pas connecté : ajoute QONTO_LOGIN et QONTO_SECRET_KEY dans Coolify.",
+      error: "Qonto n'est pas connecté : ajoute sa clé dans Société › Connexions.",
     });
     expect(appels).toEqual([]);
 
