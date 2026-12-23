@@ -86,11 +86,13 @@ test.describe('création de compte', () => {
     await client.page.goto(`/s/${voisine}`);
     await expect(client.page.getByRole('heading', { name: 'Page introuvable' })).toBeVisible();
     await client.page.goto(`/s/${sienne}/societe`);
-    await expect(client.page.getByTestId('securite')).toBeVisible();
-    await expect(client.page.getByTestId('comptes')).toHaveCount(0);
+    await expect(client.page.getByRole('form', { name: 'Infos de la société' })).toBeVisible();
     await expect(
       client.page.getByRole('button', { name: 'Ajouter une autre société' }),
     ).toHaveCount(0);
+    await ouvrirPage(client.page, 'Société', 'Utilisateurs et sécurité');
+    await expect(client.page.getByTestId('securite')).toBeVisible();
+    await expect(client.page.getByTestId('comptes')).toHaveCount(0);
 
     // le même e-mail ne peut pas servir deux fois
     const troisieme = await autreNavigateur(browser);
