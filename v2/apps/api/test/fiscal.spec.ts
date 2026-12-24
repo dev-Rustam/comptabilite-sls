@@ -385,6 +385,20 @@ describe('dossier fiscal : enregistrement', () => {
         },
         { genre: 'societe', nom: 'HOLDING EXEMPLE', forme: 'SARL', siren: '111222333', parts: 50 },
       ],
+      reponses: [
+        { annee: 2026, cle: 'amendes', texte: 'oui', montant: 135.5, source: 'propose' },
+        { annee: 2026, cle: 'dons', texte: 'non', source: 'saisie' },
+        { annee: 2026, cle: 'case:A068', montant: -1200, source: 'saisie' },
+      ],
+      filiales: [
+        {
+          nom: 'Filiale Fictive',
+          forme: 'SAS',
+          siren: '444555666',
+          pourcentage: 33.33,
+          pays: 'France',
+        },
+      ],
     };
     const ouverture: Ouverture = {
       annee: 2026,

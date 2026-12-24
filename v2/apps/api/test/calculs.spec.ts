@@ -11,6 +11,9 @@ import {
   docZipNom,
   exportFec,
   exportTableau,
+  liasseComplete,
+  lignesLiasse,
+  messagesLiasseComplete,
 } from '@compta/engine';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CALCULS, NOMS_CALCULS, type Periode, calculer } from '../src/calculs/calculs';
@@ -221,7 +224,13 @@ describe('calculs et téléchargements', () => {
         [2025, 0],
       ] as const) {
         for (const x of EXPORTS) {
-          const attendu = exportTableau(d, x, annee, trimestre);
+          const L = x === 'liasse' ? liasseComplete(d, annee) : null;
+          const attendu =
+            x !== 'liasse'
+              ? exportTableau(d, x, annee, trimestre)
+              : L
+                ? { ok: true as const, nom: `liasse-2033-${annee}.csv`, lignes: lignesLiasse(d, L) }
+                : { ok: false as const, erreur: messagesLiasseComplete.avant };
           const url = `/societes/${id}/exports/${x}?annee=${annee}&trimestre=${trimestre}`;
           const r = await octets(admin.get(`${url}&format=csv`));
           const json = await admin.get(`${url}&format=json`);
@@ -285,9 +294,10 @@ describe('calculs et téléchargements', () => {
           const refus = JSON.parse(corps.toString('utf8')) as { error: string; message: string };
           expect(refus.error).toBe('export');
           expect(refus.message).toMatch(/^Pas de /);
-          const tableau = (EXPORTS as readonly string[]).includes(x)
-            ? exportTableau(d, x as (typeof EXPORTS)[number], annee, 0)
-            : null;
+          const tableau =
+            x !== 'liasse' && (EXPORTS as readonly string[]).includes(x)
+              ? exportTableau(d, x as (typeof EXPORTS)[number], annee, 0)
+              : null;
           if (tableau && !tableau.ok) expect(refus.message).toBe(tableau.erreur);
           continue;
         }

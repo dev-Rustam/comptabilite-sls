@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  type LigneLiasse,
   controleOuverture,
   ecranBilan,
   enregistrerOuverture,
@@ -9,16 +8,19 @@ import {
   eur,
   ficheOuverture,
   fichePlaquette,
+  liasseComplete,
   mentionDuBilan,
   num,
   ouvYear,
   pasDeBilan,
   preparerPlaquette,
+  tableauxLiasse,
   textesPlaquette,
 } from '@compta/engine';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Grille } from '@/components/outils';
+import { TableauDeLiasse } from '@/components/ecrans/societe/liasse';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
@@ -171,38 +173,17 @@ export function Plaquette({ fermer }: { fermer: () => void }) {
   );
 }
 
-function LignesLiasse({ lignes }: { lignes: LigneLiasse[] }) {
-  return lignes.map((l) => {
-    const Ligne = l.total ? LigneTotal : 'tr';
-    return (
-      <Ligne key={l.ligne}>
-        <Td>
-          <b>{l.ligne}</b>
-        </Td>
-        <Td>{l.libelle}</Td>
-        <Td droite>{l.montant}</Td>
-      </Ligne>
-    );
-  });
-}
-
-const TITRES_LIASSE = (
-  <thead>
-    <tr>
-      <Th>Ligne</Th>
-      <Th>Rubrique</Th>
-      <Th droite>Montant (€)</Th>
-    </tr>
-  </thead>
-);
-
-/** Le bilan au 31 décembre, puis la liasse fiscale 2033-A et 2033-B. */
+/** Le bilan au 31 décembre, puis les sept tableaux de la liasse fiscale. */
 export function BilanEtLiasse({ plaquette }: { plaquette: () => void }) {
   const { d, y, societeId } = useDossier();
   const telecharger = useTelechargement();
   const [ouverture, setOuverture] = useState(false);
   const E = useMemo(() => ecranBilan(d, y), [d, y]);
   const F = useMemo(() => etatFiscal(d, y), [d, y]);
+  const tableaux = useMemo(() => {
+    const L = liasseComplete(d, y);
+    return L ? tableauxLiasse(d, L) : [];
+  }, [d, y]);
   const exporter = (document: string, format: 'pdf' | 'csv'): void =>
     void telecharger(
       `/exports/${document}?format=${format}&annee=${y}`,
@@ -318,42 +299,27 @@ export function BilanEtLiasse({ plaquette }: { plaquette: () => void }) {
             {F.remplis < F.total ? 'Compléter' : 'Voir'}
           </Link>
         </p>
-        {E && (
-          <>
-            <Grille colonnes={2} className="gap-6">
-              <div>
-                <h3>2033-A · Bilan simplifié</h3>
-                <Table data-testid="liasse-a">
-                  {TITRES_LIASSE}
-                  <tbody>
-                    <tr>
-                      <Td colSpan={3}>
-                        <b>Actif</b> (brut / amortissements)
-                      </Td>
-                    </tr>
-                    <LignesLiasse lignes={E.liasse.actif} />
-                    <tr>
-                      <Td colSpan={3}>
-                        <b>Passif</b>
-                      </Td>
-                    </tr>
-                    <LignesLiasse lignes={E.liasse.passif} />
-                  </tbody>
-                </Table>
-              </div>
-              <div>
-                <h3>2033-B · Compte de résultat simplifié</h3>
-                <Table data-testid="liasse-b">
-                  {TITRES_LIASSE}
-                  <tbody>
-                    <LignesLiasse lignes={E.liasse.resultat} />
-                  </tbody>
-                </Table>
-              </div>
-            </Grille>
-            <p className="note">{E.liasse.note}</p>
-          </>
-        )}
+        {tableaux.map((t) => (
+          <details
+            key={t.lettre}
+            className="border-border border-t py-3"
+            data-testid={'liasse-' + t.lettre.toLowerCase()}
+          >
+            <summary className="cursor-pointer font-semibold">
+              2033-{t.lettre} · {t.titre}
+            </summary>
+            <div className="mt-3">
+              <TableauDeLiasse t={t} />
+            </div>
+          </details>
+        ))}
+        <p className="note">
+          Pour corriger une case ou voir d&apos;où vient un montant :{' '}
+          <Link href={adressePage(societeId, 'societe', 'bilan-liasse', 'tableaux')}>
+            ouvre la liasse dans Société
+          </Link>
+          .
+        </p>
       </Card>
       {ouverture && <BilanOuverture fermer={() => setOuverture(false)} />}
     </>

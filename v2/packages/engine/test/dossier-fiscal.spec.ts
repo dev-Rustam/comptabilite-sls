@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accepterPropositions,
   annualData,
   annualTotals,
   bilanData,
@@ -303,9 +304,10 @@ describe('où en est le dossier', () => {
   it('compte ce qui est rempli et dit ce qui manque', () => {
     let d = societe();
     const E = etatFiscal(d, 2026);
-    expect(E.total).toBe(11);
+    // onze informations et cinq questions
+    expect(E.total).toBe(16);
     expect(E.remplis).toBe(3);
-    expect(E.phrase).toBe('3 informations remplies sur 11');
+    expect(E.phrase).toBe('3 informations remplies sur 16');
     expect(point(d, 'associes').manque).toContain('Dépose les statuts');
 
     d = appliquer(d, ok(enregistrerCapital(d, SAISIE)).modifications);
@@ -346,8 +348,10 @@ describe('où en est le dossier', () => {
         lien: { type: 'other', id: 'frais' },
       },
     ];
+    expect(etatFiscal(d, 2026).remplis).toBe(11);
+    d = appliquer(d, ok(accepterPropositions(d, 2026)).modifications);
     expect(etatFiscal(d, 2026)).toMatchObject({
-      remplis: 11,
+      remplis: 16,
       phrase: 'Tout est rempli.',
       alertes: [],
     });
@@ -358,7 +362,7 @@ describe('où en est le dossier', () => {
   it('une entreprise individuelle n’a ni parts ni associés', () => {
     const d = societe();
     d.cfg.forme = 'EI, entreprise individuelle';
-    expect(etatFiscal(d, 2026).total).toBe(9);
+    expect(etatFiscal(d, 2026).total).toBe(13);
   });
 
   it('prévient quand l’exercice n’est pas l’année civile', () => {

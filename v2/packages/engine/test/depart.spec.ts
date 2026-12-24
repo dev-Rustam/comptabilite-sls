@@ -6,16 +6,20 @@ import {
   departDepuisCases,
   departDepuisIa,
   dossierVide,
+  enregistrerDepart,
   estRefus,
+  liasseComplete,
   lireFec,
   lireLiasse,
   messagesFec,
   messagesLiasse,
   ouvertureDepuisDepart,
   proposerDepart,
+  questionsFiscales,
   type LectureDepart,
   type LectureRefusee,
 } from '../src';
+import { appliquer } from './appliquer';
 
 const lu = (x: LectureDepart | LectureRefusee): LectureDepart => {
   if (estRefus(x)) throw new Error(x.refus);
@@ -105,6 +109,48 @@ describe('lecture du FEC', () => {
     expect(L.tiers).toEqual([
       { compte: '401', code: 'FOUTILS', nom: 'Outils & Cie', montant: 360 },
       { compte: '411', code: 'CDUPONT', nom: 'Dupont SARL', montant: 1200 },
+    ]);
+  });
+
+  it('les immobilisations sont reprises par nature, avec leurs amortissements', () => {
+    const L = lu(
+      lireFec(
+        fec([
+          ['20251231', '101000', 'Capital', '', '', '0', '5000'],
+          ['20251231', '218200', 'Camion', '', '', '4000', '0'],
+          ['20251231', '281820', 'Amortissement', '', '', '0', '1500'],
+          ['20251231', '205000', 'Logiciel', '', '', '600', '0'],
+          ['20251231', '275000', 'Dépôt de garantie', '', '', '900', '0'],
+          ['20251231', '512000', 'Banque', '', '', '1000', '0'],
+        ]),
+      ),
+    );
+    expect(L.reponses).toEqual([
+      {
+        cle: 'immosdepart',
+        choix: 'oui',
+        montants: { 'transport:brut': 4000, 'transport:amort': 1500, 'incorporel:brut': 600 },
+      },
+    ]);
+    // elles sont enregistrées avec le bilan de départ, et gardent leur provenance
+    const R = enregistrerDepart(
+      dossierVide(),
+      'fec',
+      2026,
+      { capital: '5000', immoBrut: '4600', immoAmort: '1500', immoFin: '900', banque: '1000' },
+      [],
+      null,
+      L.reponses,
+    );
+    if (!R.ok) throw new Error(R.message);
+    const d = appliquer(dossierVide(), R.modifications);
+    expect(questionsFiscales(d, 2026).find((q) => q.cle === 'immosdepart')?.reponse).toMatchObject({
+      choix: 'oui',
+      source: 'fec',
+    });
+    const C = liasseComplete(d, 2026)?.cases;
+    expect(['C410', 'C460', 'C550', 'C470', 'C480'].map((c) => C?.get(c)?.montant)).toEqual([
+      600, 4000, 1500, 0, 900,
     ]);
   });
 
@@ -262,6 +308,62 @@ describe('lecture de la liasse 2033-A', () => {
     });
     expect(L.champs.ran?.detail).toBe('cases 134, 136');
     expect(L.champs.autresDettes?.detail).toBe('cases 172, 175');
+  });
+
+  it('lit aussi les immobilisations par nature (2033-C) et les pertes à reporter (2033-D)', () => {
+    const C = page([
+      [200, 800, 'IMMOBILISATIONS – AMORTISSEMENTS – PLUS-VALUES'],
+      [450, 800, 'DGFiP N° 2033-C-SD 2026'],
+      [100, 700, '460'],
+      [130, 700, '2 500'],
+      [200, 700, '462'],
+      [230, 700, '9 000'],
+      [300, 700, '464'],
+      [400, 700, '466'],
+      [430, 700, '11 500'],
+      [100, 690, '470'],
+      [130, 690, '1 000'],
+      [200, 690, '472'],
+      [300, 690, '474'],
+      [400, 690, '476'],
+      [430, 690, '1 000'],
+      [100, 600, '550'],
+      [200, 600, '552'],
+      [230, 600, '4 500'],
+      [300, 600, '554'],
+      [400, 600, '556'],
+      [430, 600, '4 500'],
+    ]);
+    const pertes = (total: string) =>
+      page([
+        [450, 800, 'DGFiP N° 2033-D-SD 2026'],
+        [400, 500, '984'],
+        [430, 500, '2 000'],
+        [400, 490, '860'],
+        [430, 490, '700'],
+        [400, 480, '870'],
+        [430, 480, total],
+      ]);
+    expect(lu(lireLiasse([page(PAGE_A), C, pertes('2 700')])).reponses).toEqual([
+      {
+        cle: 'immosdepart',
+        choix: 'oui',
+        montants: { 'transport:brut': 11500, 'transport:amort': 4500, 'autres:brut': 1000 },
+      },
+      { cle: 'deficits', choix: 'oui', montants: { '': 2700 } },
+    ]);
+    // un total qui ne tombe pas juste n'est pas repris : la question sera posée
+    expect(lu(lireLiasse([page(PAGE_A), pertes('9 999')])).reponses).toEqual([]);
+    expect(lu(lireLiasse([page(PAGE_A)])).reponses).toEqual([]);
+    const sansPerte = page([
+      [450, 800, 'DGFiP N° 2033-D-SD 2026'],
+      [400, 500, '984'],
+      [400, 490, '860'],
+      [400, 480, '870'],
+    ]);
+    expect(lu(lireLiasse([page(PAGE_A), sansPerte])).reponses).toEqual([
+      { cle: 'deficits', choix: 'non', montants: {} },
+    ]);
   });
 
   it('ancien formulaire : la case 169 est la part des comptes courants dans la 172', () => {
