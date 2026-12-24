@@ -30,7 +30,13 @@ import {
   dossierVide,
 } from '../../src';
 import { AUJOURDHUI, chargerV1, type V1 } from './charger';
-import { FACTURES_XML, SIRET_SOCIETE, cii, ubl } from './factures-xml';
+import {
+  FACTURES_UBL_TVA_AUTRE_MONNAIE,
+  FACTURES_XML,
+  SIRET_SOCIETE,
+  cii,
+  ubl,
+} from './factures-xml';
 import { copieJson, hasard, jeuComplet } from './jeux';
 
 /**
@@ -330,6 +336,16 @@ describe('factures électroniques : v2 identique à la v1', () => {
       );
     }
   });
+
+  it.each(FACTURES_UBL_TVA_AUTRE_MONNAIE.map((f) => [f.nom, f] as const))(
+    'écart voulu : TVA lue dans la monnaie de la facture (la v1 lit la première) : %s',
+    (_, f) => {
+      const ancien = v1.appeler<ReturnType<typeof parseEInvoice>>('parseEInvoice', f.xml);
+      expect(ancien).toMatchObject({ tva: f.tvaV1, ht: f.htV1 });
+      // rien d'autre que la TVA (et le HT, s'il en est déduit) ne change
+      expect(parseEInvoice(f.xml, SIRET_SOCIETE)).toEqual({ ...ancien, tva: f.tva, ht: f.ht });
+    },
+  );
 
   it('le jeu d’essai couvre les cas utiles', () => {
     const lus = FACTURES_XML.map((f) => parseEInvoice(f.xml, SIRET_SOCIETE));

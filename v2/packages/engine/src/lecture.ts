@@ -337,7 +337,12 @@ export function parseEInvoice(xmlText: string, siret: unknown): FactureElectroni
     const sup = within(['AccountingSupplierParty', 'Party'], top);
     const cus = within(['AccountingCustomerParty', 'Party'], top);
     const mon = kid('LegalMonetaryTotal');
-    const taxT = kid('TaxTotal');
+    const cur = tx(kid('DocumentCurrencyCode')) || 'EUR';
+    // La TVA peut être donnée une seconde fois, dans la monnaie de la comptabilité
+    // (TaxCurrencyCode) : on lit celle de la monnaie de la facture, sinon la première.
+    // Écart voulu avec la v1, qui lisait toujours la première.
+    const taxes = top.enfants.filter((x) => x.local === 'TaxTotal');
+    const taxT = taxes.find((t) => kid('TaxAmount', t)?.attrs.currencyID === cur) || taxes[0];
     const name = (pa: XmlElement | null): string =>
       pa
         ? tx(
@@ -359,7 +364,7 @@ export function parseEInvoice(xmlText: string, siret: unknown): FactureElectroni
       tva: taxT ? n(tx(kid('TaxAmount', taxT))) : null,
       // comme en v1 : seul le total TTC est lu (pas le « net à payer »)
       ttc: mon ? n(tx(kid('TaxInclusiveAmount', mon))) : null,
-      devise: tx(kid('DocumentCurrencyCode')) || 'EUR',
+      devise: cur,
     };
   }
   if (!o || o.ttc == null) return null;

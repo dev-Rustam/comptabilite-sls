@@ -88,9 +88,16 @@ export function ubl(
     nomUsage?: boolean;
     /** Seul le « net à payer » est donné, pas le total TTC. */
     seulementNetAPayer?: boolean;
+    /** Monnaie de la comptabilité, si ce n'est pas celle de la facture (TaxCurrencyCode). */
+    monnaieCompta?: string;
+    /** Les TVA à écrire, dans l'ordre, à la place de `f.tva` : montant et monnaie. */
+    tvas?: [montant: string, monnaie: string][];
   } = {},
 ): string {
   const racine = options.racine ?? 'Invoice';
+  const monnaie = ` currencyID="${f.devise ?? 'EUR'}"`;
+  const taxe = (montant: string, attribut: string): string =>
+    `<cac:TaxTotal>${balise('cbc:TaxAmount', montant, attribut)}<cac:TaxSubtotal>${balise('cbc:TaxAmount', '0.01', attribut)}</cac:TaxSubtotal></cac:TaxTotal>`;
   const partie = (nom: string, raison: string | undefined, id: string | undefined): string =>
     raison === undefined && id === undefined
       ? ''
@@ -106,14 +113,15 @@ export function ubl(
   ${balise('cbc:DueDate', f.echeance)}
   ${racine === 'Invoice' ? balise('cbc:InvoiceTypeCode', f.type) : balise('cbc:CreditNoteTypeCode', f.type)}
   ${balise('cbc:DocumentCurrencyCode', f.devise)}
+  ${balise('cbc:TaxCurrencyCode', options.monnaieCompta)}
   ${partie('AccountingSupplierParty', f.vendeur, f.vendeurId)}
   ${partie('AccountingCustomerParty', f.acheteur, f.acheteurId)}
-  ${f.tva === undefined ? '' : `<cac:TaxTotal>${balise('cbc:TaxAmount', f.tva, ' currencyID="EUR"')}<cac:TaxSubtotal>${balise('cbc:TaxAmount', '0.01', ' currencyID="EUR"')}</cac:TaxSubtotal></cac:TaxTotal>`}
+  ${options.tvas ? options.tvas.map(([m, c]) => taxe(m, ` currencyID="${c}"`)).join('\n  ') : f.tva === undefined ? '' : taxe(f.tva, monnaie)}
   <cac:LegalMonetaryTotal>
-    ${balise('cbc:LineExtensionAmount', f.ht, ' currencyID="EUR"')}
-    ${balise('cbc:TaxExclusiveAmount', f.ht, ' currencyID="EUR"')}
-    ${options.seulementNetAPayer ? '' : balise('cbc:TaxInclusiveAmount', f.ttc, ' currencyID="EUR"')}
-    ${balise('cbc:PayableAmount', f.ttc, ' currencyID="EUR"')}
+    ${balise('cbc:LineExtensionAmount', f.ht, monnaie)}
+    ${balise('cbc:TaxExclusiveAmount', f.ht, monnaie)}
+    ${options.seulementNetAPayer ? '' : balise('cbc:TaxInclusiveAmount', f.ttc, monnaie)}
+    ${balise('cbc:PayableAmount', f.ttc, monnaie)}
   </cac:LegalMonetaryTotal>
   <cac:${racine}Line><cbc:ID>1</cbc:ID><cac:Item><cbc:Name>Article inventé</cbc:Name></cac:Item></cac:${racine}Line>
 </${racine}>`;
@@ -339,5 +347,175 @@ export const FACTURES_XML: { nom: string; xml: string }[] = [
   {
     nom: 'UBL minimal sans espace de noms',
     xml: '<Invoice><ID> U-5 </ID><IssueDate>2026-05-07</IssueDate><LegalMonetaryTotal><TaxInclusiveAmount> 5.555 </TaxInclusiveAmount></LegalMonetaryTotal></Invoice>',
+  },
+  {
+    nom: 'UBL avec TVA dans deux monnaies, celle de la facture en premier',
+    xml: ubl(
+      {
+        numero: 'U-6',
+        type: '380',
+        date: '2026-05-08',
+        vendeur: 'Outillage Inventé GmbH',
+        ht: '100.00',
+        ttc: '120.00',
+        devise: 'EUR',
+      },
+      {
+        monnaieCompta: 'USD',
+        tvas: [
+          ['20.00', 'EUR'],
+          ['23.45', 'USD'],
+        ],
+      },
+    ),
+  },
+  {
+    nom: 'UBL avec TVA dans deux monnaies, aucune n’est celle de la facture : la première',
+    xml: ubl(
+      {
+        numero: 'U-7',
+        type: '380',
+        date: '2026-05-09',
+        vendeur: 'Monnaies Mélangées',
+        ht: '100.00',
+        ttc: '120.00',
+        devise: 'EUR',
+      },
+      {
+        monnaieCompta: 'USD',
+        tvas: [
+          ['23.45', 'USD'],
+          ['17.89', 'GBP'],
+        ],
+      },
+    ),
+  },
+];
+
+/**
+ * Factures UBL dont la TVA est donnée d'abord dans une autre monnaie que celle de la
+ * facture. À part des autres : la v1 lit alors la mauvaise TVA (`tvaV1`), la v2 la bonne.
+ */
+export const FACTURES_UBL_TVA_AUTRE_MONNAIE: {
+  nom: string;
+  xml: string;
+  tva: number;
+  ht: number;
+  tvaV1: number;
+  htV1: number;
+}[] = [
+  {
+    nom: 'facture en euros, comptabilité du vendeur en dollars',
+    xml: ubl(
+      {
+        numero: 'M-1',
+        type: '380',
+        date: '2026-06-01',
+        echeance: '2026-07-01',
+        vendeur: 'Outillage Inventé Inc.',
+        acheteur: 'Société Fictive 1',
+        acheteurId: NOUS,
+        ht: '100.00',
+        ttc: '120.00',
+        devise: 'EUR',
+      },
+      {
+        monnaieCompta: 'USD',
+        tvas: [
+          ['23.45', 'USD'],
+          ['20.00', 'EUR'],
+        ],
+      },
+    ),
+    tva: 20,
+    ht: 100,
+    tvaV1: 23.45,
+    htV1: 100,
+  },
+  {
+    nom: 'facture en dollars émise par la société, comptabilité en euros',
+    xml: ubl(
+      {
+        numero: 'M-2',
+        type: '380',
+        date: '2026-06-02',
+        vendeur: 'Société Fictive 1',
+        vendeurId: NOUS + '00013',
+        acheteur: 'Client Inventé Inc.',
+        ht: '1000.00',
+        ttc: '1200.00',
+        devise: 'USD',
+      },
+      {
+        monnaieCompta: 'EUR',
+        tvas: [
+          ['170.55', 'EUR'],
+          ['200.00', 'USD'],
+        ],
+      },
+    ),
+    tva: 200,
+    ht: 1000,
+    tvaV1: 170.55,
+    htV1: 1000,
+  },
+  {
+    nom: 'avoir en euros',
+    xml: ubl(
+      {
+        numero: 'M-3',
+        type: '381',
+        date: '2026-06-03',
+        vendeur: 'Papeterie Inventée',
+        ht: '30.00',
+        ttc: '36.00',
+        devise: 'EUR',
+      },
+      {
+        racine: 'CreditNote',
+        monnaieCompta: 'GBP',
+        tvas: [
+          ['5.12', 'GBP'],
+          ['6.00', 'EUR'],
+        ],
+      },
+    ),
+    tva: 6,
+    ht: 30,
+    tvaV1: 5.12,
+    htV1: 30,
+  },
+  {
+    nom: 'sans HT : il est déduit de la bonne TVA',
+    xml: ubl(
+      { numero: 'M-4', date: '2026-06-04', vendeur: 'Sans HT', ttc: '60.00', devise: 'EUR' },
+      {
+        monnaieCompta: 'USD',
+        tvas: [
+          ['11.70', 'USD'],
+          ['10.00', 'EUR'],
+        ],
+      },
+    ),
+    tva: 10,
+    ht: 50,
+    tvaV1: 11.7,
+    htV1: 48.3,
+  },
+  {
+    nom: 'monnaie de la facture non précisée : l’euro',
+    xml: ubl(
+      { numero: 'M-5', date: '2026-06-05', vendeur: 'Sans Monnaie', ht: '10.00', ttc: '12.00' },
+      {
+        tvas: [
+          ['2.34', 'USD'],
+          ['2.00', 'EUR'],
+        ],
+      },
+    ),
+    tva: 2,
+    ht: 10,
+    tvaV1: 2.34,
+    htV1: 10,
   },
 ];
