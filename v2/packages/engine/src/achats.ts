@@ -84,8 +84,14 @@ export function enregistrerAchat(a: Achat | null | undefined, s: SaisieAchat): R
       s.type === 'frais'
         ? []
         : s.produits
-            .filter((l) => l.pid && num(l.qte) > 0)
-            .map((l) => ({ pid: l.pid, qte: num(l.qte), montant: num(l.montant) })),
+            .filter((l) => (l.pid && num(l.qte) > 0) || l.horsStock)
+            .map((l) => ({
+              pid: l.pid || null,
+              qte: num(l.qte),
+              montant: num(l.montant),
+              ...(l.desc ? { desc: l.desc } : {}),
+              ...(!l.pid && l.horsStock ? { horsStock: true } : {}),
+            })),
   };
   const garde = champsGardes(a, num(s.ht));
   Object.assign(body, garde.champs);

@@ -1,4 +1,4 @@
-import type { LecturePiece } from '@compta/engine';
+import type { LectureArticles, LecturePiece, RepereMontants } from '@compta/engine';
 import { Logger } from '@nestjs/common';
 import { Processor } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
@@ -18,6 +18,7 @@ export type TacheLecture =
   | { societeId: string; pieceIds: string[] }
   | { societeId: string; fileId: string }
   | { societeId: string; fileId: string; type: 'statuts' | 'liasse' }
+  | { societeId: string; fileId: string; repere: RepereMontants }
   | { societeId: string; fichier: { id: string; nom: string; type: string } };
 
 /**
@@ -72,6 +73,7 @@ export class LectureProcessor extends Ouvrier {
     | Rendu<{ text: string }>
     | Rendu<LectureIa>
     | Rendu<LecturePiece>
+    | Rendu<LectureArticles>
     | Rendu<LectureFiscale>
   > {
     const d = job.data;
@@ -106,6 +108,10 @@ export class LectureProcessor extends Ouvrier {
       case 'fichier': {
         const t = d as Extract<TacheLecture, { fichier: object }>;
         return rendre(() => this.lecture.lireFichier(t.societeId, t.fichier));
+      }
+      case 'articles': {
+        const t = d as Extract<TacheLecture, { repere: RepereMontants }>;
+        return rendre(() => this.lecture.lireArticles(t.societeId, t.fileId, t.repere));
       }
       case 'fiscal': {
         const t = d as Extract<TacheLecture, { type: string }>;

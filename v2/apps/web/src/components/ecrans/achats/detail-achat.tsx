@@ -15,6 +15,7 @@ import {
   ventilerAchat,
 } from '@compta/engine';
 import { useMemo, useState } from 'react';
+import { BlocArticles } from '@/components/articles/bloc-articles';
 import { ongletChoisi } from '@/components/boite/boite-documents';
 import { DocumentIntrouvable, Fiche, PageDetail, voisins } from '@/components/boite/page-detail';
 import { EditeurVentilation } from '@/components/boite/ventilation';
@@ -102,6 +103,7 @@ export function DetailAchat({ id }: { id: string }) {
           R={reglementAchat(d, a)}
           fenetre={(fermer) => <FenetrePaiementsAchat achat={a} fermer={fermer} />}
         />
+        <BlocArticles document={{ genre: 'achat', achat: a }} />
         <VentilationAchat achat={a} />
       </PageDetail>
       {modifie && <FormulaireAchat achat={a} fermer={() => setModifie(false)} />}

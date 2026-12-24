@@ -47,6 +47,7 @@ L'API et le site s'en servent tous les deux.
 | Nombres, dates, textes    | `nombres`, `dates`, `texte`, `listes` (tri, recherche, filtres)       |
 | Plan de comptes 2026      | `pcg26`, `plan-comptable` (classement, propositions, apprentissage)   |
 | Ventes et achats          | `totaux`, `ventes`, `encaissements`, `achats`, `stock`                |
+| Articles des factures     | `lecture-articles` (les lire), `articles` (les ranger dans le stock)  |
 | Banque                    | `banque`, `banque-import` (CSV, PDF), `rapprochement`                 |
 | Justificatifs             | `lecture`, `xml` (factures électroniques), `justificatifs`            |
 | TVA                       | `tva`                                                                 |
@@ -124,6 +125,8 @@ Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
 13. **Supprimer une facture ou un achat** enlève aussi son justificatif, et ses opérations de banque
     redeviennent à classer. La v1 laissait l'opération sur « Facture supprimée » ; « Changer » et
     « Ventiler » étaient alors refusés par le serveur (erreur 400).
+14. **Marge d'un produit vendu sans coût d'achat connu** : l'écran Stock demande le coût et ne
+    compte pas ce produit dans la marge totale. La v1 comptait tout son prix de vente en marge.
 
 ## L'API (`apps/api`)
 
@@ -143,6 +146,7 @@ moteur et lance les tâches de fond. Le site ne fait que lui parler.
 | Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                     |
 | Calculs et téléchargements | `…/calculs/:nom` (TVA, résultat, bilan, journal…), `…/exports/:document` (PDF ou CSV), factures, devis et bulletins en PDF      |
 | Justificatifs              | `…/justificatifs` (lecture au dépôt), `…/relire`, `…/ocr/:fichier`, `…/ia/lire`, `…/banque/releve` (relevé PDF), `…/rapprocher` |
+| Articles d'une facture     | `…/articles/lire` (les lit et les rend, sans rien enregistrer)                                                                  |
 | Banque Qonto               | `…/qonto` (état), `…/qonto/synchroniser`, `…/qonto/cle` (ajouter, retirer), `…/qonto/tester`                                    |
 | Fiche d'entreprise         | `/entreprise?q=` (recherche par SIRET sur recherche-entreprises.api.gouv.fr)                                                    |
 | Surveillance               | `/health`                                                                                                                       |
@@ -473,6 +477,48 @@ de commerce (pas de compensation entre ce qu'on doit et ce qu'on nous doit).
   peut être rajoutée avec le même numéro, et retrouve alors son virement. Une opération restée sur
   « Facture supprimée » redevient à classer à l'ouverture de la société.
 
+### Les articles des factures dans le stock (nouveau, absent de la v1)
+
+Une facture importée n'avait que son total : rien n'arrivait dans le stock. Maintenant, le
+logiciel lit ses articles (nom, référence, quantité, montant) et propose de les ranger.
+
+**Rien n'est enregistré avant la vérification.** Une fenêtre montre chaque article et ce que le
+logiciel propose :
+
+- **un produit déjà en stock** : la quantité sort du stock ;
+- **un nouveau produit** : il est créé avec sa référence et son prix de vente ;
+- **déjà vendu** (case à cocher) : la vente et sa marge sont gardées, le stock ne bouge pas. C'est
+  ce qui est proposé quand le stock n'en a pas assez : il ne devient pas négatif tout seul ;
+- **pas un article** (pose, transport, remise) : la ligne reste sur la facture, sans toucher au
+  stock.
+
+Pour un achat, les articles entrent en stock avec leur coût. Le transport et la douane s'ajoutent
+à ce coût ; l'outillage et les prestations en sont retirés.
+
+Où le trouver :
+
+- **Ventes** et **Achats** : une carte apparaît après l'ajout d'une facture ;
+- **Stock** : la même carte reprend toutes les anciennes factures, sans les rajouter. « Aucune ne
+  concerne le stock » les écarte d'un coup ;
+- **la page d'une facture ou d'un achat** : le bloc « Articles et stock » montre où va chaque
+  ligne, et permet de changer ;
+- **la page d'un produit** (clic sur son nom dans Stock) : toutes ses ventes, avec la date, le
+  client, la quantité, le prix et la marge, puis ses entrées.
+
+Ce qu'il faut savoir :
+
+- **le total d'une facture ne change jamais** : si les articles n'en font pas le compte, une ligne
+  « Reste de la facture, sans détail » garde la différence ;
+- **la lecture n'est pas parfaite** : exacte sur une facture électronique, bonne sur un PDF net,
+  moins sûre sur une photo. L'IA, si elle est réglée, n'est appelée que quand le total lu n'est pas
+  celui de la facture ;
+- **un doute donne « nouveau produit »** : « Vanne 93 °C » n'est pas prise pour « Vanne 68 °C ».
+  Le choix fait une fois est repris pour les factures suivantes ;
+- **un achat arrive après des ventes « déjà vendu »** : l'onglet Stock demande s'il faut les
+  retirer du stock, sinon il compterait des articles déjà partis ;
+- **une facture en dollars** : ses lignes sont réparties sur le montant en euros déjà enregistré ;
+- la marge est calculée au coût moyen d'aujourd'hui, comme en v1.
+
 ### Les factures électroniques, lisibles (nouveau, absent de la v1)
 
 Une facture reçue en XML (UBL ou CII, les deux formats de la norme EN 16931) s'affiche comme une
@@ -583,6 +629,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `comptabilite`            | une vente retrouvée dans l'accueil, la TVA, la CA3, le résultat, le FEC (18 colonnes, équilibré), la balance, le bilan équilibré                                                                              |
 | `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, Qonto connecté par un client (réponses inventées), relevé importé, une société par onglet du navigateur |
 | `paiements-ventes`        | paiement choisi depuis la facture, reste à payer, compte client, un virement pour deux factures ; facture supprimée partout puis rajoutée                                                                     |
+| `stock-articles`          | articles d'une facture importée vérifiés puis rangés, achat avec port et outillage, « déjà vendu », page d'un produit, anciennes factures reprises, articles tapés à la main, écran de 390 px                 |
 | `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                      |
 | `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                            |
 | `super-admin`             | compte super admin séparé, recherche (e-mail, nom, SIREN), profils reliés, `admin` devenu administrateur test et limité à ses sociétés, écran de 390 px                                                       |

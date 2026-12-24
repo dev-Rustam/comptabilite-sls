@@ -43,7 +43,19 @@ export interface LigneVente {
   pu?: Nombre;
   /** Produit du stock, s'il y en a un. */
   pid?: string | null;
+  /**
+   * Produit vendu sans que son achat soit dans le stock (v2) : la vente compte
+   * dans ses ventes et sa marge, mais rien ne sort du stock. « confirme » : la
+   * personne l'a redit alors qu'un achat pouvait le contredire.
+   */
+  dejaVendu?: boolean | 'confirme';
 }
+
+/**
+ * Où en est le rangement des articles d'une facture dans le stock (v2) :
+ * « ranges » quand ils ont été vérifiés, « aucun » quand rien n'y va.
+ */
+export type SuiviArticles = 'ranges' | 'aucun';
 
 export interface Totaux {
   ht?: Nombre;
@@ -74,6 +86,7 @@ export interface Facture extends SuiviDocument {
   totaux?: Totaux | null;
   /** Virements que tu as retirés de cette facture : le rapprochement automatique ne les remet pas (v2). */
   ecartes?: string[];
+  articles?: SuiviArticles;
 }
 
 export interface Devis {
@@ -105,9 +118,13 @@ export interface Client {
 // ───────────── Achats et stock ─────────────
 
 export interface ProduitAchete {
-  pid?: string;
+  pid?: string | null;
   qte?: Nombre;
   montant?: Nombre;
+  /** Le nom de l'article sur la facture (v2). */
+  desc?: string;
+  /** Article qui ne va pas dans le stock (v2) : son montant sort du coût des autres. */
+  horsStock?: boolean;
 }
 
 export interface Achat extends SuiviDocument {
@@ -127,6 +144,7 @@ export interface Achat extends SuiviDocument {
   cat?: string;
   justif?: FichierJoint | null;
   produits?: ProduitAchete[];
+  articles?: SuiviArticles;
   /** Justificatif d'origine. */
   pieceId?: string;
   /** Paiements que tu as décochés : le rapprochement automatique ne les remet pas (v2). */

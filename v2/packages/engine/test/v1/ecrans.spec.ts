@@ -264,11 +264,14 @@ describe('stock et achats : v2 identique à la v1', () => {
       const a: Achat | null = h.chance(0.6) ? h.choix(d.achats) : null;
       const type = h.choix(['import', 'france', 'frais', null]);
       const typeFinal = type ?? a?.type ?? 'import';
-      const ajouts: Required<ProduitAchete>[] = Array.from({ length: h.entier(0, 3) }, () => ({
-        pid: h.choix(['', ...d.produits.map((p) => p.id)]),
-        qte: h.choix(['', '0', '12', '2,5']),
-        montant: h.choix(['', '150,255', '0']),
-      }));
+      const ajouts: Required<Pick<ProduitAchete, 'pid' | 'qte' | 'montant'>>[] = Array.from(
+        { length: h.entier(0, 3) },
+        () => ({
+          pid: h.choix(['', ...d.produits.map((p) => p.id)]),
+          qte: h.choix(['', '0', '12', '2,5']),
+          montant: h.choix(['', '150,255', '0']),
+        }),
+      );
       const s = {
         type,
         date: h.date(2025, 2027),

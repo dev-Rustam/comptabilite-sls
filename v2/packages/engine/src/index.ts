@@ -7,6 +7,7 @@
 export * from './apports';
 export * from './accueil';
 export * from './achats';
+export * from './articles';
 export * from './banque';
 export * from './banque-import';
 export * from './bilan';
@@ -31,6 +32,7 @@ export * from './immobilisations';
 export * from './inventaire';
 export * from './justificatifs';
 export * from './lecture';
+export * from './lecture-articles';
 export * from './liasse';
 export * from './liasse-questions';
 export * from './liasse-reponses';
