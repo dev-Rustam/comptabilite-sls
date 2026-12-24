@@ -8,13 +8,8 @@ import {
   doublonSupprimable,
   elementsControle,
   encaissementsFacture,
-  encaissementsPossibles,
   EXPLICATIONS,
-  invT,
   messagesControles,
-  proposerEncaissements,
-  recu,
-  relierEncaissements,
   retirerPiece,
   supprimerDoublon,
   textesPieces,
@@ -22,7 +17,6 @@ import {
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ChoixPaiements } from '@/components/choix-paiements';
 import { FormulaireAchat } from '@/components/ecrans/achats/formulaire-achat';
 import { FenetreVentilation } from '@/components/ecrans/banque/ventilation-banque';
 import { VirementSalaire } from '@/components/ecrans/social/paie';
@@ -32,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
 import { FenetrePaiementsAchat, FenetrePaiementsPiece } from '@/components/reglement';
+import { FenetreEncaissements } from '@/components/reglement-vente';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -57,7 +52,7 @@ interface Correction {
 
 /** La fenêtre qui corrige un élément : la même que dans son onglet. */
 function FenetreCorrection({ c, ia, fermer }: { c: Correction; ia: boolean; fermer: () => void }) {
-  const { d, valider } = useDossier();
+  const { d } = useDossier();
   const trouver = <T extends { id: string }>(L: readonly T[]): T | undefined =>
     L.find((x) => x.id === c.id);
   switch (c.quoi) {
@@ -83,19 +78,7 @@ function FenetreCorrection({ c, ia, fermer }: { c: Correction; ia: boolean; ferm
     }
     case 'encaissement': {
       const f = trouver(d.factures);
-      return f ? (
-        <ChoixPaiements
-          titre={`Encaissement de la facture ${f.numero ?? ''} · ${f.client ?? ''}`}
-          du={invT(f).ttc}
-          quoi="Total de la facture"
-          propositions={proposerEncaissements(d, f)}
-          possibles={encaissementsPossibles(d, f)}
-          depart={encaissementsFacture(d, f).map((b) => b.id)}
-          montant={recu}
-          valider={(ids) => valider(relierEncaissements(d, f, ids))}
-          fermer={fermer}
-        />
-      ) : null;
+      return f ? <FenetreEncaissements facture={f} fermer={fermer} /> : null;
     }
     case 'relance': {
       const f = trouver(d.factures);

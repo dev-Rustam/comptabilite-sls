@@ -1,28 +1,38 @@
 /**
- * Relier à la main un ou plusieurs paiements de la banque à un achat, ou des
- * encaissements à une facture de vente : ce qui est proposé, puis ce qui est
- * enregistré. Ajouté par la v2 ; le lien posé sur la ligne est celui de la v1.
+ * Relier à la main un ou plusieurs paiements de la banque à un achat : ce qui
+ * est proposé, puis ce qui est enregistré. Ajouté par la v2 ; le lien posé sur
+ * la ligne est celui de la v1. Les ventes sont dans `reglements-ventes.ts`.
  */
 import { addDays } from './dates';
-import { toleranceEncaissement } from './encaissements';
-import { modifier, type Modification, type ResultatSaisie } from './modifications';
+import { modifier, type ResultatSaisie } from './modifications';
 import { num, r2 } from './nombres';
 import { ecartPaiements, paye, presque, type PaiementPropose } from './paiements';
 import { sansVentilation } from './plan-comptable';
 import { cmp, eur, normTxt } from './texte';
-import { buyT, invT } from './totaux';
-import type { Achat, Dossier, Facture, LigneBanque } from './types';
+import { buyT } from './totaux';
+import type { Achat, Dossier, LigneBanque } from './types';
 
 /** Mots d'un nom qui ne désignent personne. */
 const COMMUNS = new Set(['sas', 'sarl', 'sasu', 'eurl', 'sci', 'ltd', 'the', 'les', 'des', 'and']);
 
-const mots = (t: unknown): string[] =>
+export const motsDuNom = (t: unknown): string[] =>
   normTxt(t)
     .split(/[^a-z0-9]+/)
     .filter((m) => m.length > 2 && !COMMUNS.has(m));
 
+/** Les mots de chaque opération, gardés : la même liste est relue pour chaque facture. */
+const MOTS_LUS = new WeakMap<LigneBanque, ReadonlySet<string>>();
+function motsDe(b: LigneBanque): ReadonlySet<string> {
+  let M = MOTS_LUS.get(b);
+  if (!M) {
+    M = new Set([...motsDuNom(b.libelle), ...motsDuNom(b.tiers)]);
+    MOTS_LUS.set(b, M);
+  }
+  return M;
+}
+
 /** Du plus récent au plus ancien. */
-const recents = (L: LigneBanque[]): LigneBanque[] =>
+export const recents = (L: LigneBanque[]): LigneBanque[] =>
   L.sort((a, b) => cmp(String(b.date), String(a.date)));
 
 /**
@@ -38,17 +48,19 @@ export function noterPaiements(
     date: string | undefined;
     montant: (b: LigneBanque) => number;
     raisonNom: string;
+    /** Vrai : le même montant au même nom est aussi proposé longtemps après. */
+    enRetard?: boolean;
   },
 ): PaiementPropose[] {
-  const noms = mots(o.nom);
+  const noms = motsDuNom(o.nom);
   const debut = o.date ? addDays(o.date, -120) : '';
   const fin = o.date ? addDays(o.date, 180) : '9999';
   return lignes
-    .filter((b) => String(b.date) >= debut && String(b.date) <= fin)
+    .filter((b) => String(b.date) >= debut && (o.enRetard || String(b.date) <= fin))
     .flatMap((b): PaiementPropose[] => {
       const m = o.montant(b);
-      const libelle = mots(b.libelle);
-      const nomme = noms.some((n) => libelle.includes(n));
+      const nomme = noms.some((n) => motsDe(b).has(n));
+      if (String(b.date) > fin && !(nomme && Math.abs(m - o.du) < 0.011)) return [];
       let note = 0;
       const raisons: string[] = [];
       if (Math.abs(m - o.du) < 0.011) {
@@ -138,89 +150,5 @@ export function relierPaiementsAchat(d: Dossier, a: Achat, ids: readonly string[
       : (choisis.length > 1 ? 'Paiements reliés' : 'Paiement relié') +
         " à l'achat" +
         (E.ecart ? ' · ' + E.etiquette.texte.toLowerCase() : ''),
-  };
-}
-
-// ───────────── Factures de vente ─────────────
-
-/** Les factures qu'un encaissement paie (la v1 en met plusieurs dans `ids`). */
-const facturesPayees = (b: LigneBanque): string[] =>
-  b.lien?.type === 'inv' ? [...new Set([b.lien.id, ...(b.lien.ids ?? [])])] : [];
-
-export const encaissementsFacture = (d: Dossier, f: Pick<Facture, 'id'>): LigneBanque[] =>
-  d.banque.filter((b) => facturesPayees(b).includes(f.id));
-
-/** Les encaissements qu'on peut relier à cette facture : ceux qui n'en paient pas déjà une autre. */
-export const encaissementsPossibles = (d: Dossier, f: Pick<Facture, 'id'>): LigneBanque[] =>
-  recents(
-    d.banque.filter((b) => {
-      const F = facturesPayees(b);
-      return num(b.montant) > 0 && b.lien?.type !== 'buy' && (!F.length || F.includes(f.id));
-    }),
-  );
-
-/** Le montant reçu par une ligne d'encaissement. */
-export const recu = (b: LigneBanque): number => r2(num(b.montant));
-
-export const proposerEncaissements = (d: Dossier, f: Facture): PaiementPropose[] =>
-  noterPaiements(encaissementsPossibles(d, f), {
-    du: invT(f).ttc,
-    nom: f.client,
-    date: f.date,
-    montant: recu,
-    raisonNom: 'nom du client',
-  });
-
-/**
- * Relie ces encaissements à la facture. Elle devient payée à la date du
- * dernier, sauf s'il manque plus que l'écart accepté par la v1 : un acompte ne
- * la solde pas.
- */
-export function relierEncaissements(
-  d: Dossier,
-  f: Facture,
-  ids: readonly string[],
-): ResultatSaisie {
-  const possibles = encaissementsPossibles(d, f);
-  if (ids.some((id) => !possibles.some((b) => b.id === id)))
-    return { ok: false, message: 'Un de ces encaissements paie déjà une autre facture' };
-  const avant = encaissementsFacture(d, f);
-  const choisis = possibles.filter((b) => ids.includes(b.id));
-  const du = invT(f).ttc;
-  const E = ecartPaiements(du, choisis, recu);
-  const soldee = choisis.length > 0 && E.ecart <= toleranceEncaissement(du);
-  const retires = avant.filter((b) => !ids.includes(b.id));
-  // un virement retiré qui payait aussi d'autres factures continue de payer les autres
-  const delier = (b: LigneBanque): Modification => {
-    const reste = facturesPayees(b).filter((id) => id !== f.id);
-    return modifier('banque', b.id, {
-      lien: reste[0] ? { type: 'inv', id: reste[0], ids: reste } : null,
-      ...sansVentilation(b),
-    });
-  };
-  const derniere = choisis
-    .map((b) => String(b.date))
-    .sort(cmp)
-    .at(-1);
-  return {
-    ok: true,
-    modifications: [
-      ...retires.map(delier),
-      ...choisis
-        .filter((b) => !avant.includes(b))
-        .map((b) =>
-          modifier('banque', b.id, { lien: { type: 'inv', id: f.id }, ...sansVentilation(b) }),
-        ),
-      modifier('factures', f.id, {
-        payee: soldee,
-        datePaiement: soldee ? derniere : '',
-      }),
-    ],
-    message: !choisis.length
-      ? 'Lien retiré : la facture redevient à encaisser'
-      : (choisis.length > 1 ? 'Encaissements reliés' : 'Encaissement relié') +
-        ' à la facture' +
-        (E.ecart ? ' · ' + E.etiquette.texte.toLowerCase() : '') +
-        (soldee ? '' : ', elle reste à encaisser'),
   };
 }

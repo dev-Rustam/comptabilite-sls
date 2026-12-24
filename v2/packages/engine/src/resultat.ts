@@ -6,9 +6,9 @@ import { MOIS, frDate, inYear, moisPlus, pad } from './dates';
 import { entries } from './ecritures';
 import { num, r2 } from './nombres';
 import { accLab } from './plan-comptable';
+import { resteAPayer } from './reglements-ventes';
 import { stockValue } from './stock';
 import { eur } from './texte';
-import { invT } from './totaux';
 import { tvaQ } from './tva';
 import type { Dossier, LigneBanque } from './types';
 
@@ -165,6 +165,7 @@ export function tresorerie(d: Dossier, aujourdhui: string): Tresorerie {
     ) / 3,
   );
   const rows: MoisTresorerie[] = [];
+  const reste = resteAPayer(d);
   let cur = solde;
   for (let k = 0; k < 3; k++) {
     const mm = moisPlus(m0, k);
@@ -176,7 +177,7 @@ export function tresorerie(d: Dossier, aujourdhui: string): Tresorerie {
           const du = f.echeance || f.date || '';
           return !f.payee && (k === 0 ? du.slice(0, 7) <= mm : du.startsWith(mm));
         })
-        .reduce((s, f) => s + invT(f).ttc, 0),
+        .reduce((s, f) => s + reste(f), 0),
     );
     let tva = 0;
     if ([1, 4, 7, 10].includes(mon)) {

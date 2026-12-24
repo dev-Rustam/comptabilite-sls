@@ -5,9 +5,10 @@
 import { MOIS, inQ, perLab } from './dates';
 import { DOC_T, docAlerts } from './documents';
 import { checks } from './rapprochement';
+import { resteAPayer } from './reglements-ventes';
 import { resultat } from './resultat';
 import { eur } from './texte';
-import { buyT, invT } from './totaux';
+import { buyT } from './totaux';
 import { tvaAttenteTxt, tvaMonth, tvaQ, type Tva } from './tva';
 import type { Dossier } from './types';
 
@@ -69,7 +70,8 @@ export function accueil(d: Dossier, y: number, q: number, aujourdhui: string): A
   );
   const mx = Math.max(1, ...ms.map((x) => Math.max(x.coll, x.ded)));
   const impay = d.factures.filter((f) => !f.payee);
-  const aEnc = impay.reduce((s, f) => s + invT(f).ttc, 0);
+  const reste = resteAPayer(d);
+  const aEnc = impay.reduce((s, f) => s + reste(f), 0);
   const late = impay.filter((f) => f.echeance && f.echeance < aujourdhui);
   const nonRap = d.banque.filter((b) => !b.lien && inQ(b.date, y, q));
   const sansJ = d.achats.filter((a) => !a.justif && inQ(a.date, y, q));

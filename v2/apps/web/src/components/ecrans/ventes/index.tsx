@@ -11,6 +11,7 @@ import {
   changerEtatDevis,
   compteurRelances,
   devisToFacture,
+  encaissementsPossibles,
   eur,
   frDate,
   importVentes,
@@ -31,6 +32,7 @@ import { CompteLigne, MontantTva } from '@/components/boite/compte-ligne';
 import { PageBoite } from '@/components/boite/page-boite';
 import { Liste } from '@/components/liste';
 import { BarreTitre, BoutonFichiers, Etiquette } from '@/components/outils';
+import { FenetreEncaissements } from '@/components/reglement-vente';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Vide } from '@/components/ui/card';
@@ -58,11 +60,13 @@ function Factures() {
   const dire = useMessage();
   const telechargerPdf = useTelechargement();
   const [ouverte, setOuverte] = useState<{ facture: Facture | null } | null>(null);
+  const [reglee, setReglee] = useState('');
   const [importEnCours, setImportEnCours] = useState(false);
   const [refusees, setRefusees] = useState<VenteRefusee[]>([]);
   const [enAttente, setEnAttente] = useState<VenteEnMonnaie[]>([]);
   const L = useMemo(() => listeFactures(d, y, q, aujourdhui), [d, y, q, aujourdhui]);
   const classer = useClassementVente();
+  const aRegler = d.factures.find((f) => f.id === reglee);
 
   const importer = async (fichiers: File[]): Promise<void> => {
     setImportEnCours(true);
@@ -197,7 +201,12 @@ function Factures() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => void enregistrer([marquerPayee(f.id, aujourdhui)])}
+                    // sans virement à choisir, il n'y a rien à demander
+                    onClick={() =>
+                      encaissementsPossibles(d, f).length
+                        ? setReglee(f.id)
+                        : void enregistrer([marquerPayee(f.id, aujourdhui)])
+                    }
                   >
                     Payée
                   </Button>
@@ -207,6 +216,7 @@ function Factures() {
           };
         })}
       />
+      {aRegler && <FenetreEncaissements facture={aRegler} fermer={() => setReglee('')} />}
       {ouverte && (
         <FormulaireVente
           key={ouverte.facture?.id ?? 'nouvelle'}

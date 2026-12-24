@@ -134,6 +134,21 @@ const CATEGORIES = [
 ];
 const TAUX_TVA = [20, 20, 20, 10, 5.5, 0, undefined, '20', '5,5'] as const;
 
+/**
+ * En v1, relier un virement à une facture la marque toujours payée. Une facture
+ * payée en partie n'existe qu'en v2 : elle a ses propres tests
+ * (`reglements-ventes.spec.ts`), et ne se compare pas à la v1.
+ */
+function relieesPayees<T extends Pick<Dossier, 'factures' | 'banque'>>(d: T): T {
+  for (const { lien, date } of d.banque) {
+    if (lien?.type !== 'inv') continue;
+    for (const f of d.factures)
+      if (!f.payee && (f.id === lien.id || lien.ids?.includes(f.id)))
+        Object.assign(f, { payee: true, datePaiement: date });
+  }
+  return d;
+}
+
 /** Options d'un jeu d'essai. */
 export interface OptionsJeu {
   /** Années couvertes par les dates. */
@@ -417,7 +432,7 @@ export function jeu(graine: number, options: OptionsJeu = {}): Dossier {
     return o;
   });
 
-  return {
+  return relieesPayees({
     factures,
     achats,
     banque,
@@ -458,7 +473,7 @@ export function jeu(graine: number, options: OptionsJeu = {}): Dossier {
     ouv: {},
     soc: {},
     fiscal: {},
-  };
+  });
 }
 
 /** Texte de présentation inventé, assez long pour tenir sur plusieurs lignes. */
@@ -921,5 +936,5 @@ export function jeuVentes(graine: number, options: OptionsJeu = {}): Dossier {
   for (const b of nouvelles) d.banque.splice(h.entier(0, d.banque.length), 0, b);
   // des dates illisibles ne doivent rien casser
   if (abimee && graine % 3 === 0) abimee.date = '';
-  return d;
+  return relieesPayees(d);
 }

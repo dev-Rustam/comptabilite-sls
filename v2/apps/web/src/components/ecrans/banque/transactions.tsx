@@ -9,7 +9,7 @@ import {
   bankTva,
   bankSale,
   bankJustified,
-  delierBanque,
+  declasserBanque,
   ecranBanque,
   estRelevePdf,
   eur,
@@ -183,7 +183,11 @@ export function Transactions() {
         <span key="c" className="flex flex-wrap items-center gap-1.5">
           <Badge variant="ok">{classement}</Badge>
           {!moi.lecture && (
-            <Button variant="outline" size="sm" onClick={() => void enregistrer(delierBanque(b))}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void enregistrer(declasserBanque(d, b))}
+            >
               Changer
             </Button>
           )}

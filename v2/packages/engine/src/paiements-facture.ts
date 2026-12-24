@@ -217,8 +217,9 @@ export function groupePropose(
   propositions: readonly PaiementPropose[],
   du: number,
   raisonNom = 'nom du fournisseur',
+  montant: (b: LigneBanque) => number = paye,
 ): LigneBanque[] | null {
-  if (propositions.some((x) => Math.abs(paye(x.b) - du) < 0.011)) return null;
+  if (propositions.some((x) => Math.abs(montant(x.b) - du) < 0.011)) return null;
   const L = propositions.filter((x) => x.raisons.includes(raisonNom)).map((x) => x.b);
   let mieux: { L: LigneBanque[]; ecart: number } | null = null;
   const chercher = (debut: number, total: number, acc: LigneBanque[]): void => {
@@ -228,7 +229,7 @@ export function groupePropose(
     if (acc.length >= MAXIMUM) return;
     for (let i = debut; i < L.length; i++) {
       const b = L[i] as LigneBanque;
-      chercher(i + 1, r2(total + paye(b)), [...acc, b]);
+      chercher(i + 1, r2(total + montant(b)), [...acc, b]);
     }
   };
   chercher(0, 0, []);
@@ -331,24 +332,35 @@ export function relierPaiementsPiece(d: Dossier, p: Piece, ids: readonly string[
 }
 
 /**
- * Supprime un achat : ses paiements redeviennent à classer, et sa facture
- * déposée redevient une facture sans achat, avec son premier paiement.
+ * Supprime un achat partout : sa facture déposée s'en va des justificatifs, et
+ * ses paiements restent en banque mais redeviennent à classer.
  */
 export function supprimerAchat(d: Dossier, a: Achat): ResultatSaisie {
-  const p = d.pieces.find((x) => x.achatId === a.id);
+  const pieces = d.pieces.filter((x) => x.achatId === a.id);
+  const partis = new Set(pieces.map((p) => p.id));
+  const payes = new Set(paiementsAchat(d, a).map((b) => b.id));
+  const jointe = (b: LigneBanque): boolean => partis.has(b.justif?.pieceId ?? '');
   return {
     ok: true,
     modifications: [
-      ...paiementsAchat(d, a).map((b) =>
-        modifier('banque', b.id, {
-          lien: null,
-          ...(p && b.justif?.pieceId === p.id && b.id !== p.bankId ? { justif: null } : {}),
-        }),
-      ),
-      ...(p ? [modifier('pieces', p.id, { achatId: null })] : []),
+      ...d.banque
+        .filter((b) => payes.has(b.id) || jointe(b))
+        .map((b) =>
+          modifier('banque', b.id, {
+            ...(payes.has(b.id) ? { lien: null, ...sansVentilation(b) } : {}),
+            ...(jointe(b) ? { justif: null } : {}),
+          }),
+        ),
+      ...pieces.map((p) => supprimer('pieces', p.id)),
       supprimer('achats', a.id),
     ],
-    message: messagesAchat.supprime,
+    message: [
+      messagesAchat.supprime,
+      ...(pieces.length ? ['son justificatif aussi'] : []),
+      ...(payes.size
+        ? [payes.size > 1 ? 'ses paiements sont à reclasser' : 'son paiement est à reclasser']
+        : []),
+    ].join(' · '),
   };
 }
 

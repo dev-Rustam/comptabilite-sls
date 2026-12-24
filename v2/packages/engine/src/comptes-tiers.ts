@@ -8,7 +8,7 @@
  */
 import { ecrituresParDocument, type Ecriture } from './ecritures';
 import { num, r2 } from './nombres';
-import { cmp, normTxt } from './texte';
+import { cleTiers, cmp } from './texte';
 import { buyT } from './totaux';
 import type { Achat, Dossier, Ouverture } from './types';
 
@@ -43,12 +43,6 @@ export interface CompteTiers {
   reste: number;
   mouvements: MouvementTiers[];
 }
-
-/** Ce qui reconnaît un même tiers : son nom sans accents, sans majuscules et sans ponctuation. */
-export const cleTiers = (nom: unknown): string =>
-  normTxt(nom)
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
 
 const COMPTE: Readonly<Record<SensTiers, { racine: RegExp; numero: '411' | '401' }>> = {
   clients: { racine: /^41/, numero: '411' },

@@ -5,7 +5,7 @@
  */
 import { frDate } from './dates';
 import { payT } from './ecritures';
-import { encaissementsFacture } from './liens-paiements';
+import { encaissementsFacture, reglementVente } from './reglements-ventes';
 import { supprimer, type Collection, type ResultatSaisie } from './modifications';
 import { num } from './nombres';
 import { classementBanque } from './plan-comptable';
@@ -194,7 +194,7 @@ export function elementsControle(
               ? 'déjà payée par le virement du ' + frDate(groupe.date)
               : f.datePaiement && 'marquée payée le ' + frDate(f.datePaiement)),
         ),
-        montant: eur(invT(f).ttc),
+        montant: eur(c.cle === 'retards' ? reglementVente(d, f).reste : invT(f).ttc),
       };
     }
     const x = d.paie.find((b) => b.id === id);

@@ -247,10 +247,11 @@ describe('relier à la main', () => {
     const sans = appliquer(D, ok(retirerPiece(D, p)).modifications);
     expect(sans.banque.map((b) => b.justif)).toEqual([null, null]);
     const efface = appliquer(D, ok(supprimerAchat(D, D.achats[0]!)).modifications);
+    // l'achat s'en va partout, les paiements restent en banque, à reclasser
     expect(efface.achats).toEqual([]);
-    expect(efface.pieces[0]).toMatchObject({ achatId: null, bankId: 'b1' });
-    expect(efface.banque.map((b) => [b.lien, b.justif?.pieceId ?? null])).toEqual([
-      [null, 'p1'],
+    expect(efface.pieces).toEqual([]);
+    expect(efface.banque.map((b) => [b.lien, b.justif])).toEqual([
+      [null, null],
       [null, null],
     ]);
   });

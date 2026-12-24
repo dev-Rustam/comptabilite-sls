@@ -52,6 +52,7 @@ export function ChoixPaiements({
   montant = paye,
   groupe,
   valider,
+  autre,
   fermer,
   children,
 }: {
@@ -72,6 +73,8 @@ export function ChoixPaiements({
   groupe?: readonly LigneBanque[] | null;
   /** Enregistre le choix ; rend vrai si c'est fait. */
   valider: (ids: string[]) => Promise<boolean>;
+  /** Un autre choix que les paiements de la liste ; rend vrai si c'est fait. */
+  autre?: { nom: string; faire: () => Promise<boolean> };
   fermer: () => void;
   children?: ReactNode;
 }) {
@@ -108,14 +111,16 @@ export function ChoixPaiements({
       if (!S.delete(id)) S.add(id);
       return S;
     });
-  const enregistrer = async (ids: string[]): Promise<void> => {
+  const faire = async (action: () => Promise<boolean>): Promise<void> => {
     setEnvoi(true);
     try {
-      if (await valider(ids)) fermer();
+      if (await action()) fermer();
     } finally {
       setEnvoi(false);
     }
   };
+
+  const enregistrer = (ids: string[]): Promise<void> => faire(() => valider(ids));
 
   return (
     <Fenetre titre={titre} ouverte fermer={fermer}>
@@ -194,10 +199,19 @@ export function ChoixPaiements({
       </p>
       <BoutonsFenetre
         droite={
-          retirable && (
-            <Button variant="outline" disabled={envoi} onClick={() => void enregistrer([])}>
-              Retirer le lien
-            </Button>
+          (retirable || autre) && (
+            <div className="flex flex-wrap gap-2.5">
+              {autre && (
+                <Button variant="outline" disabled={envoi} onClick={() => void faire(autre.faire)}>
+                  {autre.nom}
+                </Button>
+              )}
+              {retirable && (
+                <Button variant="outline" disabled={envoi} onClick={() => void enregistrer([])}>
+                  Retirer le lien
+                </Button>
+              )}
+            </div>
           )
         }
       >

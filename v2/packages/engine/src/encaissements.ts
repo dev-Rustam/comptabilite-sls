@@ -15,6 +15,8 @@ export interface Encaissement {
   /** Les factures payées par un seul virement, s'il y en a plusieurs. */
   fs?: Facture[];
   bs: LigneBanque[];
+  /** Les virements qui en payaient déjà une partie (v2). */
+  avant?: LigneBanque[];
 }
 
 /** Mots d'une raison sociale qui ne désignent pas le client. */
@@ -23,6 +25,32 @@ const MOTS_SOCIETE = ['sas', 'sarl', 'sasu', 'eurl', 'france', 'societe', 'ets']
 /** Écart accepté entre une facture et son encaissement (règle de la v1) : 0,2 %, 1 € au plus. */
 export const toleranceEncaissement = (ttc: number): number =>
   Math.max(0.011, Math.min(1, ttc * 0.002));
+
+/** Un encaissement que le rapprochement automatique peut prendre : à classer, ou classé en vente. */
+export const encaissementLibre = (b: LigneBanque): boolean =>
+  num(b.montant) > 0 &&
+  // une opération ventilée à la main n'est jamais reclassée toute seule
+  (b.ventilation?.length ?? 0) < 2 &&
+  (!b.lien || (b.lien.type === 'other' && (b.lien.id === 'ventes' || b.lien.id === 'autre')));
+
+/**
+ * Le virement tombe entre 4 mois avant et 6 mois après la facture, et tu ne
+ * l'as pas déjà retiré de cette facture (v2).
+ */
+export const memeEpoque = (b: LigneBanque, f: Facture): boolean =>
+  !f.ecartes?.includes(b.id) &&
+  (b.date as string) >= addDays(f.date as string, -120) &&
+  (b.date as string) <= addDays(f.date as string, 180);
+
+/** Le nom du client se lit dans le libellé (règle de la v1). */
+export const porteLeNom = (b: LigneBanque, f: Facture): boolean =>
+  normTxt(f.client)
+    .split(' ')
+    .filter((w) => w.length > 2 && !MOTS_SOCIETE.includes(w))
+    .some((w) => normTxt(b.libelle).includes(w));
+
+export const joursEntre = (b: LigneBanque, f: Facture): number =>
+  Math.abs((Date.parse(b.date as string) - Date.parse(f.date as string)) / 864e5);
 
 /**
  * Retrouve les encaissements des factures de vente pas encore reliées :
@@ -41,24 +69,10 @@ export function salesMatches(d: Dossier): Encaissement[] {
     linkB.flatMap((b) => [(b.lien as Lien).id, ...((b.lien as Lien).ids || [])]),
   );
   const out: Encaissement[] = [];
-  const free = (b: LigneBanque): boolean =>
-    num(b.montant) > 0 &&
-    !usedB.has(b.id) &&
-    // une opération ventilée à la main n'est jamais reclassée toute seule
-    (b.ventilation?.length ?? 0) < 2 &&
-    (!b.lien || (b.lien.type === 'other' && (b.lien.id === 'ventes' || b.lien.id === 'autre')));
-  const inWin = (b: LigneBanque, f: Facture): boolean =>
-    (b.date as string) >= addDays(f.date as string, -120) &&
-    (b.date as string) <= addDays(f.date as string, 180);
-  const nameSc = (b: LigneBanque, f: Facture): number =>
-    normTxt(f.client)
-      .split(' ')
-      .filter((w) => w.length > 2 && !MOTS_SOCIETE.includes(w))
-      .some((w) => normTxt(b.libelle).includes(w))
-      ? 1
-      : 0;
-  const dist = (b: LigneBanque, f: Facture): number =>
-    Math.abs((Date.parse(b.date as string) - Date.parse(f.date as string)) / 864e5);
+  const free = (b: LigneBanque): boolean => !usedB.has(b.id) && encaissementLibre(b);
+  const inWin = memeEpoque;
+  const nameSc = (b: LigneBanque, f: Facture): number => (porteLeNom(b, f) ? 1 : 0);
+  const dist = joursEntre;
   const open = d.factures
     .filter((f) => !linked.has(f.id) && invT(f).ttc > 0)
     .sort((a, b) => cmp(String(a.date), String(b.date)));
@@ -156,13 +170,15 @@ export interface EncaissementsAuto {
   message: string;
 }
 
+/** Relie les encaissements retrouvés par la règle de la v1 ; `null` s'il n'y a rien à relier. */
+export const encaissementsAuto = (d: Dossier): EncaissementsAuto | null =>
+  enregistrerEncaissements(salesMatches(d));
+
 /**
- * Relie les encaissements retrouvés : chaque virement est rattaché à sa ou ses
- * factures, et chaque facture est marquée payée à la date du dernier virement.
- * Rend `null` s'il n'y a rien à relier.
+ * Relie ces encaissements : chaque virement est rattaché à sa ou ses factures,
+ * et chaque facture est marquée payée à la date du dernier virement.
  */
-export function encaissementsAuto(d: Dossier): EncaissementsAuto | null {
-  const M = salesMatches(d);
+export function enregistrerEncaissements(M: readonly Encaissement[]): EncaissementsAuto | null {
   if (!M.length) return null;
   const R: EncaissementsAuto = { banque: [], factures: [], ecritures: [], message: '' };
   for (const m of M) {
@@ -177,7 +193,7 @@ export function encaissementsAuto(d: Dossier): EncaissementsAuto | null {
       R.banque.push({ id: b.id, lien });
       R.ecritures.push({ collection: 'banque', id: b.id, donnees: { lien } });
     }
-    const last = m.bs
+    const last = [...(m.avant ?? []), ...m.bs]
       .map((b) => b.date)
       .sort()
       .pop();

@@ -13,6 +13,12 @@ export const normTxt = (t: unknown): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
+/** Ce qui reconnaît un même client ou fournisseur : son nom sans accents, majuscules ni ponctuation. */
+export const cleTiers = (nom: unknown): string =>
+  normTxt(nom)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
 /**
  * Ordre alphabétique français. La v1 triait avec la langue du navigateur ;
  * la v2 fixe le français pour donner le même ordre partout.

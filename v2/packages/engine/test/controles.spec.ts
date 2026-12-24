@@ -237,9 +237,7 @@ describe('relier des encaissements à une facture de vente', () => {
 
   it('un acompte ne solde pas la facture ; le total la rend payée à la dernière date', () => {
     const acompte = accepte(relierEncaissements(d, f, ['acompte']));
-    expect(acompte.message).toBe(
-      'Encaissement relié à la facture · il manque 80,00 €, elle reste à encaisser',
-    );
+    expect(acompte.message).toBe('Paiement relié à la facture · il reste 80,00 € à payer');
     expect(appliquer(d, acompte.modifications).factures[0]?.payee).toBe(false);
     const total = accepte(relierEncaissements(d, f, ['acompte', 'solde']));
     expect(appliquer(d, total.modifications).factures[0]).toMatchObject({

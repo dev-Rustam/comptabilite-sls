@@ -118,6 +118,12 @@ Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
       dans un encadré affiché après l'import. Si tu quittes la page avant, il faut refaire l'import.
     - Un justificatif enregistré par la v1 avec de mauvais montants n'est pas corrigé tout seul :
       « Relire » vide ses montants et les redemande en euros. Une vente se corrige avec « Modifier ».
+12. **Facture de vente payée en partie** : l'accueil, les clients, les relances et la trésorerie
+    comptent ce qui reste à payer (la v1 comptait toujours la facture entière). Sans paiement
+    partiel, les montants sont ceux de la v1, au centime près.
+13. **Supprimer une facture ou un achat** enlève aussi son justificatif, et ses opérations de banque
+    redeviennent à classer. La v1 laissait l'opération sur « Facture supprimée » ; « Changer » et
+    « Ventiler » étaient alors refusés par le serveur (erreur 400).
 
 ## L'API (`apps/api`)
 
@@ -408,7 +414,8 @@ de commerce (pas de compensation entre ce qu'on doit et ce qu'on nous doit).
 - **Les nombres restent ceux de la v1** : `checks` rend toujours exactement la même chose ;
   `controlesDetailles` (`packages/engine/src/rapprochement.ts`) y ajoute les éléments, et
   `packages/engine/src/controles.ts` les textes.
-- **Paiements et encaissements** (`packages/engine/src/liens-paiements.ts`) : on peut relier
+- **Paiements et encaissements** (`packages/engine/src/liens-paiements.ts` pour les achats,
+  `reglements-ventes.ts` pour les ventes) : on peut relier
   plusieurs lignes de banque à un achat ou à une facture de vente ; l'écart est affiché. Un acompte
   ne rend pas la facture payée : il doit manquer au plus l'écart accepté par la v1 (0,2 %, 1 € au
   plus).
@@ -437,8 +444,26 @@ de commerce (pas de compensation entre ce qu'on doit et ce qu'on nous doit).
   montant payé fait foi.
 - **Un paiement décoché à la main ne revient pas tout seul** : ton choix est retenu (champ `ecartes`
   de la facture et de l'achat) jusqu'à ce que tu le recoches.
-- **Supprimer un achat** remet ses paiements à classer, au lieu de les laisser sur « Achat
-  supprimé ».
+- **Supprimer un achat** enlève aussi son justificatif et remet ses paiements à classer, au lieu de
+  les laisser sur « Achat supprimé ». Supprimer un justificatif seul ne supprime pas l'achat.
+
+### Une facture de vente et ses paiements (nouveau, absent de la v1)
+
+- **Depuis la facture** : le bloc « Paiement » montre le total, ce qui est arrivé en banque et ce qui
+  reste à payer, avec les virements reliés. « Relier un paiement » les fait choisir ; les plus
+  probables sont en haut, avec la raison (même montant, nom du client, n° de la facture). « Payée
+  sans virement » sert aux espèces ou à un autre compte.
+- **Depuis le compte client** : l'état de chaque facture, et la facture que paie chaque virement. Un
+  virement peut en payer plusieurs : elles sont servies par date, et le surplus est affiché.
+- **« Paiements à relier »** (Ventes › Comptes clients) : les virements qui ressemblent au paiement
+  d'une facture, sans certitude. C'est la personne qui dit oui ou non.
+- **Tout seul, quand c'est sûr** (`packages/engine/src/rapprochement-ventes.ts`) : même montant au
+  centime avec le numéro de la facture ou le nom du client, puis la règle de la v1, puis le solde
+  exact d'une facture déjà payée en partie.
+- **Un lien retiré ne revient pas** : le virement est noté dans `ecartes`, sur la facture.
+- **Supprimer une facture** enlève son justificatif ; son virement reste en banque, à reclasser. Elle
+  peut être rajoutée avec le même numéro, et retrouve alors son virement. Une opération restée sur
+  « Facture supprimée » redevient à classer à l'ouverture de la société.
 
 ### Les factures électroniques, lisibles (nouveau, absent de la v1)
 
@@ -549,6 +574,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `social`                  | fiche de salarié et bulletin : **24 h à 12,31 € donnent un net de 233,03 €**, PDF, registre du personnel                                                                                                      |
 | `comptabilite`            | une vente retrouvée dans l'accueil, la TVA, la CA3, le résultat, le FEC (18 colonnes, équilibré), la balance, le bilan équilibré                                                                              |
 | `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, Qonto connecté par un client (réponses inventées), relevé importé, une société par onglet du navigateur |
+| `paiements-ventes`        | paiement choisi depuis la facture, reste à payer, compte client, un virement pour deux factures ; facture supprimée partout puis rajoutée                                                                     |
 | `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                      |
 | `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                            |
 | `super-admin`             | compte super admin séparé, recherche (e-mail, nom, SIREN), profils reliés, `admin` devenu administrateur test et limité à ses sociétés, écran de 390 px                                                       |
