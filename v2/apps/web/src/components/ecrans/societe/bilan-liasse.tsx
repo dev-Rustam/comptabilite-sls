@@ -8,8 +8,11 @@ import {
   type MoyenLecture,
   type PointFiscal,
   type PropositionDepart,
+  type QuestionFiscale,
+  type ReponseLue,
   type SoldeTiers,
   type SourceFiscale,
+  accepterPropositions,
   departActuel,
   estRefus,
   etatFiscal,
@@ -40,6 +43,7 @@ import {
   FenetreStatuts,
   TableAssocies,
 } from './bilan-liasse-fenetres';
+import { FenetreFiliale, FenetreQuestion, TableFiliales, TableauxLiasse } from './liasse';
 
 const PDF_ET_PHOTOS = '.pdf,.jpg,.jpeg,.png,.webp,.heic,application/pdf,image/*';
 const FEC = '.txt,.csv,.tsv,.tab,text/plain,text/csv';
@@ -63,12 +67,15 @@ type Lue =
 type Ouverte =
   | { nom: 'capital' | 'nouvelle' | 'choix' }
   | { nom: 'associe'; rang: number | null }
+  | { nom: 'filiale'; rang: number | null }
+  | { nom: 'question'; question: QuestionFiscale }
   | { nom: 'statuts'; lecture: LectureStatuts; moyen: MoyenLecture; doc: DocumentLu }
   | {
       nom: 'depart';
       proposition: PropositionDepart;
       origine: SourceFiscale;
       tiers: readonly SoldeTiers[];
+      reponses: readonly ReponseLue[];
       doc: DocumentLu | null;
       conseil: string;
     };
@@ -120,18 +127,50 @@ function Point({ p, faire }: { p: PointFiscal; faire: ReactNode }) {
   );
 }
 
-/** Société › Bilan et liasse : deux documents à déposer, et tout ce qu'il reste à remplir. */
-export function DossierFiscal() {
-  const { d, y, moi, pret, societeId, aujourdhui } = useDossier();
+/** Les deux côtés de la page : ce qu'il faut remplir, et la liasse qui en sort. */
+function Vues({ liasse, annee }: { liasse: boolean; annee: number }) {
+  const { societeId } = useDossier();
+  const vue = (texte: string, ici: boolean, ...suite: string[]): ReactNode => (
+    <Button asChild variant={ici ? 'default' : 'outline'}>
+      <Link
+        href={adressePage(societeId, 'societe', 'bilan-liasse', ...suite)}
+        aria-current={ici ? 'page' : undefined}
+        scroll={false}
+      >
+        {texte}
+      </Link>
+    </Button>
+  );
+  return (
+    <nav aria-label="Bilan et liasse" className="mt-5 flex flex-wrap gap-2.5">
+      {vue('Ce qu’il faut remplir', !liasse)}
+      {vue(`Ta liasse ${annee}`, liasse, 'tableaux')}
+    </nav>
+  );
+}
+
+/**
+ * Société › Bilan et liasse : deux documents à déposer, quelques questions, tout ce qu'il reste à
+ * remplir, et la liasse qui se remplit en même temps.
+ *
+ * @param liasse vrai pour montrer les tableaux de la liasse
+ */
+export function DossierFiscal({ liasse }: { liasse: boolean }) {
+  const { d, y, moi, pret, societeId, aujourdhui, valider } = useDossier();
   const [ouverte, setOuverte] = useState<Ouverte | null>(null);
   const [lecture, setLecture] = useState<'' | 'statuts' | 'depart'>('');
   const [erreur, setErreur] = useState<{ quoi: 'statuts' | 'depart'; texte: string } | null>(null);
   const E = useMemo(() => etatFiscal(d, y), [d, y]);
   if (!pret) return null;
+  const informations = E.groupes.filter((g) => g.points.some((p) => !p.question));
+  const pointsQuestions = E.groupes.flatMap((g) => g.points.filter((p) => p.question));
+  const questions = pointsQuestions.flatMap((p) => (p.question ? [p.question] : []));
+  const proposees = questions.filter((q) => !q.reponse && q.proposition).length;
 
   const fermer = (): void => setOuverte(null);
   const peut = !moi.lecture;
   const associes = d.fiscal.associes ?? [];
+  const filiales = d.fiscal.filiales ?? [];
   const deposes = d.documents.filter((x) => x.type === 'statuts' && !x.archive && x.fichier);
   const statutsDeposes = deposes.at(-1);
   const departFait = E.groupes.some((g) => g.points.some((p) => p.cle === 'depart' && p.rempli));
@@ -165,6 +204,7 @@ export function DossierFiscal() {
         proposition: proposerDepart(d, r.lecture, y),
         origine: 'liasse',
         tiers: [],
+        reponses: r.lecture.reponses,
         doc,
         conseil: r.moyen === 'ia' ? MESSAGES.verifierIa : MESSAGES.verifier,
       });
@@ -186,6 +226,7 @@ export function DossierFiscal() {
         proposition: proposerDepart(d, r, y),
         origine: 'fec',
         tiers: r.tiers,
+        reponses: r.reponses,
         doc: null,
         conseil: MESSAGES.verifier,
       });
@@ -196,6 +237,7 @@ export function DossierFiscal() {
       proposition: departActuel(d, y),
       origine: 'saisie',
       tiers: d.ouv.tiers ?? [],
+      reponses: [],
       doc: null,
       conseil: MESSAGES.main,
     });
@@ -204,6 +246,9 @@ export function DossierFiscal() {
     else if (departFait) taper();
     else setOuverte({ nom: 'choix' });
   };
+
+  const ouvrirQuestion = (question: QuestionFiscale): void =>
+    setOuverte({ nom: 'question', question });
 
   const lien = (
     texte: string,
@@ -222,6 +267,26 @@ export function DossierFiscal() {
     if (p.action === 'fournisseurs')
       return lien(p.rempli ? 'Voir' : 'Compléter', 'achats', 'comptes');
     if (!peut) return null;
+    if (p.action === 'question') {
+      const q = p.question;
+      if (!q) return null;
+      return (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {!q.reponse && q.proposition && (
+            <Button
+              size="sm"
+              onClick={() => void valider(accepterPropositions(d, y, q.cle))}
+              aria-label={`C’est bon : ${q.question}`}
+            >
+              C&apos;est bon
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => ouvrirQuestion(q)}>
+            {q.reponse ? 'Modifier' : q.proposition ? 'Autre réponse' : 'Répondre'}
+          </Button>
+        </div>
+      );
+    }
     const actions: Record<'capital' | 'associes' | 'depart', () => void> = {
       capital: () => setOuverte({ nom: 'capital' }),
       associes: () => {
@@ -291,21 +356,8 @@ export function DossierFiscal() {
     </>
   );
 
-  return (
-    <div className="max-w-[980px]" data-testid="bilan-liasse">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <b className="font-display text-xl" data-testid="avancement">
-          {E.phrase}
-        </b>
-        <span className="aide m-0">Année {E.annee}</span>
-      </div>
-      <Avancement remplis={E.remplis} total={E.total} />
-      {E.alertes.map((a) => (
-        <p key={a} className="aide alerte mt-3 mb-0">
-          {a}
-        </p>
-      ))}
-
+  const remplir = (
+    <>
       {peut && (
         <div className="max-tel:grid-cols-1 grid grid-cols-2 gap-x-4">
           <Card data-testid="depot-statuts">
@@ -363,8 +415,28 @@ export function DossierFiscal() {
         </div>
       )}
 
+      <Card data-testid="questions">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="m-0">3. Quelques questions</h3>
+          {peut && proposees > 1 && (
+            <Button onClick={() => void valider(accepterPropositions(d, y))}>
+              Accepter les {proposees} réponses proposées
+            </Button>
+          )}
+        </div>
+        <p className="aide mb-1">
+          Ce que tes comptes ne disent pas. Quand le logiciel a un indice, il propose une réponse :
+          tu l&apos;acceptes ou tu la changes.
+        </p>
+        <ul className="m-0 list-none p-0">
+          {pointsQuestions.map((p) => (
+            <Point key={p.cle} p={p} faire={faire(p)} />
+          ))}
+        </ul>
+      </Card>
+
       <div className="max-tel:grid-cols-1 grid grid-cols-2 items-start gap-x-4">
-        {E.groupes.map((g) => (
+        {informations.map((g) => (
           <Card key={g.titre}>
             <h3 className="mb-1">{g.titre}</h3>
             <ul className="m-0 list-none p-0">
@@ -400,6 +472,45 @@ export function DossierFiscal() {
           )}
         </Card>
       )}
+      {filiales.length > 0 && (
+        <Card>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="m-0">Sociétés détenues</h3>
+            {peut && (
+              <Button variant="outline" onClick={() => setOuverte({ nom: 'filiale', rang: null })}>
+                Ajouter une société
+              </Button>
+            )}
+          </div>
+          <TableFiliales
+            filiales={filiales}
+            ouvrir={peut ? (rang) => setOuverte({ nom: 'filiale', rang }) : undefined}
+          />
+        </Card>
+      )}
+    </>
+  );
+
+  return (
+    <div className="max-w-[980px]" data-testid="bilan-liasse">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <b className="font-display text-xl" data-testid="avancement">
+          {E.phrase}
+        </b>
+        <span className="aide m-0">Année {E.annee}</span>
+      </div>
+      <Avancement remplis={E.remplis} total={E.total} />
+      {E.alertes.map((a) => (
+        <p key={a} className="aide alerte mt-3 mb-0">
+          {a}
+        </p>
+      ))}
+      <Vues liasse={liasse} annee={E.annee} />
+      {liasse ? (
+        <TableauxLiasse questions={questions} repondre={peut ? ouvrirQuestion : undefined} />
+      ) : (
+        remplir
+      )}
       <p className="note mt-5">
         Le logiciel prépare ton bilan et ta liasse au régime simplifié ; il ne les envoie pas aux
         impôts. Fais-les relire par ton expert-comptable avant de les déposer.
@@ -420,6 +531,15 @@ export function DossierFiscal() {
         <FenetreNouvelle capital={() => setOuverte({ nom: 'capital' })} fermer={fermer} />
       )}
       {ouverte?.nom === 'choix' && <FenetreChoix boutons={boutonsDepart} fermer={fermer} />}
+      {ouverte?.nom === 'filiale' && <FenetreFiliale rang={ouverte.rang} fermer={fermer} />}
+      {ouverte?.nom === 'question' && (
+        <FenetreQuestion
+          key={ouverte.question.cle}
+          question={ouverte.question}
+          filiale={() => setOuverte({ nom: 'filiale', rang: null })}
+          fermer={fermer}
+        />
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   type LectureStatuts,
   type MoyenLecture,
   type PropositionDepart,
+  type ReponseLue,
   type SaisieAssocie,
   type SaisieCapital,
   type SoldeTiers,
@@ -32,6 +33,7 @@ import {
   ouvYear,
   pourcentage,
   proposerStatuts,
+  reponsesEnClair,
   retirerAssocie,
   sansAssocies,
   versementCapital,
@@ -55,7 +57,7 @@ const CONSEIL: Readonly<Record<MoyenLecture, string>> = {
 };
 
 /** Un envoi à la fois : le bouton est grisé pendant l'enregistrement. */
-function useEnvoi(): [boolean, (travail: () => Promise<unknown>) => void] {
+export function useEnvoi(): [boolean, (travail: () => Promise<unknown>) => void] {
   const [envoi, setEnvoi] = useState(false);
   return [
     envoi,
@@ -437,6 +439,7 @@ export function FenetreDepart({
   proposition,
   origine,
   tiers,
+  reponses,
   doc,
   conseil,
   fermer,
@@ -444,6 +447,8 @@ export function FenetreDepart({
   proposition: PropositionDepart;
   origine: SourceFiscale;
   tiers: readonly SoldeTiers[];
+  /** Ce que le document répond aux questions de la liasse. */
+  reponses: readonly ReponseLue[];
   doc: DocumentLu | null;
   conseil: string;
   fermer: () => void;
@@ -475,7 +480,8 @@ export function FenetreDepart({
         onSubmit={(e) => {
           e.preventDefault();
           envoyer(async () => {
-            if (await valider(enregistrerDepart(d, origine, an, saisie, tiers, doc))) fermer();
+            if (await valider(enregistrerDepart(d, origine, an, saisie, tiers, doc, reponses)))
+              fermer();
           });
         }}
       >
@@ -535,6 +541,11 @@ export function FenetreDepart({
           <p className="aide">
             Aussi repris : ce que te doivent {compte(clients, 'client')} et ce que tu dois à{' '}
             {compte(fournisseurs, 'fournisseur')}.
+          </p>
+        )}
+        {reponses.length > 0 && (
+          <p className="aide" data-testid="depart-reponses">
+            Aussi repris pour la liasse : {reponsesEnClair(reponses).join(', et ')}.
           </p>
         )}
         <BoutonsFenetre>

@@ -19,7 +19,10 @@ import {
   exportFec,
   exportTableau,
   facturePdf,
-  liassePdf,
+  liasseComplete,
+  liasseCompletePdf,
+  lignesLiasse,
+  messagesLiasseComplete,
   makeZip,
   nomPdf,
   plaquettePdf,
@@ -96,7 +99,7 @@ export class ExportsService {
     if (document === 'comptes') return fichierPdf(comptesPdf(nouveauPdf, d, y, aujourdhui));
     if (document === 'plaquette') return fichierPdf(plaquettePdf(nouveauPdf, d, y, aujourdhui));
     const enPdf = choixExport(document, format).format === 'pdf';
-    if (enPdf && document === 'liasse') return fichierPdf(liassePdf(nouveauPdf, d, y));
+    if (enPdf && document === 'liasse') return fichierPdf(liasseCompletePdf(nouveauPdf, d, y));
     if (enPdf && document === 'registre') return fichierPdf(regPdf(nouveauPdf, d, aujourdhui));
     const tableau = this.tableau(d, document, y, q);
     if (enPdf)
@@ -115,6 +118,12 @@ export class ExportsService {
     y: number,
     q: number,
   ): { nom: string; lignes: Case[][] } {
+    if (document === 'liasse') {
+      // les sept tableaux du formulaire ; la v1 n'en donnait que deux
+      const L = liasseComplete(d, y);
+      if (!L) throw invalide(messagesLiasseComplete.avant, 'export');
+      return { nom: `liasse-2033-${y}.csv`, lignes: lignesLiasse(d, L) };
+    }
     const e = exportTableau(d, document, y, q);
     if (!e.ok) throw invalide(e.erreur, 'export');
     return { nom: e.nom, lignes: e.lignes };

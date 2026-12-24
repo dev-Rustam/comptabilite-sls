@@ -97,7 +97,7 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
   Résultat: ['resultat-montant', 'compte-resultat', 'tresorerie'],
   Comptabilité: ['telecharger', 'bilan-actif', 'liasse-a', 'liasse-b', 'liste-balance'],
   'Société · Infos': ['convention-trouvee'],
-  'Société · Bilan et liasse': ['avancement', 'depot-statuts', 'depot-depart'],
+  'Société · Bilan et liasse': ['avancement', 'depot-statuts', 'depot-depart', 'questions'],
   'Société · Comptes bancaires': [],
   'Société · Connexions': ['etat-qonto'],
   'Société · Paie': ['convention', 'exemple-matricule'],
@@ -140,7 +140,7 @@ const FENETRES: readonly (readonly [
   [
     'Société',
     'Bilan et liasse',
-    ['Ajouter un associé', "Ma société vient d'être créée", 'Taper les montants'],
+    ['Ajouter un associé', "Ma société vient d'être créée", 'Taper les montants', 'Autre réponse'],
   ],
 ];
 

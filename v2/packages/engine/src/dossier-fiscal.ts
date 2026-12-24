@@ -12,11 +12,15 @@ import { MOIS, frDate, inYear, pad } from './dates';
 import {
   type ChampDepart,
   type PropositionDepart,
+  type ReponseLue,
   CHAMPS_DEPART,
   libelleDepart,
   ouvertureDepuisDepart,
 } from './depart';
 import { type FichierDepose, enregistrerDocument, finProposee } from './documents';
+import { formeEtCapital, nomAssocie, sansAssocies } from './forme-societe';
+import { type QuestionFiscale, questionsFiscales, reponseEnClair } from './liasse-questions';
+import { avecReponses, lignesReponse } from './liasse-reponses';
 import { type Modification, type ResultatSaisie, regler } from './modifications';
 import { num, r2 } from './nombres';
 import { compteDe } from './plan-comptable';
@@ -38,25 +42,11 @@ const FORMAT_CAPITAL = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2
 const nombreSimple = (n: number): string =>
   FORMAT_CAPITAL.format(r2(n)).replace(/[\u202f\u00a0]/g, ' ');
 
-/** « SAS au capital de 5 000 € » → la forme seule, et le capital s'il est écrit. */
-export function formeEtCapital(mention: string): { forme: string; capital: number | null } {
-  const m = mention.match(
-    /^(.*?)[\s,]*\bau\s+capital(?:\s+social)?\s+de\s+([\d\s.,\u00a0\u202f]*\d)\s*(?:€|euros?)?/i,
-  );
-  return m
-    ? { forme: (m[1] as string).trim(), capital: num(m[2]) || null }
-    : { forme: mention.trim(), capital: null };
-}
-
 /** La mention des factures : « SAS au capital de 5 000 € ». */
 export function mentionForme(forme: string, capital: number): string {
   const f = formeEtCapital(forme).forme;
   return f && capital > 0 ? `${f} au capital de ${nombreSimple(capital)} €` : f;
 }
-
-/** Les entreprises individuelles n'ont ni parts ni associés (notice n° 2033-NOT-SD : pas de tableaux 2033-F et 2033-G). */
-export const sansAssocies = (forme: string | undefined): boolean =>
-  /^(ei|eirl)\b|entreprise individuelle|entrepreneur individuel|micro/.test(normTxt(forme));
 
 /** Un bilan de départ a été commencé : un montant au moins est rempli. */
 const departCommence = (O: Readonly<Ouverture>): boolean => CHAMPS_DEPART.some((k) => num(O[k]));
@@ -161,12 +151,6 @@ export function ficheAssocie(a: Associe | undefined): SaisieAssocie {
   }
   return s;
 }
-
-/** « Marie Martin », « Holding Exemple (SARL) ». */
-export const nomAssocie = (a: Associe): string =>
-  a.genre === 'societe'
-    ? (a.nom ?? '') + (a.forme ? ` (${a.forme})` : '')
-    : [a.prenom, a.nomUsage || a.nom].filter(Boolean).join(' ');
 
 /** Part du capital détenue, en % (deux décimales), ou `null` si le total est inconnu. */
 export const pourcentage = (a: Associe, total: number): number | null =>
@@ -534,13 +518,19 @@ export function enregistrerDepart(
   saisie: Readonly<Partial<Record<ChampDepart, string>>>,
   tiers: readonly SoldeTiers[],
   doc: DocumentLu | null,
+  reponses: readonly ReponseLue[] = [],
 ): ResultatSaisie {
   if (!CHAMPS_DEPART.some((k) => num(saisie[k]))) {
     return { ok: false, message: messagesDepart.champs };
   }
   const O = ouvertureDepuisDepart(annee, saisie, tiers);
   const capital = num(O.capital);
-  const F = avecSource(d.fiscal, ['ouverture'], origine);
+  const F = avecReponses(
+    avecSource(d.fiscal, ['ouverture'], origine),
+    annee,
+    reponses.map((r) => r.cle),
+    reponses.flatMap((r) => lignesReponse(r.cle, r.choix, r.montants, origine)),
+  );
   return {
     ok: true,
     modifications: [
@@ -562,7 +552,15 @@ export function enregistrerDepart(
 
 /** Ce qu'ouvre un clic sur un point. */
 export type ActionFiscale =
-  'infos' | 'capital' | 'associes' | 'depart' | 'banque' | 'clients' | 'fournisseurs' | 'bilan';
+  | 'infos'
+  | 'capital'
+  | 'associes'
+  | 'depart'
+  | 'banque'
+  | 'clients'
+  | 'fournisseurs'
+  | 'bilan'
+  | 'question';
 
 export interface PointFiscal {
   cle: string;
@@ -577,6 +575,8 @@ export interface PointFiscal {
   /** Où cela va dans la liasse. */
   cases: string;
   action: ActionFiscale;
+  /** La question à poser, quand c'en est une. */
+  question?: QuestionFiscale;
 }
 
 export interface EtatFiscal {
@@ -593,6 +593,7 @@ export const LIBELLE_SOURCE: Readonly<Record<string, string>> = {
   liasse: 'Lu dans la dernière liasse',
   fec: 'Lu dans le FEC',
   saisie: 'Tapé par toi',
+  propose: 'Proposé, accepté par toi',
 };
 const FICHE = 'Fiche de la société';
 const CALCUL = 'Calculé';
@@ -777,10 +778,26 @@ export function etatFiscal(d: Dossier, y: number): EtatFiscal {
       manque: vide
         ? 'Il se calcule tout seul dès que le bilan de départ est rempli.'
         : `Il reste un écart de ${eur(Math.abs(B?.ecart ?? 0))} entre l'actif et le passif.`,
-      cases: '2033-A, cases 112 et 180',
+      cases: '2033-A, case 180',
       action: 'bilan',
     }),
   ];
+
+  const questions = questionsFiscales(d, y).map((q): PointFiscal => ({
+    cle: 'question-' + q.cle,
+    libelle: q.question,
+    rempli: !!q.reponse,
+    valeur: q.reponse ? reponseEnClair(d, q, q.reponse) : '',
+    source: q.reponse ? (LIBELLE_SOURCE[q.reponse.source] ?? '') : '',
+    manque: q.reponse
+      ? ''
+      : q.proposition
+        ? `Proposé : ${reponseEnClair(d, q, q.proposition)} (${q.proposition.pourquoi}).`
+        : 'À toi de répondre.',
+    cases: q.cases,
+    action: 'question',
+    question: q,
+  }));
 
   // ce qu'il faut savoir, sans que ce soit une case à remplir
   if (F.cloture && F.cloture !== '12-31') {
@@ -806,6 +823,7 @@ export function etatFiscal(d: Dossier, y: number): EtatFiscal {
     { titre: individuelle ? 'Capital' : 'Capital et associés', points: capitalEtAssocies },
     { titre: 'Bilan de départ', points: depart },
     { titre: `Tes chiffres de ${annee}`, points: chiffres },
+    { titre: 'Quelques questions', points: questions },
   ];
   const tous = groupes.flatMap((g) => g.points);
   const remplis = tous.filter((p) => p.rempli).length;
