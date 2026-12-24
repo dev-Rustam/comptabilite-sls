@@ -28,6 +28,8 @@ interface ProduitSaisi {
   pid: string;
   qte: string;
   montant: string;
+  /** Le nom lu sur la facture, gardé pour reconnaître l'article la fois suivante. */
+  desc?: string;
 }
 
 /** Création ou modification d'un achat (`buyForm` de la v1). */
@@ -50,12 +52,17 @@ export function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer
   // la TVA suit le montant tant qu'elle n'a pas été tapée à la main
   const [tvaTapee, setTvaTapee] = useState(false);
   const [produits, setProduits] = useState<ProduitSaisi[]>(() =>
-    (a.produits ?? []).map((l) => ({
-      pid: enTexte(l.pid),
-      qte: enTexte(l.qte),
-      montant: enTexte(l.montant),
-    })),
+    (a.produits ?? [])
+      .filter((l) => !l.horsStock)
+      .map((l) => ({
+        pid: enTexte(l.pid),
+        qte: enTexte(l.qte),
+        montant: enTexte(l.montant),
+        ...(l.desc ? { desc: l.desc } : {}),
+      })),
   );
+  // ce qui n'est pas un article (outillage…) se change dans « Articles et stock »
+  const [horsStock] = useState(() => (a.produits ?? []).filter((l) => l.horsStock));
   const [fichier, setFichier] = useState<File | null>(null);
   const [bouton, setBouton] = useState(achat ? 'Enregistrer' : 'Ajouter');
   const [envoi, setEnvoi] = useState(false);
@@ -83,7 +90,12 @@ export function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer
       }
     }
     const ok = await valider(
-      enregistrerAchat(achat && achatAModifier(achat), { type, ...s, produits, justif }),
+      enregistrerAchat(achat && achatAModifier(achat), {
+        type,
+        ...s,
+        produits: [...produits, ...horsStock],
+        justif,
+      }),
     );
     setEnvoi(false);
     if (ok) fermer();

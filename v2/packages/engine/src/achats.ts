@@ -69,13 +69,15 @@ export interface SaisieAchat {
  */
 export function enregistrerAchat(a: Achat | null | undefined, s: SaisieAchat): ResultatSaisie {
   const imp = s.type === 'import';
+  // un avoir reste un achat en moins, que son montant soit tapé avec ou sans le signe (v2)
+  const montant = (v: Nombre): number => (a?.avoir ? -Math.abs(num(v)) : num(v));
   const body: Omit<Achat, 'id'> = {
     type: s.type,
     date: s.date,
     fournisseur: s.fournisseur.trim(),
     libelle: s.libelle.trim(),
-    ht: num(s.ht),
-    tva: imp ? 0 : num(s.tva),
+    ht: montant(s.ht),
+    tva: imp ? 0 : montant(s.tva),
     droits: imp ? num(s.droits) : 0,
     base: imp ? num(s.base) : 0,
     tvaImport: imp ? num(s.tvaImport) : 0,
@@ -84,10 +86,16 @@ export function enregistrerAchat(a: Achat | null | undefined, s: SaisieAchat): R
       s.type === 'frais'
         ? []
         : s.produits
-            .filter((l) => l.pid && num(l.qte) > 0)
-            .map((l) => ({ pid: l.pid, qte: num(l.qte), montant: num(l.montant) })),
+            .filter((l) => (l.pid && num(l.qte) > 0) || l.horsStock)
+            .map((l) => ({
+              pid: l.pid || null,
+              qte: num(l.qte),
+              montant: num(l.montant),
+              ...(l.desc ? { desc: l.desc } : {}),
+              ...(!l.pid && l.horsStock ? { horsStock: true } : {}),
+            })),
   };
-  const garde = champsGardes(a, num(s.ht));
+  const garde = champsGardes(a, montant(s.ht));
   Object.assign(body, garde.champs);
   return a
     ? {

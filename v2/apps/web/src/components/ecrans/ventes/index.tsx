@@ -27,6 +27,7 @@ import {
 } from '@compta/engine';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { ArticlesAjoutes } from '@/components/articles/a-verifier';
 import { BoiteDocuments } from '@/components/boite/boite-documents';
 import { CompteLigne, MontantTva } from '@/components/boite/compte-ligne';
 import { PageBoite } from '@/components/boite/page-boite';
@@ -115,6 +116,7 @@ function Factures() {
         refuser={(r) => setRefusees((avant) => [...avant, ...r])}
       />
       <RefusImport refusees={refusees} changer={setRefusees} />
+      <ArticlesAjoutes genre="ventes" />
       <AutresPeriodes />
       <BoiteDocuments
         nom="factures"

@@ -3,7 +3,13 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { type Dossier, type Piece, messagesImport, parsePdf } from '@compta/engine';
+import {
+  type Dossier,
+  type LectureArticles,
+  type Piece,
+  messagesImport,
+  parsePdf,
+} from '@compta/engine';
 import { jsPDF } from 'jspdf';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cii, ubl } from '../../../packages/engine/test/v1/factures-xml';
@@ -48,6 +54,23 @@ function facturePdf(o: {
   P.text(o.tva, 150, 58, { align: 'right' });
   P.text('Total TTC', 15, 66);
   P.text(`${o.ttc} €`, 150, 66, { align: 'right' });
+  return Buffer.from(P.output('arraybuffer'));
+}
+
+/** Une facture en PDF avec son tableau d'articles : référence, désignation, quantité, prix, montant. */
+function articlesPdf(lignes: [string, string, string, string, string][]): Buffer {
+  const P = new jsPDF({ unit: 'mm', format: 'a4' });
+  P.setFontSize(10);
+  const ligne = (y: number, c: readonly string[]): void => {
+    P.text(c[0] ?? '', 15, y);
+    P.text(c[1] ?? '', 45, y);
+    P.text(c[2] ?? '', 130, y, { align: 'right' });
+    P.text(c[3] ?? '', 160, y, { align: 'right' });
+    P.text(c[4] ?? '', 195, y, { align: 'right' });
+  };
+  P.text('Atelier Exemple - Facture FV-1 du 01/06/2026', 15, 20);
+  ligne(40, ['Référence', 'Désignation', 'Quantité', 'Prix unitaire', 'Montant HT']);
+  lignes.forEach((l, i) => ligne(50 + i * 8, l));
   return Buffer.from(P.output('arraybuffer'));
 }
 
@@ -815,6 +838,127 @@ describe('lecture des justificatifs par l’API', () => {
     });
   });
 
+  describe('articles d’une facture, à ranger dans le stock', () => {
+    const lire = async (fileId: string, repere: object): Promise<LectureArticles> =>
+      (await clientA.post(`/societes/${a}/articles/lire`, { fileId, ...repere }).expect(200))
+        .body as LectureArticles;
+
+    it('lit les articles d’un PDF, sans rien enregistrer ni appeler l’IA', async () => {
+      const ia = fauxAnthropic(() => ({ texte: '{}' }));
+      appli.reseau.recuperer = ia.recuperer;
+      const pdf = articlesPdf([
+        ['SPK-80', 'Sprinkler K80 pendant', '20', '12,00', '240,00'],
+        ['VAN-50', 'Vanne DN 50', '2', '100,00', '200,00'],
+      ]);
+      const f = await deposer(clientA, a, 'facture.pdf', pdf, 'application/pdf');
+      const avant = await dossier(admin, a);
+      expect(await lire(f.id, { ht: 440, ttc: 528 })).toEqual({
+        lignes: [
+          { designation: 'Sprinkler K80 pendant', reference: 'SPK-80', qte: 20, montant: 240 },
+          { designation: 'Vanne DN 50', reference: 'VAN-50', qte: 2, montant: 200 },
+        ],
+        moyen: 'texte',
+        devise: '',
+        juste: true,
+      });
+      expect(ia.appels).toEqual([]);
+      expect(await dossier(admin, a)).toEqual(avant);
+    });
+
+    it('lit une facture électronique, seule ou jointe à un PDF', async () => {
+      const xml = await deposer(clientA, a, 'facture.xml', XML_UBL, 'text/xml');
+      const cii = await deposer(
+        clientA,
+        a,
+        'factur-x.pdf',
+        pdfFacturX(
+          XML_CII.replace(
+            '<ram:ApplicableHeaderTradeAgreement>',
+            `<ram:IncludedSupplyChainTradeLineItem>
+              <ram:SpecifiedTradeProduct><ram:Name>Joint plat</ram:Name></ram:SpecifiedTradeProduct>
+              <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="C62">8</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
+              <ram:SpecifiedLineTradeSettlement><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>200.00</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>
+            </ram:IncludedSupplyChainTradeLineItem>$&`,
+          ),
+        ),
+        'application/pdf',
+      );
+      expect((await lire(xml.id, {})).moyen).toBe('xml');
+      expect(await lire(cii.id, { ht: 200, ttc: 240 })).toEqual({
+        lignes: [{ designation: 'Joint plat', reference: '', qte: 8, montant: 200 }],
+        moyen: 'xml',
+        devise: '',
+        juste: true,
+      });
+    });
+
+    it('le total ne tombe pas juste : l’IA relit ; en panne, on garde ce qui a été lu', async () => {
+      const pdf = articlesPdf([['A-1', 'Vanne DN 50', '2', '100,00', '200,00']]);
+      const f = await deposer(clientA, a, 'incomplete.pdf', pdf, 'application/pdf');
+      const ia = fauxAnthropic(() => ({
+        texte: JSON.stringify({
+          devise: 'EUR',
+          lignes: [
+            { designation: 'Vanne DN 50', reference: 'A-1', quantite: 2, montant_ht: 200 },
+            { designation: 'Joint plat', reference: '', quantite: 10, montant_ht: 50 },
+          ],
+        }),
+      }));
+      appli.reseau.recuperer = ia.recuperer;
+      expect(await lire(f.id, { ht: 250 })).toMatchObject({
+        moyen: 'ia',
+        juste: true,
+        lignes: [{ designation: 'Vanne DN 50' }, { designation: 'Joint plat', qte: 10 }],
+      });
+      expect(ia.appels).toHaveLength(1);
+      appli.reseau.recuperer = fauxAnthropic(() => ({ status: 401, corps: {} })).recuperer;
+      expect(await lire(f.id, { ht: 250 })).toMatchObject({
+        moyen: 'texte',
+        juste: false,
+        lignes: [{ designation: 'Vanne DN 50', qte: 2, montant: 200 }],
+      });
+    });
+
+    it('réservé à qui peut écrire dans la société du fichier', async () => {
+      const pdf = articlesPdf([['A-1', 'Vanne DN 50', '2', '100,00', '200,00']]);
+      const f = await deposer(clientA, a, 'facture.pdf', pdf, 'application/pdf');
+      await clientB.post(`/societes/${a}/articles/lire`, { fileId: f.id }).expect(403);
+      await clientB.post(`/societes/${b}/articles/lire`, { fileId: f.id }).expect(404);
+      await lecteurA.post(`/societes/${a}/articles/lire`, { fileId: f.id }).expect(403);
+      await clientA.post(`/societes/${a}/articles/lire`, { fileId: '../secret' }).expect(400);
+      await clientA.post(`/societes/${a}/articles/lire`, { fileId: f.id, ht: '240' }).expect(400);
+    });
+
+    it('le rangement des articles est gardé tel quel', async () => {
+      const lignes = [
+        { desc: 'Vanne DN 50', qte: 2, pu: 100, pid: 'p1', dejaVendu: true },
+        { desc: 'Pose', qte: 1, pu: 50, pid: null },
+      ];
+      const produits = [
+        { pid: 'p1', desc: 'Vanne DN 50', qte: 5, montant: 300 },
+        { pid: null, desc: 'Perceuse', qte: 1, montant: 80, horsStock: true },
+      ];
+      await envoyer(admin, a, [
+        { op: 'remplacer', collection: 'produits', id: 'p1', donnees: { nom: 'Vanne DN 50' } },
+        {
+          op: 'remplacer',
+          collection: 'factures',
+          id: 'fa',
+          donnees: { numero: 'FA-1', date: '2026-05-01', taux: 20, lignes, articles: 'ranges' },
+        },
+        {
+          op: 'remplacer',
+          collection: 'achats',
+          id: 'aa',
+          donnees: { type: 'france', date: '2026-04-01', ht: 380, produits, articles: 'ranges' },
+        },
+      ]);
+      const d = await dossier(admin, a);
+      expect(d.factures.find((x) => x.id === 'fa')).toMatchObject({ lignes, articles: 'ranges' });
+      expect(d.achats.find((x) => x.id === 'aa')).toMatchObject({ produits, articles: 'ranges' });
+    });
+  });
+
   it('une photo est lue par OCR ; déposée depuis un paiement, elle lui est rattachée', async () => {
     await envoyer(admin, a, [
       {
@@ -1195,7 +1339,14 @@ describe('lecture des justificatifs par l’API', () => {
       });
     });
 
-    it('envoie à l’IA le même document et la même consigne que la v1', async () => {
+    it('envoie à l’IA le même document et la même consigne que la v1, avoirs en plus', async () => {
+      // seule différence voulue dans la consigne : la v2 sait reconnaître un avoir
+      const AVOIRS = `, "avoir" si c'est un avoir (note de crédit) reçu d'un fournisseur`;
+      const sansAvoirs = (messages: unknown): unknown => {
+        const morceaux = JSON.stringify(messages).split(JSON.stringify(AVOIRS).slice(1, -1));
+        expect(morceaux).toHaveLength(2);
+        return JSON.parse(morceaux.join(''));
+      };
       await envoyer(admin, 'main', [
         {
           op: 'regler',
@@ -1276,7 +1427,7 @@ describe('lecture des justificatifs par l’API', () => {
           const r = await admin.post('/societes/main/ia/lire', { fileId: fichier.id }).expect(200);
 
           const [avant, apres] = [ancienne.appels[0] as AppelIa, nouvelle.appels[0] as AppelIa];
-          expect(apres.corps.messages, fichier.nom).toEqual(avant.corps.messages);
+          expect(sansAvoirs(apres.corps.messages), fichier.nom).toEqual(avant.corps.messages);
           expect(apres.corps.model).toBe(avant.corps.model);
           expect(apres.url).toBe('https://api.anthropic.com/v1/messages');
           expect(avant.url).toBe(apres.url);

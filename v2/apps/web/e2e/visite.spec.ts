@@ -43,7 +43,14 @@ const TELEPHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2,
 const PARTIES: Readonly<Record<string, readonly [groupe: string, boutons: readonly string[]]>> = {
   Social: [
     'Partie de Social',
-    ['Paie', 'Registre du personnel', 'Retraite et prévoyance', 'Visites médicales', 'Cartes BTP'],
+    [
+      'Paie',
+      'Notes de frais',
+      'Registre du personnel',
+      'Retraite et prévoyance',
+      'Visites médicales',
+      'Cartes BTP',
+    ],
   ],
 };
 
@@ -88,6 +95,7 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
   'Justificatifs · À vérifier': ['controles'],
   'Justificatifs · Ventes encaissées': ['liste-ventes-encaissees'],
   'Social · Paie': ['liste-salaries', 'liste-paie'],
+  'Social · Notes de frais': ['total-frais', 'compte-frais'],
   'Social · Registre du personnel': ['liste-registre'],
   'Social · Retraite et prévoyance': ['organisme'],
   'Social · Visites médicales': ['liste-visites'],
@@ -125,6 +133,7 @@ const FENETRES: readonly (readonly [
     'Paie',
     ['Paramètres de paie', 'Nouveau salarié', 'Faire le bulletin', 'Recopier un bulletin du TESE'],
   ],
+  ['Social', 'Notes de frais', ['Nouvelle note de frais', 'Relier un remboursement', 'Modifier']],
   ['Social', 'Retraite et prévoyance', ['Organismes']],
   ['Social', 'Visites médicales', ['Ajouter une visite', 'Historique']],
   ['Social', 'Cartes BTP', ['Modifier']],
@@ -309,6 +318,17 @@ async function preparer(page: Page): Promise<void> {
     fenetre.getByRole('button', { name: 'Enregistrer et télécharger le bulletin' }).click(),
   );
   await dit(page, 'Bulletin enregistré dans la paie');
+
+  // une dépense qu'elle a payée pour la société
+  await ouvrirPartie(page, 'Social', 'Notes de frais');
+  await page.getByRole('button', { name: 'Nouvelle note de frais' }).click();
+  await fenetre.getByLabel('Qui a payé ?').selectOption({ label: 'Dupont Marie' });
+  await fenetre.getByLabel('Payé chez').fill('Papeterie Exemple');
+  await fenetre.getByRole('combobox', { name: 'Compte de charge' }).fill('6064');
+  await fenetre.getByLabel('Montant payé, TTC (€)').fill('18,90');
+  await silence(page);
+  await fenetre.getByRole('button', { name: 'Créer la note de frais' }).click();
+  await dit(page, 'à rembourser à Dupont Marie');
 
   // une attestation dans les documents
   await ouvrirOnglet(page, 'Documents');

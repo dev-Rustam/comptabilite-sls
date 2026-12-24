@@ -206,6 +206,7 @@ export function tauxVente(taux: Nombre): {
 export function designerLigne(d: Dossier, ligne: LigneVente, desc: string): LigneVente {
   const p = d.produits.find((x) => x.nom === desc.trim());
   const l: LigneVente = { ...ligne, desc, pid: p ? p.id : null };
+  delete l.dejaVendu;
   if (p && !num(l.pu) && num(p.prixVente)) l.pu = p.prixVente;
   return l;
 }
@@ -272,7 +273,13 @@ export function enregistrerVente(
   const dev: Partial<Devis> = isDev && f ? f : {};
   const lignes = saisie.lignes
     .filter((l) => l.desc || num(l.pu))
-    .map((l) => ({ desc: l.desc, qte: num(l.qte), pu: num(l.pu), pid: l.pid || null }));
+    .map((l) => ({
+      desc: l.desc,
+      qte: num(l.qte),
+      pu: num(l.pu),
+      pid: l.pid || null,
+      ...(l.pid && l.dejaVendu ? { dejaVendu: l.dejaVendu } : {}),
+    }));
   const body: Omit<Facture & Devis, 'id'> = {
     client: saisie.client.trim(),
     clientSiret: saisie.clientSiret.replace(/\s/g, ''),
@@ -298,11 +305,13 @@ export function enregistrerVente(
   if (!isDev) {
     const M = stockAt(d, '9999-12-31');
     const short = lignes.filter((l) => {
-      const m = l.pid ? M[l.pid] : undefined;
+      const m = l.pid && !l.dejaVendu ? M[l.pid] : undefined;
       if (!m) return false;
       const dejaSorti = n
         ? 0
-        : (fac.lignes || []).filter((o) => o.pid === l.pid).reduce((s, o) => s + num(o.qte), 0);
+        : (fac.lignes || [])
+            .filter((o) => o.pid === l.pid && !o.dejaVendu)
+            .reduce((s, o) => s + num(o.qte), 0);
       return m.stock + dejaSorti < l.qte;
     });
     if (short.length)

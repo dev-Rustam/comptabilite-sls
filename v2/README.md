@@ -47,6 +47,7 @@ L'API et le site s'en servent tous les deux.
 | Nombres, dates, textes    | `nombres`, `dates`, `texte`, `listes` (tri, recherche, filtres)       |
 | Plan de comptes 2026      | `pcg26`, `plan-comptable` (classement, propositions, apprentissage)   |
 | Ventes et achats          | `totaux`, `ventes`, `encaissements`, `achats`, `stock`                |
+| Articles des factures     | `lecture-articles` (les lire), `articles` (les ranger dans le stock)  |
 | Banque                    | `banque`, `banque-import` (CSV, PDF), `rapprochement`                 |
 | Justificatifs             | `lecture`, `xml` (factures électroniques), `justificatifs`            |
 | TVA                       | `tva`                                                                 |
@@ -124,6 +125,12 @@ Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
 13. **Supprimer une facture ou un achat** enlève aussi son justificatif, et ses opérations de banque
     redeviennent à classer. La v1 laissait l'opération sur « Facture supprimée » ; « Changer » et
     « Ventiler » étaient alors refusés par le serveur (erreur 400).
+14. **Marge d'un produit vendu sans coût d'achat connu** : l'écran Stock demande le coût et ne
+    compte pas ce produit dans la marge totale. La v1 comptait tout son prix de vente en marge.
+15. **Avoir reçu d'un fournisseur** : la v1 le prenait pour une facture. Une dépense du même montant
+    pouvait lui être rattachée, et sa TVA était annoncée « à déduire ». La v2 le reconnaît et le
+    compte en moins. Sans avoir, les nombres sont ceux de la v1, au centime près. La consigne de
+    lecture par l'IA a une phrase de plus, pour qu'elle distingue un avoir d'une facture.
 
 ## L'API (`apps/api`)
 
@@ -143,6 +150,7 @@ moteur et lance les tâches de fond. Le site ne fait que lui parler.
 | Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                     |
 | Calculs et téléchargements | `…/calculs/:nom` (TVA, résultat, bilan, journal…), `…/exports/:document` (PDF ou CSV), factures, devis et bulletins en PDF      |
 | Justificatifs              | `…/justificatifs` (lecture au dépôt), `…/relire`, `…/ocr/:fichier`, `…/ia/lire`, `…/banque/releve` (relevé PDF), `…/rapprocher` |
+| Articles d'une facture     | `…/articles/lire` (les lit et les rend, sans rien enregistrer)                                                                  |
 | Banque Qonto               | `…/qonto` (état), `…/qonto/synchroniser`, `…/qonto/cle` (ajouter, retirer), `…/qonto/tester`                                    |
 | Fiche d'entreprise         | `/entreprise?q=` (recherche par SIRET sur recherche-entreprises.api.gouv.fr)                                                    |
 | Surveillance               | `/health`                                                                                                                       |
@@ -208,7 +216,7 @@ données inventées :
 
 - le contrôle des fichiers (chaque extension, chaque contenu) ;
 - l'OCR : mêmes commandes, dans le même ordre, et même texte retenu ;
-- la demande envoyée à l'IA : même consigne, mêmes documents, même réponse comprise ;
+- la demande envoyée à l'IA : même consigne (à la phrase sur les avoirs près), mêmes documents, même réponse comprise ;
 - le rapprochement des factures et des paiements ;
 - la synchronisation Qonto : 60 scénarios (comptes, opérations, TVA, pièces jointes, factures
   fournisseurs, pannes) donnent le même dossier, le même bilan et les mêmes fichiers ;
@@ -419,7 +427,7 @@ de commerce (pas de compensation entre ce qu'on doit et ce qu'on nous doit).
 - **Justificatifs › À vérifier** : chaque ligne ouvre une fenêtre qui dit ce qui ne va pas, quoi
   faire, et montre les éléments concernés avec le bouton qui les corrige (joindre la facture,
   classer, chercher le paiement, relancer…). La liste se met à jour après chaque correction.
-- **Les nombres restent ceux de la v1** : `checks` rend toujours exactement la même chose ;
+- **Les nombres restent ceux de la v1**, aux avoirs près : `checks` rend toujours la même chose ;
   `controlesDetailles` (`packages/engine/src/rapprochement.ts`) y ajoute les éléments, et
   `packages/engine/src/controles.ts` les textes.
 - **Paiements et encaissements** (`packages/engine/src/liens-paiements.ts` pour les achats,
@@ -472,6 +480,88 @@ de commerce (pas de compensation entre ce qu'on doit et ce qu'on nous doit).
 - **Supprimer une facture** enlève son justificatif ; son virement reste en banque, à reclasser. Elle
   peut être rajoutée avec le même numéro, et retrouve alors son virement. Une opération restée sur
   « Facture supprimée » redevient à classer à l'ouverture de la société.
+
+### Les articles des factures dans le stock (nouveau, absent de la v1)
+
+Une facture importée n'avait que son total : rien n'arrivait dans le stock. Maintenant, le
+logiciel lit ses articles (nom, référence, quantité, montant) et propose de les ranger.
+
+**Rien n'est enregistré avant la vérification.** Une fenêtre montre chaque article et ce que le
+logiciel propose :
+
+- **un produit déjà en stock** : la quantité sort du stock ;
+- **un nouveau produit** : il est créé avec sa référence et son prix de vente ;
+- **déjà vendu** (case à cocher) : la vente et sa marge sont gardées, le stock ne bouge pas. C'est
+  ce qui est proposé quand le stock n'en a pas assez : il ne devient pas négatif tout seul ;
+- **pas un article** (pose, transport, remise) : la ligne reste sur la facture, sans toucher au
+  stock.
+
+Pour un achat, les articles entrent en stock avec leur coût. Le transport et la douane s'ajoutent
+à ce coût ; l'outillage et les prestations en sont retirés.
+
+Où le trouver :
+
+- **Ventes** et **Achats** : une carte apparaît après l'ajout d'une facture ;
+- **Stock** : la même carte reprend toutes les anciennes factures, sans les rajouter. « Aucune ne
+  concerne le stock » les écarte d'un coup ;
+- **la page d'une facture ou d'un achat** : le bloc « Articles et stock » montre où va chaque
+  ligne, et permet de changer ;
+- **la page d'un produit** (clic sur son nom dans Stock) : toutes ses ventes, avec la date, le
+  client, la quantité, le prix et la marge, puis ses entrées.
+
+Ce qu'il faut savoir :
+
+- **le total d'une facture ne change jamais** : si les articles n'en font pas le compte, une ligne
+  « Reste de la facture, sans détail » garde la différence ;
+- **la lecture n'est pas parfaite** : exacte sur une facture électronique, bonne sur un PDF net,
+  moins sûre sur une photo. L'IA, si elle est réglée, n'est appelée que quand le total lu n'est pas
+  celui de la facture ;
+- **un doute donne « nouveau produit »** : « Vanne 93 °C » n'est pas prise pour « Vanne 68 °C ».
+  Le choix fait une fois est repris pour les factures suivantes ;
+- **un achat arrive après des ventes « déjà vendu »** : l'onglet Stock demande s'il faut les
+  retirer du stock, sinon il compterait des articles déjà partis ;
+- **une facture en dollars** : ses lignes sont réparties sur le montant en euros déjà enregistré ;
+- la marge est calculée au coût moyen d'aujourd'hui, comme en v1.
+
+### Une facture reçue sans paiement : avoir ou note de frais (nouveau, absent de la v1)
+
+**Justificatifs › À vérifier › « factures reçues sans paiement »** dit d'abord si le document est une
+facture ou un **avoir**. Il est reconnu au type de la facture électronique, à son titre (« Facture
+d'avoir », « Avoir n° … », « Annulation de la facture … »), à son numéro (AV…) ou à un montant
+négatif. « Ce n'est pas un avoir » et « C'est un avoir » corrigent une erreur de lecture.
+
+**Un avoir** (`packages/engine/src/avoirs.ts`) se règle de deux façons. Le logiciel en conseille une,
+mais rien n'est enregistré sans un clic :
+
+- **l'argent est revenu** : les virements reçus du même montant ou au nom du fournisseur sont
+  proposés. Un virement déjà classé en vente n'est jamais conseillé sur son seul montant ;
+- **il annule une facture** : celle qu'il cite, ou une facture du même fournisseur. Si aucune des
+  deux n'était dans les achats, elles s'annulent sans écriture. Sinon l'avoir devient un achat en
+  moins : il baisse la charge, la TVA déduite et ce qui reste à payer. Si la facture était déjà payée,
+  il reste « Remboursement attendu ».
+
+La TVA déduite baisse à la date de l'avoir. Le client doit « atténuer le montant de cette
+déduction » de la taxe de la note d'avoir
+([BOI-TVA-DED-40-10-20, § 80](https://bofip.impots.gouv.fr/bofip/1100-PGP.html/identifiant=BOI-TVA-DED-40-10-20-20170405)) ;
+la date retenue est notre choix, cette page n'en donne pas.
+
+**Une note de frais** (`packages/engine/src/notes-frais.ts`) : la facture a été payée par un salarié,
+le gérant ou un associé. « Créer une note de frais » propose les noms connus : salariés de l'onglet
+Social, dirigeant et associés de l'onglet Société, ou une autre personne. **Social › Notes de frais**
+montre ensuite ce que la société doit à chacun, ses notes, et les virements qui le remboursent. Un
+virement peut rembourser plusieurs notes.
+
+- La dépense est comptée une fois, à la date de la note. Le remboursement n'est pas une charge.
+- La dette va au compte de la personne : **4286** pour un salarié, **455** (compte courant) pour un
+  associé, **468** pour un gérant non associé ou une autre personne. Les intitulés sont ceux du plan
+  comptable ; le choix de ces comptes est le nôtre, **à confirmer avec le comptable**.
+- La TVA n'est reprise que si la facture est au nom de la société : les factures déductibles sont
+  celles « régulièrement délivrées à l'entreprise par ses fournisseurs »
+  ([BOI-TVA-DED-40-10-10, § 40](https://bofip.impots.gouv.fr/bofip/1111-PGP.html)). La case est cochée
+  d'avance si le nom, le SIREN ou le SIRET de la société se lit sur le document. Pour un hôtel, un rappel
+  s'affiche : la TVA du logement du dirigeant ou du personnel ne se récupère pas
+  ([BOI-TVA-DED-50-20-30-20, § 10](https://bofip.impots.gouv.fr/bofip/1430-PGP.html)).
+- Les indemnités kilométriques ne sont pas calculées.
 
 ### Les factures électroniques, lisibles (nouveau, absent de la v1)
 
@@ -583,6 +673,8 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `comptabilite`            | une vente retrouvée dans l'accueil, la TVA, la CA3, le résultat, le FEC (18 colonnes, équilibré), la balance, le bilan équilibré                                                                              |
 | `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, Qonto connecté par un client (réponses inventées), relevé importé, une société par onglet du navigateur |
 | `paiements-ventes`        | paiement choisi depuis la facture, reste à payer, compte client, un virement pour deux factures ; facture supprimée partout puis rajoutée                                                                     |
+| `stock-articles`          | articles d'une facture importée vérifiés puis rangés, achat avec port et outillage, « déjà vendu », page d'un produit, anciennes factures reprises, articles tapés à la main, écran de 390 px                 |
+| `avoirs-frais`            | avoir relié au virement conseillé, avoir qui annule sa facture, lien retiré ; note de frais au nom d'un salarié depuis « À vérifier », une autre tapée à la main, un virement qui rembourse les deux          |
 | `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                      |
 | `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                            |
 | `super-admin`             | compte super admin séparé, recherche (e-mail, nom, SIREN), profils reliés, `admin` devenu administrateur test et limité à ses sociétés, écran de 390 px                                                       |

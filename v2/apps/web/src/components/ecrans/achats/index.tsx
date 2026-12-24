@@ -3,12 +3,11 @@
 import {
   type Achat,
   AUCUN_ACHAT,
-  etiquetteReglement,
+  etatReglementAchat,
   eur,
   fournisseurs,
   frDate,
   listeAchats,
-  reglementAchat,
   resumeVentilation,
   suiviAchat,
   ventilationAchat,
@@ -16,6 +15,7 @@ import {
 } from '@compta/engine';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { ArticlesAjoutes } from '@/components/articles/a-verifier';
 import { BoiteDocuments } from '@/components/boite/boite-documents';
 import { CompteLigne, MontantTva } from '@/components/boite/compte-ligne';
 import { PageBoite } from '@/components/boite/page-boite';
@@ -37,7 +37,7 @@ function ListeDesAchats() {
   const [ouvert, setOuvert] = useState<{ achat: Achat | null } | null>(null);
   const L = useMemo(() => listeAchats(d, y, q), [d, y, q]);
   const reglements = useMemo(
-    () => new Map(L.map(({ a }) => [a.id, etiquetteReglement(reglementAchat(d, a))])),
+    () => new Map(L.map(({ a }) => [a.id, etatReglementAchat(d, a)])),
     [d, L],
   );
   // les colonnes de l'import n'encombrent que ceux qui importent
@@ -48,6 +48,7 @@ function ListeDesAchats() {
       <BarreTitre titre="Achats et imports">
         <Button onClick={() => setOuvert({ achat: null })}>Nouvel achat</Button>
       </BarreTitre>
+      <ArticlesAjoutes genre="achats" />
       <BoiteDocuments
         nom="achats"
         collection="achats"

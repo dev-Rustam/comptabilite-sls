@@ -43,7 +43,19 @@ export interface LigneVente {
   pu?: Nombre;
   /** Produit du stock, s'il y en a un. */
   pid?: string | null;
+  /**
+   * Produit vendu sans que son achat soit dans le stock (v2) : la vente compte
+   * dans ses ventes et sa marge, mais rien ne sort du stock. « confirme » : la
+   * personne l'a redit alors qu'un achat pouvait le contredire.
+   */
+  dejaVendu?: boolean | 'confirme';
 }
+
+/**
+ * Où en est le rangement des articles d'une facture dans le stock (v2) :
+ * « ranges » quand ils ont été vérifiés, « aucun » quand rien n'y va.
+ */
+export type SuiviArticles = 'ranges' | 'aucun';
 
 export interface Totaux {
   ht?: Nombre;
@@ -74,6 +86,7 @@ export interface Facture extends SuiviDocument {
   totaux?: Totaux | null;
   /** Virements que tu as retirés de cette facture : le rapprochement automatique ne les remet pas (v2). */
   ecartes?: string[];
+  articles?: SuiviArticles;
 }
 
 export interface Devis {
@@ -105,9 +118,13 @@ export interface Client {
 // ───────────── Achats et stock ─────────────
 
 export interface ProduitAchete {
-  pid?: string;
+  pid?: string | null;
   qte?: Nombre;
   montant?: Nombre;
+  /** Le nom de l'article sur la facture (v2). */
+  desc?: string;
+  /** Article qui ne va pas dans le stock (v2) : son montant sort du coût des autres. */
+  horsStock?: boolean;
 }
 
 export interface Achat extends SuiviDocument {
@@ -127,10 +144,26 @@ export interface Achat extends SuiviDocument {
   cat?: string;
   justif?: FichierJoint | null;
   produits?: ProduitAchete[];
+  articles?: SuiviArticles;
   /** Justificatif d'origine. */
   pieceId?: string;
   /** Paiements que tu as décochés : le rapprochement automatique ne les remet pas (v2). */
   ecartes?: string[];
+  /** Un avoir reçu : ses montants sont négatifs (v2). */
+  avoir?: boolean;
+  /** L'achat que cet avoir annule ou réduit, s'il est connu (v2). */
+  avoirDe?: string;
+  /** Une note de frais : la personne qui a payé, à rembourser (v2). */
+  avance?: Personne;
+}
+
+/** Une personne de l'entreprise qui avance des frais (v2). */
+export interface Personne {
+  genre: 'salarie' | 'associe' | 'dirigeant' | 'autre';
+  /** Identifiant du salarié, ou clé de l'associé ; vide pour le dirigeant et les autres. */
+  id: string;
+  /** Son nom au moment où la note est faite. */
+  nom: string;
 }
 
 export interface Produit {
@@ -172,6 +205,8 @@ export interface LigneBanque extends SuiviDocument {
    * Vide : ce paiement a été proposé comme règlement d'une facture d'avant, et refusé.
    */
   tiers?: string;
+  /** La personne dont ce paiement rembourse les notes de frais (v2). */
+  frais?: Personne;
 }
 
 export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
@@ -208,6 +243,10 @@ export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
   achatId?: string | null;
   /** Paiements que tu as décochés : le rapprochement automatique ne les remet pas (v2). */
   ecartes?: string[];
+  /** Tu as dit que ce document est une vraie facture, même s'il parle d'avoir (v2). */
+  pasAvoir?: boolean;
+  /** Avoir : la facture reçue qu'il annule, quand aucune des deux n'est dans les achats (v2). */
+  annule?: string;
   qontoAttachmentId?: string;
   qontoInvoiceId?: string;
   iaPaiement?: string | null;

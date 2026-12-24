@@ -13,6 +13,7 @@ import {
 } from '@compta/engine';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { BlocArticles } from '@/components/articles/bloc-articles';
 import { ongletChoisi } from '@/components/boite/boite-documents';
 import { DocumentIntrouvable, Fiche, PageDetail, voisins } from '@/components/boite/page-detail';
 import { EditeurVentilation } from '@/components/boite/ventilation';
@@ -80,6 +81,7 @@ export function DetailFacture({ id }: { id: string }) {
           ]}
         />
         <BlocEncaissement facture={f} />
+        <BlocArticles document={{ genre: 'vente', facture: f }} />
         <EditeurVentilation
           key={JSON.stringify([depart, t.ht])}
           genre="vente"
