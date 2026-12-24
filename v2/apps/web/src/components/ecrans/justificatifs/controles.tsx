@@ -5,9 +5,12 @@ import {
   type ControleDetaille,
   type EcranPieces,
   type ElementControle,
+  direNature,
   doublonSupprimable,
   elementsControle,
   encaissementsFacture,
+  estAvoir,
+  etatAvoir,
   EXPLICATIONS,
   messagesControles,
   retirerPiece,
@@ -17,11 +20,14 @@ import {
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { ConseilAvoir, FenetreAvoir } from '@/components/avoirs';
 import { FormulaireAchat } from '@/components/ecrans/achats/formulaire-achat';
 import { FenetreVentilation } from '@/components/ecrans/banque/ventilation-banque';
 import { VirementSalaire } from '@/components/ecrans/social/paie';
 import { FenetreRelance } from '@/components/ecrans/ventes/relances';
+import { FenetreNoteFrais } from '@/components/note-frais';
 import { BoutonFichiers, BoutonSupprimer } from '@/components/outils';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
@@ -44,6 +50,8 @@ interface Correction {
     | 'achat'
     | 'paiement'
     | 'paiement-facture'
+    | 'avoir'
+    | 'note'
     | 'encaissement'
     | 'relance'
     | 'virement';
@@ -75,6 +83,14 @@ function FenetreCorrection({ c, ia, fermer }: { c: Correction; ia: boolean; ferm
     case 'paiement-facture': {
       const p = trouver(d.pieces);
       return p ? <FenetrePaiementsPiece piece={p} fermer={fermer} /> : null;
+    }
+    case 'avoir': {
+      const p = trouver(d.pieces);
+      return p ? <FenetreAvoir piece={p} fermer={fermer} /> : null;
+    }
+    case 'note': {
+      const p = trouver(d.pieces);
+      return p ? <FenetreNoteFrais piece={p} fermer={fermer} /> : null;
     }
     case 'encaissement': {
       const f = trouver(d.factures);
@@ -131,11 +147,24 @@ function BoutonsCorrection({
       );
     case 'non-classees':
       return bouton('classer', 'Classer');
-    case 'sans-paiement':
+    case 'sans-paiement': {
+      const p = d.pieces.find((x) => x.id === e.id);
+      if (!p) return null;
+      if (estAvoir(p)) return <ConseilAvoir piece={p} ouvrir={() => corriger('avoir')} />;
       return [
         bouton('paiement-facture', 'Chercher le paiement'),
+        bouton('note', 'Créer une note de frais', true),
+        <Button
+          key="avoir"
+          size="sm"
+          variant="outline"
+          onClick={() => void valider(direNature(p, true))}
+        >
+          C&apos;est un avoir
+        </Button>,
         bouton('piece', 'Corriger', true),
       ];
+    }
     case 'a-saisir':
       return bouton('piece', 'Taper le montant');
     case 'achats-impayes':
@@ -189,6 +218,21 @@ function BoutonsCorrection({
       );
     }
   }
+}
+
+/** Dit si le document est une facture ou un avoir, avant de proposer quoi faire. */
+function NatureDocument({ id }: { id: string }) {
+  const { d } = useDossier();
+  const p = d.pieces.find((x) => x.id === id);
+  if (!p) return null;
+  if (!estAvoir(p)) return <Badge>Facture</Badge>;
+  const etat = etatAvoir(d, p).texte;
+  return (
+    <>
+      <Badge variant="ok">Avoir</Badge>
+      {etat !== 'Avoir à relier' && <Badge variant="no">{etat}</Badge>}
+    </>
+  );
 }
 
 /** Un contrôle en détail : ce qui ne va pas, ce qu'il faut faire, et chaque élément avec son bouton. */
@@ -260,6 +304,11 @@ function FenetreControle({
                       ) : (
                         <span className="font-medium break-words">{e.titre}</span>
                       )}
+                      {cle === 'sans-paiement' && (
+                        <span className="mt-1 flex flex-wrap gap-1.5">
+                          <NatureDocument id={e.id} />
+                        </span>
+                      )}
                       {e.detail && (
                         <span className="text-muted-foreground block text-[13px] break-words">
                           {e.detail}
@@ -268,7 +317,13 @@ function FenetreControle({
                     </span>
                     {e.montant && <b className="num whitespace-nowrap">{e.montant}</b>}
                     {!moi.lecture && (
-                      <span className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'flex flex-wrap items-center gap-1.5',
+                          // le conseil d'un avoir prend toute la ligne
+                          'has-[[data-testid=conseil-avoir]]:w-full',
+                        )}
+                      >
                         <BoutonsCorrection
                           cle={cle}
                           e={e}

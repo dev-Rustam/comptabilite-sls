@@ -4,10 +4,11 @@
  * Chaque fonction reprend un calcul de la v1 et donne le même résultat au
  * centime près sur les mêmes données (voir les tests de non-régression).
  */
-export * from './apports';
 export * from './accueil';
 export * from './achats';
+export * from './apports';
 export * from './articles';
+export * from './avoirs';
 export * from './banque';
 export * from './banque-import';
 export * from './bilan';
@@ -40,7 +41,9 @@ export * from './liasse-tableaux';
 export * from './liens-paiements';
 export * from './listes';
 export * from './modifications';
+export * from './nature-piece';
 export * from './nombres';
+export * from './notes-frais';
 export * from './paie';
 export * from './paiements';
 export * from './paiements-facture';
@@ -55,6 +58,7 @@ export * from './pdf/plaquette';
 export * from './pdf/registre';
 export * from './pdf/surface';
 export * from './pdf/tableau';
+export * from './personnes';
 export * from './plan-comptable';
 export * from './rapprochement';
 export * from './rapprochement-ventes';
@@ -72,8 +76,8 @@ export * from './tiers';
 export * from './totaux';
 export * from './tva';
 export * from './types';
-export * from './ventilation';
 export * from './ventes';
+export * from './ventilation';
 export * from './virements-paie';
 export * from './xml';
 export * from './zip';

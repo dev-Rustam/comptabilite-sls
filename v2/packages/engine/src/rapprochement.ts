@@ -3,6 +3,9 @@
  * de cohérence et « ce qui manque » (`05-justificatifs` de la v1).
  */
 import { inYear } from './dates';
+import { achatSansPaiement } from './liens-paiements';
+import { remboursementFrais } from './personnes';
+import { estAvoir, factureAnnuleePar, facturesAnnulees, sansPaiementAttendu } from './nature-piece';
 import { num, r2 } from './nombres';
 import { CATS, SHORT, canonAcc, keyOf } from './plan-comptable';
 import { resultat } from './resultat';
@@ -27,7 +30,7 @@ const classements = (b: LigneBanque): string[] =>
 
 /** Vrai si la dépense a son justificatif (ou n'en a pas besoin). */
 export function bankJustified(d: Dossier, b: LigneBanque): boolean {
-  if (b.justif) return true;
+  if (b.justif || remboursementFrais(b)) return true;
   if (!b.lien) return false;
   if (b.lien.type === 'inv') return true;
   if (b.lien.type === 'buy') {
@@ -40,7 +43,8 @@ export function bankJustified(d: Dossier, b: LigneBanque): boolean {
 
 /** Vrai pour une dépense qui doit avoir une facture. */
 export const needsJustif = (b: LigneBanque): boolean => {
-  if (!(num(b.montant) < 0)) return false;
+  // le remboursement d'une note de frais : ses factures sont dans la note (v2)
+  if (!(num(b.montant) < 0) || remboursementFrais(b)) return false;
   if (!(b.lien && b.lien.type === 'other')) return true;
   return classements(b).some((id) => {
     const categorie = Object.hasOwn(CATS, id) ? CATS[id] : undefined;
@@ -263,7 +267,8 @@ export function suggestPayments(
  * Rien pour une facture de vente.
  */
 export function matchBankTous(d: Dossier, p: Piece): PaiementCandidat[] | null {
-  if (p.sens === 'vente') return null;
+  // un avoir, une facture annulée ou une note de frais ne sont payés par aucune dépense (v2)
+  if (p.sens === 'vente' || sansPaiementAttendu(d, p)) return null;
   const used = dejaPris(d, p);
   const appris = learnedWords(d);
   return d.banque
@@ -499,11 +504,20 @@ export function controlesDetailles(
     unc.length,
     unc,
   );
-  const orph = d.pieces.filter((p) => p.status === 'lue' && p.sens !== 'vente' && !p.bankId);
+  const annulees = facturesAnnulees(d);
+  const achats = new Map(d.achats.map((a) => [a.id, a]));
+  const orph = d.pieces.filter((p) => {
+    if (p.status !== 'lue' || p.sens === 'vente' || p.bankId) return false;
+    // réglé autrement (v2) : facture annulée, avoir déduit, note de frais
+    const a = achats.get(p.achatId ?? '');
+    return !factureAnnuleePar(d, p) && !annulees.has(p.id) && !(a && achatSansPaiement(d, a));
+  });
+  const nAvoirs = orph.filter(estAvoir).length;
   add(
     'sans-paiement',
     'warn',
-    `${orph.length} facture${s(orph.length)} reçue${s(orph.length)} sans paiement trouvé dans la banque`,
+    `${orph.length} facture${s(orph.length)} reçue${s(orph.length)} sans paiement trouvé dans la banque` +
+      (nAvoirs ? `, dont ${nAvoirs} avoir${s(nAvoirs)}` : ''),
     'pieces',
     orph.length,
     orph,
@@ -521,7 +535,11 @@ export function controlesDetailles(
     d.banque.flatMap((b) => (b.lien && b.lien.type === 'buy' ? [b.lien.id] : [])),
   );
   const unpaidBuy = d.achats.filter(
-    (a) => inYear(a.date, y) && !linkedBuy.has(a.id) && daysBetween(t, a.date) > 30,
+    (a) =>
+      inYear(a.date, y) &&
+      !linkedBuy.has(a.id) &&
+      daysBetween(t, a.date) > 30 &&
+      !achatSansPaiement(d, a),
   );
   add(
     'achats-impayes',
@@ -567,7 +585,8 @@ export function controlesDetailles(
   );
   const deposees = doublons(
     d.pieces.filter((p) => p.status === 'lue' && p.numero),
-    (p) => keyOf(p.fournisseur) + '|' + p.numero,
+    // un avoir porte parfois le numéro de la facture qu'il annule : ce n'est pas un doublon (v2)
+    (p) => keyOf(p.fournisseur) + '|' + p.numero + (estAvoir(p) ? '|avoir' : ''),
   );
   const dupP = deposees.length;
   add(

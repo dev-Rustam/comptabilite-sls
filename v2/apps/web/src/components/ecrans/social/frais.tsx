@@ -1,0 +1,264 @@
+'use client';
+
+import {
+  type Achat,
+  type CompteFrais,
+  comptesFrais,
+  eur,
+  frDate,
+  groupePropose,
+  paye,
+  proposerRemboursementsFrais,
+  relierRemboursementsFrais,
+  remboursementsFraisPossibles,
+  resumeVentilation,
+  totalFrais,
+  ventilationAchat,
+  annulerNote,
+} from '@compta/engine';
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+import { ChoixPaiements } from '@/components/choix-paiements';
+import { FenetreNoteFrais } from '@/components/note-frais';
+import { BarreTitre, BoutonSupprimer, Etiquette } from '@/components/outils';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, Vide } from '@/components/ui/card';
+import { Actions, Table, Td, Th } from '@/components/ui/table';
+import { adresseFichier } from '@/lib/client/api';
+import { useDossier } from '@/lib/client/dossier';
+import { adressePage } from '@/lib/types';
+
+/** Notes montrées d'un coup pour une personne. */
+const LOT = 20;
+
+/** Choisir les virements qui ont remboursé une personne. */
+function FenetreRemboursement({ c, fermer }: { c: CompteFrais; fermer: () => void }) {
+  const { d, valider } = useDossier();
+  const propositions = useMemo(() => proposerRemboursementsFrais(d, c), [d, c]);
+  const possibles = useMemo(() => remboursementsFraisPossibles(d, c.cle), [d, c]);
+  const groupe = useMemo(
+    () => groupePropose(propositions, c.ecart, 'nom de la personne'),
+    [propositions, c.ecart],
+  );
+  return (
+    <ChoixPaiements
+      titre={`Remboursement · ${c.personne.nom}`}
+      du={c.du}
+      quoi="Total de ses notes"
+      propositions={propositions}
+      possibles={possibles}
+      depart={c.remboursements.map((b) => b.id)}
+      groupe={groupe}
+      valider={(ids) => valider(relierRemboursementsFrais(d, c, ids))}
+      fermer={fermer}
+    >
+      <p className="aide mt-0">
+        Coche les virements qui ont remboursé {c.personne.nom}. Un seul virement peut rembourser
+        plusieurs notes : il est compté sur les plus anciennes d&apos;abord.
+      </p>
+    </ChoixPaiements>
+  );
+}
+
+/** Les notes d'une personne, ce qui lui est dû, et ses remboursements. */
+function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) => void }) {
+  const { societeId, d, moi, valider } = useDossier();
+  const [relie, setRelie] = useState(false);
+  const [montres, setMontres] = useState(LOT);
+  const conseil = useMemo(() => {
+    const [p] = proposerRemboursementsFrais(d, c);
+    // seulement s'il y a le nom et le bon montant : sinon, c'est à toi de chercher
+    return p && p.note >= 140 ? p : null;
+  }, [d, c]);
+  return (
+    <Card data-testid="compte-frais">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h3 className="m-0">
+          {c.personne.nom}{' '}
+          <span className="text-muted-foreground text-sm font-normal">
+            {c.role} · compte {c.compte}
+          </span>
+        </h3>
+        <span className="flex flex-wrap items-center gap-2.5">
+          <Etiquette e={c.etiquette} />
+          {!moi.lecture && (
+            <Button size="sm" variant="outline" onClick={() => setRelie(true)}>
+              {c.remboursements.length ? 'Changer les remboursements' : 'Relier un remboursement'}
+            </Button>
+          )}
+        </span>
+      </div>
+      {conseil && !moi.lecture && (
+        <p
+          className="bg-muted mt-3 mb-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md px-3.5 py-2.5 text-sm"
+          data-testid="remboursement-conseille"
+        >
+          <span>
+            Le virement du {frDate(conseil.b.date)}, <b className="num">{eur(paye(conseil.b))}</b>,
+            « {conseil.b.libelle} », est sans doute son remboursement.
+          </span>
+          <Button
+            size="sm"
+            onClick={() =>
+              void valider(
+                relierRemboursementsFrais(d, c, [
+                  ...c.remboursements.map((b) => b.id),
+                  conseil.b.id,
+                ]),
+              )
+            }
+          >
+            Relier ce virement
+          </Button>
+        </p>
+      )}
+      <div className="mt-3">
+        <Table empile>
+          <thead>
+            <tr>
+              <Th>Date</Th>
+              <Th>Dépense</Th>
+              <Th>Compte de charge</Th>
+              <Th droite>TTC</Th>
+              <Th>Justificatif</Th>
+              <Th>Remboursement</Th>
+              <Th />
+            </tr>
+          </thead>
+          <tbody>
+            {c.notes.slice(0, montres).map((n) => (
+              <tr key={n.a.id}>
+                <Td titre="Date">{frDate(n.a.date)}</Td>
+                <Td titre="Dépense">
+                  <Link
+                    href={adressePage(societeId, 'achats', 'achat', n.a.id)}
+                    className="font-bold"
+                  >
+                    {n.a.fournisseur || 'Sans nom'}
+                  </Link>
+                  {n.a.libelle && (
+                    <span className="text-muted-foreground block text-[13px]">{n.a.libelle}</span>
+                  )}
+                </Td>
+                <Td titre="Compte de charge">{resumeVentilation(ventilationAchat(n.a))}</Td>
+                <Td titre="TTC" droite>
+                  {eur(n.ttc)}
+                </Td>
+                <Td titre="Justificatif">
+                  {n.a.justif?.id ? (
+                    <a
+                      href={adresseFichier(n.a.justif.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="break-all"
+                    >
+                      {n.a.justif.name || 'Voir'}
+                    </a>
+                  ) : (
+                    <Badge variant="no">Manquant</Badge>
+                  )}
+                </Td>
+                <Td titre="Remboursement">
+                  <Etiquette e={n.etat} />
+                </Td>
+                <Td actions>
+                  {!moi.lecture && (
+                    <Actions>
+                      <Button size="sm" variant="outline" onClick={() => modifier(n.a)}>
+                        Modifier
+                      </Button>
+                      <BoutonSupprimer
+                        petit
+                        texte="Annuler la note"
+                        confirmer="Confirmer"
+                        supprimer={async () => {
+                          await valider(annulerNote(d, n.a));
+                        }}
+                      />
+                    </Actions>
+                  )}
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </div>
+      {c.notes.length > montres && (
+        <p className="mt-3 mb-0">
+          <Button variant="outline" size="sm" onClick={() => setMontres((n) => n + LOT)}>
+            Voir les suivantes ({c.notes.length - montres})
+          </Button>
+        </p>
+      )}
+      {c.remboursements.length > 0 && (
+        <div className="mt-4 text-sm" data-testid="remboursements-frais">
+          <b>Remboursé par</b>
+          <ul className="m-0 mt-1 list-none p-0">
+            {c.remboursements.map((b) => (
+              <li key={b.id}>
+                {frDate(b.date)} · {b.libelle} · <b className="num">{eur(paye(b))}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {relie && <FenetreRemboursement c={c} fermer={() => setRelie(false)} />}
+    </Card>
+  );
+}
+
+/**
+ * Social › Notes de frais : ce que l'entreprise doit aux salariés, au gérant et
+ * aux associés qui ont payé pour elle, et les virements qui les remboursent.
+ */
+export function NotesFrais() {
+  const { d, moi } = useDossier();
+  const [ouverte, setOuverte] = useState<{ achat: Achat | null } | null>(null);
+  const L = useMemo(() => comptesFrais(d), [d]);
+  const du = totalFrais(L);
+  return (
+    <div>
+      <BarreTitre titre="Notes de frais">
+        {!moi.lecture && (
+          <Button onClick={() => setOuverte({ achat: null })}>Nouvelle note de frais</Button>
+        )}
+      </BarreTitre>
+      {L.length ? (
+        <>
+          <p className="mt-0" data-testid="total-frais">
+            {du > 0 ? (
+              <>
+                La société doit encore rembourser <b className="num">{eur(du)}</b>, toutes années
+                confondues.
+              </>
+            ) : (
+              'Tout est remboursé.'
+            )}
+          </p>
+          {L.map((c) => (
+            <ComptePersonne key={c.cle} c={c} modifier={(achat) => setOuverte({ achat })} />
+          ))}
+        </>
+      ) : (
+        <Vide titre="Aucune note de frais">
+          Quand un salarié, le gérant ou un associé paie une dépense de la société, crée une note de
+          frais : ici, ou depuis une facture sans paiement dans Justificatifs › À vérifier.
+        </Vide>
+      )}
+      <p className="note">
+        La note compte la dépense dans la société et ce qu&apos;elle doit à la personne : compte
+        4286 pour un salarié, 455 (compte courant) pour un associé, 468 pour un gérant non associé.
+        Le remboursement n&apos;est pas une nouvelle dépense. Fais confirmer ces comptes par ton
+        comptable.
+      </p>
+      {ouverte && (
+        <FenetreNoteFrais
+          key={ouverte.achat?.id ?? 'nouvelle'}
+          achat={ouverte.achat}
+          fermer={() => setOuverte(null)}
+        />
+      )}
+    </div>
+  );
+}

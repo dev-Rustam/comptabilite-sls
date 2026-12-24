@@ -5,8 +5,8 @@
  */
 import { addDays } from './dates';
 import { modifier, type ResultatSaisie } from './modifications';
-import { num, r2 } from './nombres';
-import { ecartPaiements, paye, presque, type PaiementPropose } from './paiements';
+import { r2 } from './nombres';
+import { ecartPaiements, paye, presque, recu, type PaiementPropose } from './paiements';
 import { sansVentilation } from './plan-comptable';
 import { cmp, eur, normTxt } from './texte';
 import { buyT } from './totaux';
@@ -88,22 +88,70 @@ export function noterPaiements(
 export const paiementsAchat = (d: Dossier, a: Pick<Achat, 'id'>): LigneBanque[] =>
   d.banque.filter((b) => b.lien?.type === 'buy' && b.lien.id === a.id);
 
-/** Les dépenses qu'on peut relier à cet achat : celles qui ne paient pas déjà autre chose. */
-export const paiementsPossiblesAchat = (d: Dossier, a: Pick<Achat, 'id'>): LigneBanque[] =>
+/** Ce qu'une ligne de banque règle d'un achat : une dépense, ou l'argent rendu pour un avoir. */
+const regle = (a: Pick<Achat, 'avoir'>): ((b: LigneBanque) => number) => (a.avoir ? recu : paye);
+
+/** Les avoirs qui réduisent cet achat sans avoir été remboursés à part (v2). */
+export const avoirsDeduits = (d: Dossier, a: Pick<Achat, 'id'>): number =>
+  r2(
+    d.achats
+      .filter((x) => x.avoir && x.avoirDe === a.id && !paiementsAchat(d, x).length)
+      .reduce((s, x) => s - buyT(x).paye, 0),
+  );
+
+/**
+ * Ce qui est à payer pour un achat, ses avoirs déduits. Pour un avoir, ce que
+ * le fournisseur doit rendre. Une facture déjà payée en entier reste payée en
+ * entier : c'est alors son avoir qui attend un remboursement.
+ */
+export function duAchat(d: Dossier, a: Achat): number {
+  const total = buyT(a).paye;
+  if (a.avoir) return r2(-total);
+  const deduits = avoirsDeduits(d, a);
+  if (!deduits) return total;
+  const deja = paiementsAchat(d, a).reduce((s, b) => s + paye(b), 0);
+  return r2(Math.max(Math.min(deja, total), total - deduits, 0));
+}
+
+/** Ce que paient des lignes de banque, comparé à ce qui est dû pour un achat. */
+export const ecartAchat = (d: Dossier, a: Achat, lignes: readonly LigneBanque[]) =>
+  ecartPaiements(duAchat(d, a), lignes, regle(a));
+
+/**
+ * Où en est un avoir : « deduit » d'une facture pas encore payée, « rembourse »,
+ * ou « attendu » si le fournisseur doit encore rendre l'argent.
+ */
+export function suiteAvoir(d: Dossier, a: Achat): 'deduit' | 'rembourse' | 'attendu' {
+  if (paiementsAchat(d, a).length) return 'rembourse';
+  const f = a.avoirDe ? d.achats.find((x) => x.id === a.avoirDe && !x.avoir) : undefined;
+  if (!f || f.avance) return 'attendu';
+  const verse = paiementsAchat(d, f).reduce((s, b) => s + paye(b), 0);
+  return verse + avoirsDeduits(d, f) > buyT(f).paye + 0.011 ? 'attendu' : 'deduit';
+}
+
+/** Vrai si aucun paiement n'est à chercher : une note de frais, un avoir déduit, une facture annulée. */
+export const achatSansPaiement = (d: Dossier, a: Achat): boolean =>
+  a.avoir ? suiteAvoir(d, a) === 'deduit' : !!a.avance || (!!avoirsDeduits(d, a) && !duAchat(d, a));
+
+/** Les lignes qu'on peut relier à cet achat : celles qui ne règlent pas déjà autre chose. */
+export const paiementsPossiblesAchat = (
+  d: Dossier,
+  a: Pick<Achat, 'id' | 'avoir'>,
+): LigneBanque[] =>
   recents(
     d.banque.filter(
       (b) =>
-        num(b.montant) < 0 &&
+        regle(a)(b) > 0 &&
         (!b.lien || b.lien.type === 'other' || (b.lien.type === 'buy' && b.lien.id === a.id)),
     ),
   );
 
 export const proposerPaiementsAchat = (d: Dossier, a: Achat): PaiementPropose[] =>
   noterPaiements(paiementsPossiblesAchat(d, a), {
-    du: buyT(a).paye,
+    du: duAchat(d, a),
     nom: a.fournisseur,
     date: a.date,
-    montant: paye,
+    montant: regle(a),
     raisonNom: 'nom du fournisseur',
   });
 
@@ -130,7 +178,7 @@ export function relierPaiementsAchat(d: Dossier, a: Achat, ids: readonly string[
     return { ok: false, message: 'Un de ces paiements paie déjà autre chose' };
   const avant = paiementsAchat(d, a);
   const choisis = possibles.filter((b) => ids.includes(b.id));
-  const E = ecartPaiements(buyT(a).paye, choisis);
+  const E = ecartAchat(d, a, choisis);
   const retenu = ecarter(a, avant, ids);
   return {
     ok: true,

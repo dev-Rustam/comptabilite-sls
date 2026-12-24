@@ -2,6 +2,7 @@
 
 import {
   type Achat,
+  achatSansPaiement,
   buyT,
   dansOnglet,
   eur,
@@ -16,10 +17,12 @@ import {
 } from '@compta/engine';
 import { useMemo, useState } from 'react';
 import { BlocArticles } from '@/components/articles/bloc-articles';
+import { BlocAnnulee, BlocAvoir } from '@/components/avoirs';
 import { ongletChoisi } from '@/components/boite/boite-documents';
 import { DocumentIntrouvable, Fiche, PageDetail, voisins } from '@/components/boite/page-detail';
 import { EditeurVentilation } from '@/components/boite/ventilation';
 import { Visionneuse } from '@/components/boite/visionneuse';
+import { BlocNoteFrais } from '@/components/note-frais';
 import { adresseFichier } from '@/lib/client/api';
 import { BlocReglement, FenetrePaiementsAchat } from '@/components/reglement';
 import { useDossier } from '@/lib/client/dossier';
@@ -47,6 +50,22 @@ export function VentilationAchat({ achat }: { achat: Achat }) {
             ? '44566 · TVA déductible'
             : ''
       }
+    />
+  );
+}
+
+/** Ce qui règle un achat : ses paiements, un remboursement, un avoir ou une note de frais. */
+function ReglementDeLAchat({ achat: a }: { achat: Achat }) {
+  const { d } = useDossier();
+  const piece = d.pieces.find((p) => p.achatId === a.id);
+  if (a.avoir && piece) return <BlocAvoir piece={piece} />;
+  if (a.avance) return <BlocNoteFrais achat={a} />;
+  if (piece && !a.avoir && achatSansPaiement(d, a)) return <BlocAnnulee piece={piece} />;
+  return (
+    <BlocReglement
+      R={reglementAchat(d, a)}
+      avoir={a.avoir}
+      fenetre={(fermer) => <FenetrePaiementsAchat achat={a} fermer={fermer} />}
     />
   );
 }
@@ -96,14 +115,11 @@ export function DetailAchat({ id }: { id: string }) {
             ['Total HT', eur(t.ht)],
             ...(t.droits ? [['Droits de douane', eur(t.droits)] as const] : []),
             t.auto ? ['TVA autoliquidée', eur(t.auto)] : ['TVA', eur(t.tva)],
-            ['Total payé', eur(t.paye)],
+            [a.avoir ? 'Total de l’avoir' : 'Total payé', eur(t.paye)],
           ]}
         />
-        <BlocReglement
-          R={reglementAchat(d, a)}
-          fenetre={(fermer) => <FenetrePaiementsAchat achat={a} fermer={fermer} />}
-        />
-        <BlocArticles document={{ genre: 'achat', achat: a }} />
+        <ReglementDeLAchat achat={a} />
+        {!a.avoir && <BlocArticles document={{ genre: 'achat', achat: a }} />}
         <VentilationAchat achat={a} />
       </PageDetail>
       {modifie && <FormulaireAchat achat={a} fermer={() => setModifie(false)} />}

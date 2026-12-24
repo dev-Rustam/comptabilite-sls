@@ -17,6 +17,7 @@ import {
   type EncaissementsAuto,
 } from './encaissements';
 import { modifier, supprimer, type Modification } from './modifications';
+import { recu } from './paiements';
 import { sansVentilation } from './plan-comptable';
 import {
   auNomDuClient,
@@ -26,7 +27,6 @@ import {
   encaissementsFacture,
   facturesPayees,
   lienVers,
-  recu,
   reglementVente,
   repartirEncaissements,
 } from './reglements-ventes';

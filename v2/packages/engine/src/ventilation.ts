@@ -275,12 +275,15 @@ export function texteCompte(compte: string): string {
 export const resumeVentilation = (L: readonly LigneVentilee[]): string =>
   L.length > 1 ? `Ventilé sur ${L.length} comptes` : texteCompte(L[0]?.compte ?? '');
 
-type ChampsV2 = Pick<Achat, 'ventilation' | 'suivi' | 'remarque' | 'ecartes' | 'articles'>;
+type ChampsV2 = Pick<
+  Achat,
+  'ventilation' | 'suivi' | 'remarque' | 'ecartes' | 'articles' | 'avoir' | 'avoirDe' | 'avance'
+>;
 
 /**
  * Champs propres à la v2 à garder quand un formulaire réécrit toute la fiche :
- * suivi, remarque, paiements retirés à la main, articles déjà vérifiés, et
- * ventilation si elle tombe encore juste.
+ * suivi, remarque, paiements retirés à la main, articles déjà vérifiés, avoir,
+ * note de frais, et ventilation si elle tombe encore juste.
  */
 export function champsGardes(
   avant: ChampsV2 | null | undefined,
@@ -292,6 +295,9 @@ export function champsGardes(
   if (avant.remarque) champs.remarque = avant.remarque;
   if (avant.ecartes?.length) champs.ecartes = avant.ecartes;
   if (avant.articles) champs.articles = avant.articles;
+  if (avant.avoir) champs.avoir = true;
+  if (avant.avoirDe) champs.avoirDe = avant.avoirDe;
+  if (avant.avance) champs.avance = avant.avance;
   const V = ventilationHt(avant.ventilation, ht);
   if (V) champs.ventilation = aEnregistrer(V, ht);
   return { champs, perdue: ventilationPerimee(avant.ventilation, ht) };

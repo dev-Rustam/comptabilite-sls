@@ -3,12 +3,11 @@
 import {
   type Achat,
   AUCUN_ACHAT,
-  etiquetteReglement,
+  etatReglementAchat,
   eur,
   fournisseurs,
   frDate,
   listeAchats,
-  reglementAchat,
   resumeVentilation,
   suiviAchat,
   ventilationAchat,
@@ -38,7 +37,7 @@ function ListeDesAchats() {
   const [ouvert, setOuvert] = useState<{ achat: Achat | null } | null>(null);
   const L = useMemo(() => listeAchats(d, y, q), [d, y, q]);
   const reglements = useMemo(
-    () => new Map(L.map(({ a }) => [a.id, etiquetteReglement(reglementAchat(d, a))])),
+    () => new Map(L.map(({ a }) => [a.id, etatReglementAchat(d, a)])),
     [d, L],
   );
   // les colonnes de l'import n'encombrent que ceux qui importent

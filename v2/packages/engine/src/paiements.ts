@@ -20,6 +20,9 @@ export interface PaiementPropose {
 /** Le montant payé par une ligne de dépense (positif). */
 export const paye = (b: LigneBanque): number => r2(-num(b.montant));
 
+/** Le montant reçu sur une ligne de recette (positif). */
+export const recu = (b: LigneBanque): number => r2(num(b.montant));
+
 export interface EcartPaiements {
   total: number;
   /** Ce qui manque (positif) ou ce qui est payé en trop (négatif), au centime. */

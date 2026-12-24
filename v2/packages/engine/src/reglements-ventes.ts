@@ -8,7 +8,7 @@ import { joursEntre, memeEpoque, porteLeNom, toleranceEncaissement } from './enc
 import { ecarter, noterPaiements, recents } from './liens-paiements';
 import { modifier, type Modification, type ResultatSaisie } from './modifications';
 import { num, r2 } from './nombres';
-import { ecartPaiements, type EcartPaiements, type PaiementPropose } from './paiements';
+import { ecartPaiements, recu, type EcartPaiements, type PaiementPropose } from './paiements';
 import { compteDe, sansVentilation } from './plan-comptable';
 import type { Etiquette } from './social';
 import { cleTiers, cmp, eur, normTxt } from './texte';
@@ -16,9 +16,6 @@ import { invT } from './totaux';
 import type { Dossier, Facture, LigneBanque } from './types';
 
 // ───────────── Ce que paie chaque virement ─────────────
-
-/** Le montant reçu par une ligne d'encaissement. */
-export const recu = (b: LigneBanque): number => r2(num(b.montant));
 
 /** Les factures qu'un encaissement paie (la v1 en met plusieurs dans `ids`). */
 export const facturesPayees = (b: Pick<LigneBanque, 'lien'>): string[] =>

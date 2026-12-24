@@ -9,6 +9,8 @@ import {
   cibleVentilation,
   creerAchatVentile,
   dansOnglet,
+  estAvoir,
+  etatHorsBanque,
   payable,
   proposerCompteAchat,
   reglementPiece,
@@ -18,15 +20,19 @@ import {
 } from '@compta/engine';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { BlocAnnulee, BlocAvoir } from '@/components/avoirs';
 import { ongletChoisi } from '@/components/boite/boite-documents';
 import { DocumentIntrouvable, PageDetail, voisins } from '@/components/boite/page-detail';
 import { EditeurVentilation } from '@/components/boite/ventilation';
 import { Visionneuse } from '@/components/boite/visionneuse';
 import { VentilationAchat } from '@/components/ecrans/achats/detail-achat';
 import { VentilationBanque } from '@/components/ecrans/banque/ventilation-banque';
+import { BlocNoteFrais, FenetreNoteFrais } from '@/components/note-frais';
 import { BoutonSupprimer } from '@/components/outils';
 import { adresseFichier } from '@/lib/client/api';
 import { BlocReglement, FenetrePaiementsPiece } from '@/components/reglement';
+import { Button } from '@/components/ui/button';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { FormulairePiece } from './fenetre-piece';
@@ -58,6 +64,36 @@ function VentilationNouvelAchat({ piece, achat }: { piece: Piece; achat: Achat }
   );
 }
 
+/** Ce qui règle ce document : un paiement, un remboursement, une note de frais, ou rien à payer. */
+function ReglementPiece({ piece: p }: { piece: Piece }) {
+  const { d, moi } = useDossier();
+  const [note, setNote] = useState(false);
+  const achat = d.achats.find((a) => a.id === p.achatId);
+  if (p.status === 'lue' && estAvoir(p) && (!p.bankId || achat?.avoir))
+    return <BlocAvoir piece={p} />;
+  if (achat?.avance) return <BlocNoteFrais achat={achat} />;
+  const R = reglementPiece(d, p);
+  if (!R.lignes.length && etatHorsBanque(d, p)) return <BlocAnnulee piece={p} />;
+  if (!R.lignes.length && !payable(p)) return null;
+  return (
+    <>
+      <BlocReglement
+        R={R}
+        fenetre={(fermer) => <FenetrePaiementsPiece piece={p} fermer={fermer} />}
+      />
+      {!R.lignes.length && !moi.lecture && (
+        <p className="mt-0 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+          Payée par un salarié, le gérant ou un associé ?
+          <Button size="sm" variant="outline" onClick={() => setNote(true)}>
+            Créer une note de frais
+          </Button>
+        </p>
+      )}
+      {note && <FenetreNoteFrais piece={p} fermer={() => setNote(false)} />}
+    </>
+  );
+}
+
 function VentilationPiece({ piece, cible }: { piece: Piece; cible: CibleVentilation | null }) {
   const { societeId } = useDossier();
   if (!cible) {
@@ -65,7 +101,9 @@ function VentilationPiece({ piece, cible }: { piece: Piece; cible: CibleVentilat
       <p className="aide mt-5" data-testid="sans-ventilation">
         {piece.sens === 'vente' || piece.sens === 'autre'
           ? 'Ce document ne se ventile pas ici : seules les dépenses le sont.'
-          : 'Complète le montant ci-dessus et enregistre : la ventilation apparaîtra.'}
+          : estAvoir(piece)
+            ? 'Un avoir reprend le compte de la facture qu’il annule, ou de ce fournisseur, une fois relié.'
+            : 'Complète le montant ci-dessus et enregistre : la ventilation apparaîtra.'}
       </p>
     );
   }
@@ -100,7 +138,6 @@ export function DetailPiece({
   const retour = adressePage(societeId, 'justificatifs');
   const p = d.pieces.find((x) => x.id === id);
   if (!p) return <DocumentIntrouvable retour={retour} />;
-  const reglement = reglementPiece(d, p);
   const onglet = ongletChoisi('pieces');
   const ids = pieces
     .filter((l) => l.p.id === id || dansOnglet(suiviPiece(l.p).etat, onglet))
@@ -124,12 +161,7 @@ export function DetailPiece({
         />
       }
     >
-      {(reglement.lignes.length > 0 || payable(p)) && (
-        <BlocReglement
-          R={reglement}
-          fenetre={(fermer) => <FenetrePaiementsPiece piece={p} fermer={fermer} />}
-        />
-      )}
+      <ReglementPiece piece={p} />
       <FormulairePiece
         key={JSON.stringify([
           p.fournisseur,

@@ -267,6 +267,8 @@ export function lienLab(d: Dossier, l: Lien | null | undefined): string {
 /** Le classement d'une ligne bancaire, ventilée ou non (vide si elle est à classer). */
 export function classementBanque(d: Dossier, b: LigneBanque): string {
   const n = b.lien?.type === 'other' ? (b.ventilation?.length ?? 0) : 0;
+  // le remboursement d'une note de frais dit qui a été remboursé (v2)
+  if (b.frais && b.lien?.type === 'other' && n < 2) return `Note de frais · ${b.frais.nom}`;
   return n > 1 ? `Ventilé sur ${n} comptes` : lienLab(d, b.lien);
 }
 

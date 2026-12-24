@@ -149,6 +149,21 @@ export interface Achat extends SuiviDocument {
   pieceId?: string;
   /** Paiements que tu as décochés : le rapprochement automatique ne les remet pas (v2). */
   ecartes?: string[];
+  /** Un avoir reçu : ses montants sont négatifs (v2). */
+  avoir?: boolean;
+  /** L'achat que cet avoir annule ou réduit, s'il est connu (v2). */
+  avoirDe?: string;
+  /** Une note de frais : la personne qui a payé, à rembourser (v2). */
+  avance?: Personne;
+}
+
+/** Une personne de l'entreprise qui avance des frais (v2). */
+export interface Personne {
+  genre: 'salarie' | 'associe' | 'dirigeant' | 'autre';
+  /** Identifiant du salarié, ou clé de l'associé ; vide pour le dirigeant et les autres. */
+  id: string;
+  /** Son nom au moment où la note est faite. */
+  nom: string;
 }
 
 export interface Produit {
@@ -190,6 +205,8 @@ export interface LigneBanque extends SuiviDocument {
    * Vide : ce paiement a été proposé comme règlement d'une facture d'avant, et refusé.
    */
   tiers?: string;
+  /** La personne dont ce paiement rembourse les notes de frais (v2). */
+  frais?: Personne;
 }
 
 export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
@@ -226,6 +243,10 @@ export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
   achatId?: string | null;
   /** Paiements que tu as décochés : le rapprochement automatique ne les remet pas (v2). */
   ecartes?: string[];
+  /** Tu as dit que ce document est une vraie facture, même s'il parle d'avoir (v2). */
+  pasAvoir?: boolean;
+  /** Avoir : la facture reçue qu'il annule, quand aucune des deux n'est dans les achats (v2). */
+  annule?: string;
   qontoAttachmentId?: string;
   qontoInvoiceId?: string;
   iaPaiement?: string | null;

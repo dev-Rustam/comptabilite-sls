@@ -1339,7 +1339,14 @@ describe('lecture des justificatifs par l’API', () => {
       });
     });
 
-    it('envoie à l’IA le même document et la même consigne que la v1', async () => {
+    it('envoie à l’IA le même document et la même consigne que la v1, avoirs en plus', async () => {
+      // seule différence voulue dans la consigne : la v2 sait reconnaître un avoir
+      const AVOIRS = `, "avoir" si c'est un avoir (note de crédit) reçu d'un fournisseur`;
+      const sansAvoirs = (messages: unknown): unknown => {
+        const morceaux = JSON.stringify(messages).split(JSON.stringify(AVOIRS).slice(1, -1));
+        expect(morceaux).toHaveLength(2);
+        return JSON.parse(morceaux.join(''));
+      };
       await envoyer(admin, 'main', [
         {
           op: 'regler',
@@ -1420,7 +1427,7 @@ describe('lecture des justificatifs par l’API', () => {
           const r = await admin.post('/societes/main/ia/lire', { fileId: fichier.id }).expect(200);
 
           const [avant, apres] = [ancienne.appels[0] as AppelIa, nouvelle.appels[0] as AppelIa];
-          expect(apres.corps.messages, fichier.nom).toEqual(avant.corps.messages);
+          expect(sansAvoirs(apres.corps.messages), fichier.nom).toEqual(avant.corps.messages);
           expect(apres.corps.model).toBe(avant.corps.model);
           expect(apres.url).toBe('https://api.anthropic.com/v1/messages');
           expect(avant.url).toBe(apres.url);
