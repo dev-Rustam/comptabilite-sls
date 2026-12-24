@@ -13,6 +13,9 @@ import { ecrireDossier, jeuComplet } from './jeux';
 /** Ce mot est écrit partout dans la société A : il ne doit jamais sortir pour quelqu'un d'autre. */
 const MARQUE = 'CONFIDENTIEL-SOCIETE-A-4f7c1e';
 
+/** Les montants de la facture secrète : tous ont des centimes, pour pouvoir être cherchés sans erreur (voir `SECRETS`). */
+const MONTANTS = { ht: 4321.5, tva: 864.3, ttc: 5185.8 };
+
 /**
  * Le fichier secret de la société A : une vraie facture électronique, que la
  * lecture des justificatifs sait lire en entier (fournisseur, numéro, montants).
@@ -26,11 +29,21 @@ const FACTURE_SECRETE = ubl({
   vendeurId: '000000018',
   acheteur: 'Société A',
   acheteurId: '000000026',
-  ht: '4321.00',
-  tva: '864.20',
-  ttc: '5185.20',
+  ht: MONTANTS.ht.toFixed(2),
+  tva: MONTANTS.tva.toFixed(2),
+  ttc: MONTANTS.ttc.toFixed(2),
   devise: 'EUR',
 });
+
+/**
+ * Ce qui trahirait la facture secrète dans une réponse : la marque (fournisseur,
+ * numéro) et les montants, écrits « 5185.8 », « 5185,80 » ou « 5 185,80 ».
+ *
+ * Un montant est toujours cherché avec son point ou sa virgule. Des chiffres seuls
+ * (« 5185 ») peuvent se trouver par hasard dans un identifiant tiré au sort
+ * (chiffres et lettres de a à f) : le test échouerait sans aucune fuite.
+ */
+const SECRETS = [MARQUE, /4\s?321[.,]5/, /864[.,]3/, /5\s?185[.,]8/];
 
 // ───────────── le rangement de chaque route ─────────────
 
@@ -495,7 +508,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
     }
     // dans le dossier de B : ni le fournisseur, ni le numéro, ni les montants de la facture de A
     const chezB = JSON.stringify((await client.get(`/societes/${b}/dossier`).expect(200)).body);
-    for (const secret of [MARQUE, '5185', '4321', '864.2']) expect(chezB).not.toContain(secret);
+    for (const secret of SECRETS) expect(chezB).not.toMatch(secret);
     expect((await pieces()).map((p) => ({ id: p.id, status: p.status, err: p.err }))).toEqual([
       { id: 'piece-ancienne', status: 'a_saisir', err: 'XML non reconnu (ni UBL, ni CII)' },
       { id: 'piece-volee', status: 'a_saisir', err: 'XML non reconnu (ni UBL, ni CII)' },
@@ -516,10 +529,10 @@ describe('contrôle d’accès sur toutes les routes', () => {
       status: 'lue',
       fournisseur: `Fournisseur ${MARQUE}`,
       numero: `FE-${MARQUE}`,
-      ttc: 5185.2,
-      tva: 864.2,
-      ht: 4321,
+      ...MONTANTS,
     });
+    // la même recherche, faite chez A, trouve chaque secret : chez B, elle verrait donc une fuite
+    for (const secret of SECRETS) expect(JSON.stringify(chezA)).toMatch(secret);
   });
 
   it('les routes des super administrateurs sont fermées à tous les autres, administrateur test compris', async () => {
