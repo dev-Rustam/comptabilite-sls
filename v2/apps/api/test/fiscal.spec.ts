@@ -368,6 +368,7 @@ describe('dossier fiscal : enregistrement', () => {
       sources: { capital: 'statuts', parts: 'saisie', ouverture: 'fec' },
       associes: [
         {
+          cle: 'a1',
           genre: 'personne',
           titre: 'M',
           nom: 'DUPONT',
@@ -377,6 +378,8 @@ describe('dossier fiscal : enregistrement', () => {
           naissanceCommune: 'Lyon',
           naissancePays: 'France',
           parts: 450,
+          apportArgent: 2500.5,
+          apportStock: 0,
           numero: '4 bis',
           voie: 'avenue des Tests',
           cp: '69003',
@@ -412,11 +415,15 @@ describe('dossier fiscal : enregistrement', () => {
     };
     await admin.put('/societes/main/reglages/fiscal', fiscal).expect(200);
     await admin.put('/societes/main/reglages/ouverture', ouverture).expect(200);
+    // le bien apporté en nature garde la clé de son associé
+    const bien = { libelle: 'Camionnette', compte: '2182', valeur: 2000.5, apporteur: 'a1' };
+    await admin.put('/societes/main/donnees/immos/apport', bien).expect(200);
     for (const vider of [false, true]) {
       if (vider) await appli.redis.client.flushdb();
       const d = (await admin.get('/societes/main/dossier').expect(200)).body as Dossier;
       expect(d.fiscal).toEqual(fiscal);
       expect(d.ouv).toEqual(ouverture);
+      expect(d.immos.find((i) => i.id === 'apport')).toEqual({ id: 'apport', ...bien });
     }
     // enregistré une seconde fois avec moins d'associés : les anciens ne restent pas
     const court = { ...fiscal, associes: [{ nom: 'SEUL', parts: 500 }] };

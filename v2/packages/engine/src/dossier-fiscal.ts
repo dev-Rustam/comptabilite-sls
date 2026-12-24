@@ -7,6 +7,23 @@
  * Les cases citées sont celles du formulaire n° 2033-SD (millésime 2026, cerfa
  * 15948*08, https://www.impots.gouv.fr/formulaire/2033-sd/liasse-bicsi-regime-rsi-tableaux-ndeg-2033-sd-2033-g-sd).
  */
+import {
+  type SaisieApports,
+  alerteBienAncien,
+  apportsDe,
+  argentAttendu,
+  associesAvecCle,
+  capitalConnu,
+  modificationsBiens,
+  ouvertureAvecCapital,
+  ouvertureNouvelle,
+  phraseNouvelle,
+  refusBiens,
+  refusNouvelle,
+  refusRetrait,
+  suivreAssocies,
+  versementsCapital,
+} from './apports';
 import { bilanData, ouvYear } from './bilan';
 import { MOIS, frDate, inYear, pad } from './dates';
 import {
@@ -14,8 +31,10 @@ import {
   type PropositionDepart,
   type ReponseLue,
   CHAMPS_DEPART,
+  biensAuDepart,
   libelleDepart,
   ouvertureDepuisDepart,
+  resteNouvelle,
 } from './depart';
 import { type FichierDepose, enregistrerDocument, finProposee } from './documents';
 import { formeEtCapital, nomAssocie, sansAssocies } from './forme-societe';
@@ -23,8 +42,8 @@ import { type QuestionFiscale, questionsFiscales, reponseEnClair } from './liass
 import { avecReponses, lignesReponse } from './liasse-reponses';
 import { type Modification, type ResultatSaisie, regler } from './modifications';
 import { num, r2 } from './nombres';
-import { compteDe } from './plan-comptable';
 import type { LectureStatuts } from './statuts';
+import { stockValue } from './stock';
 import { eur, normTxt } from './texte';
 import { etatTiers } from './tiers';
 import type {
@@ -51,17 +70,6 @@ export function mentionForme(forme: string, capital: number): string {
 /** Un bilan de départ a été commencé : un montant au moins est rempli. */
 const departCommence = (O: Readonly<Ouverture>): boolean => CHAMPS_DEPART.some((k) => num(O[k]));
 
-/** Le bilan de départ avec un nouveau capital. */
-function ouvertureAvecCapital(O: Readonly<Ouverture>, capital: number): Ouverture {
-  const n: Ouverture = { ...O, capital };
-  // société créée pendant l'exercice : l'autre moitié de son bilan de départ suit
-  if (O.nouvelle === 'oui') {
-    if (num(O.capitalNonVerse)) n.capitalNonVerse = capital;
-    else if (num(O.banque) === num(O.capital)) n.banque = capital;
-  }
-  return n;
-}
-
 /**
  * Le capital se tape une seule fois : il est dans la mention « … au capital de
  * … » des factures, et dans le bilan de départ. Tant que le bilan de départ
@@ -73,7 +81,7 @@ function modificationsCapital(d: Dossier, forme: string, capital: number | null)
   const mention = mentionForme(forme, capital ?? capitalConnu(d));
   if (mention !== (d.cfg.forme ?? '')) M.push(regler('societe', { ...d.cfg, forme: mention }));
   if (capital && departCommence(d.ouv) && num(d.ouv.capital) !== capital) {
-    M.push(regler('ouverture', ouvertureAvecCapital(d.ouv, capital)));
+    M.push(regler('ouverture', ouvertureAvecCapital(d, capital)));
   }
   return M;
 }
@@ -85,7 +93,7 @@ export function capitalDeLaFiche(d: Dossier, forme: string): Modification[] {
     capital !== formeEtCapital(d.cfg.forme ?? '').capital &&
     num(d.ouv.capital) &&
     num(d.ouv.capital) !== capital
-    ? [regler('ouverture', ouvertureAvecCapital(d.ouv, capital))]
+    ? [regler('ouverture', ouvertureAvecCapital(d, capital))]
     : [];
 }
 
@@ -130,6 +138,8 @@ export const CHAMPS_ASSOCIE = [
   'forme',
   'siren',
   'parts',
+  'apportArgent',
+  'apportStock',
   'numero',
   'voie',
   'cp',
@@ -143,6 +153,7 @@ export type SaisieAssocie = Record<(typeof CHAMPS_ASSOCIE)[number], string>;
 export function ficheAssocie(a: Associe | undefined): SaisieAssocie {
   const s = {} as SaisieAssocie;
   for (const k of CHAMPS_ASSOCIE) s[k] = String(a?.[k] ?? '');
+  for (const k of ['apportArgent', 'apportStock'] as const) s[k] = s[k].replace('.', ',');
   s.genre ||= 'personne';
   if (!a) {
     s.titre = 'M';
@@ -186,6 +197,7 @@ export const messagesAssocie = {
   sansParts: 'Tape le nombre de parts ou d’actions (un nombre entier).',
   siren: 'Un SIREN a 9 chiffres.',
   naissance: 'La date de naissance est dans le futur.',
+  apport: 'Un apport ne peut pas être négatif.',
   supprime: 'Associé retiré',
 } as const;
 
@@ -200,12 +212,17 @@ const avecSource = (
   sources: { ...F.sources, ...Object.fromEntries(cles.map((k) => [k, source])) },
 });
 
-/** Enregistre un associé (nouveau si `rang` est `null`). */
+/**
+ * Enregistre un associé (nouveau si `rang` est `null`) et ce qu'il a apporté.
+ *
+ * @param apports les biens durables apportés ; sans eux, ceux déjà enregistrés sont gardés
+ */
 export function enregistrerAssocie(
   d: Dossier,
   rang: number | null,
   s: SaisieAssocie,
   aujourdhui: string,
+  apports: SaisieApports = { biens: [], retires: [] },
 ): ResultatSaisie {
   const societe = s.genre === 'societe';
   const a: Record<string, unknown> = { genre: societe ? 'societe' : 'personne' };
@@ -213,7 +230,7 @@ export function enregistrerAssocie(
     societe ? !/^(titre|prenom|nomUsage|naissance)/.test(k) : k !== 'forme' && k !== 'siren';
   for (const k of CHAMPS_ASSOCIE) {
     const v = s[k].trim();
-    if (k !== 'genre' && k !== 'parts' && v && pour(k)) a[k] = v;
+    if (!/^(genre|parts|apport)/.test(k) && v && pour(k)) a[k] = v;
   }
   if (!a.nom) return { ok: false, message: messagesAssocie.sansNom };
   const parts = num(s.parts);
@@ -228,24 +245,55 @@ export function enregistrerAssocie(
   if (typeof a.naissance === 'string' && a.naissance > aujourdhui) {
     return { ok: false, message: messagesAssocie.naissance };
   }
-  const L = [...(d.fiscal.associes ?? [])];
-  if (rang === null) L.push(a);
-  else L[rang] = a;
+  for (const k of ['apportArgent', 'apportStock'] as const) {
+    if (!s[k].trim()) continue;
+    const v = r2(num(s[k]));
+    if (v < 0) return { ok: false, message: messagesAssocie.apport };
+    a[k] = v;
+  }
+  // chacun a sa clé, pour lui rattacher ses biens même si la liste change
+  const L = associesAvecCle({
+    ...d,
+    fiscal: {
+      ...d.fiscal,
+      associes:
+        rang === null
+          ? [...(d.fiscal.associes ?? []), a]
+          : (d.fiscal.associes ?? []).map((x, i) => (i === rang ? { ...a, cle: x.cle } : x)),
+    },
+  });
+  const moi = L[rang ?? L.length - 1] as Associe;
+  const B = modificationsBiens(
+    d,
+    moi.cle as string,
+    apports,
+    r2(L.reduce((t, x) => t + num(x.apportStock), 0)),
+  );
+  if ('refus' in B) return { ok: false, message: B.refus };
   const F = { ...d.fiscal, associes: L };
   // le total des parts suit tant que personne ne l'a donné
   const total = num(F.parts) ? {} : { parts: sommeParts(L) };
   return {
     ok: true,
-    modifications: [regler('fiscal', avecSource({ ...F, ...total }, ['associes'], 'saisie'))],
+    modifications: [
+      regler('fiscal', avecSource({ ...F, ...total }, ['associes'], 'saisie')),
+      ...B.modifications,
+    ],
     message: rang === null ? 'Associé ajouté' : 'Associé enregistré',
   };
 }
 
-export const retirerAssocie = (d: Dossier, rang: number): Modification =>
-  regler('fiscal', {
-    ...d.fiscal,
-    associes: (d.fiscal.associes ?? []).filter((_, i) => i !== rang),
-  });
+/** Retire un associé de la liste. Les biens qu'il a apportés restent à la société. */
+export function retirerAssocie(d: Dossier, rang: number): ResultatSaisie {
+  const refus = refusRetrait(d, d.fiscal.associes?.[rang]);
+  if (refus) return { ok: false, message: refus };
+  const associes = (d.fiscal.associes ?? []).filter((_, i) => i !== rang);
+  return {
+    ok: true,
+    modifications: [regler('fiscal', { ...d.fiscal, associes })],
+    message: messagesAssocie.supprime,
+  };
+}
 
 // ───────────── Capital, parts et exercice ─────────────
 
@@ -264,10 +312,6 @@ export interface SaisieCapital {
 /** Les sociétés par actions (SAS, SASU, SA, SCA) ont des actions, les autres des parts. */
 export const natureDe = (forme: string): 'actions' | 'parts' =>
   /^(sasu?|sca|sa)\b|actions/.test(normTxt(forme)) ? 'actions' : 'parts';
-
-/** Le capital connu : celui du bilan de départ, sinon celui écrit sur les factures. */
-export const capitalConnu = (d: Dossier): number =>
-  num(d.ouv.capital) || (formeEtCapital(d.cfg.forme ?? '').capital ?? 0);
 
 export function ficheCapital(d: Dossier): SaisieCapital {
   const { forme } = formeEtCapital(d.cfg.forme ?? '');
@@ -289,13 +333,14 @@ export const messagesCapital = {
   enregistre: 'Capital et exercice enregistrés',
 } as const;
 
-function refusCapital(s: SaisieCapital): string {
+function refusCapital(d: Dossier, s: SaisieCapital): string {
   if (!s.forme.trim()) return messagesCapital.forme;
   if (s.capital.trim() && !(num(s.capital) > 0)) return messagesCapital.capital;
   if (s.parts.trim() && !(num(s.parts) > 0 && Number.isInteger(num(s.parts)))) {
     return messagesCapital.parts;
   }
-  return '';
+  const capital = r2(num(s.capital));
+  return d.ouv.nouvelle === 'oui' && capital ? refusBiens(d, { capital }) : '';
 }
 
 /** Les champs du capital vers les réglages : la source ne change que pour ce qui a changé. */
@@ -323,7 +368,7 @@ function reglagesCapital(
 
 /** Enregistre la forme, le capital, les parts et l'exercice tapés à la main. */
 export function enregistrerCapital(d: Dossier, s: SaisieCapital): ResultatSaisie {
-  const refus = refusCapital(s);
+  const refus = refusCapital(d, s);
   if (refus) return { ok: false, message: refus };
   const R = reglagesCapital(d, s, 'saisie');
   return {
@@ -411,6 +456,21 @@ function ranger(d: Dossier, type: 'statuts' | 'liasse', doc: DocumentLu | null):
   return R.ok ? R.modifications : [];
 }
 
+/** Les associés relus dans les statuts gardent les apports déjà remplis pour eux. */
+function garderApports(d: Dossier, lus: readonly Associe[]): Associe[] {
+  const cle = (a: Associe): string => normTxt(nomAssocie(a));
+  const anciens = d.fiscal.associes ?? [];
+  return lus.map((a) => {
+    const x = anciens.find((y) => cle(y) === cle(a));
+    return {
+      ...a,
+      ...(x?.cle ? { cle: x.cle } : {}),
+      ...(x?.apportArgent !== undefined ? { apportArgent: x.apportArgent } : {}),
+      ...(x?.apportStock !== undefined ? { apportStock: x.apportStock } : {}),
+    };
+  });
+}
+
 /**
  * Enregistre ce qui a été lu dans les statuts, après vérification.
  *
@@ -422,40 +482,23 @@ export function enregistrerStatuts(
   associes: readonly Associe[] | null,
   doc: DocumentLu | null,
 ): ResultatSaisie {
-  const refus = refusCapital(s);
+  const refus = refusCapital(d, s);
   if (refus) return { ok: false, message: refus };
   const R = reglagesCapital(d, s, 'statuts');
-  const F = associes?.length
-    ? avecSource(
-        { ...R.fiscal, associes: associes.map((a) => ({ ...a })) },
-        ['associes'],
-        'statuts',
-      )
-    : R.fiscal;
+  const L = associes?.length ? garderApports(d, associes) : null;
+  const F = L ? avecSource({ ...R.fiscal, associes: L }, ['associes'], 'statuts') : R.fiscal;
   return {
     ok: true,
-    modifications: [...R.modifications, regler('fiscal', F), ...ranger(d, 'statuts', doc)],
+    modifications: [
+      ...(L ? suivreAssocies(d, R.modifications, L) : R.modifications),
+      regler('fiscal', F),
+      ...ranger(d, 'statuts', doc),
+    ],
     message: 'Statuts enregistrés',
   };
 }
 
 // ───────────── Bilan de départ ─────────────
-
-/** Le versement du capital déjà visible en banque, pour une société créée pendant l'exercice. */
-export function versementCapital(
-  d: Dossier,
-  annee: number,
-): { id: string; date: string; montant: number; compte: string } | null {
-  const capital = capitalConnu(d);
-  if (!capital) return null;
-  const b = d.banque
-    .filter((x) => inYear(x.date, annee) && num(x.montant) > 0)
-    .filter((x) => r2(num(x.montant)) === capital || /capital/i.test(String(x.libelle)))
-    .sort((x, y) => String(x.date).localeCompare(String(y.date)))[0];
-  if (!b) return null;
-  const compte = b.lien?.type === 'other' ? (compteDe(b.lien.id) ?? '') : '';
-  return { id: b.id, date: String(b.date), montant: num(b.montant), compte };
-}
 
 export const messagesDepart = {
   capital: "Tape d'abord le capital de la société.",
@@ -465,26 +508,22 @@ export const messagesDepart = {
 
 /**
  * Société créée pendant ce premier exercice : pas de bilan avant, seulement le
- * capital. S'il est arrivé sur un compte suivi ici, il est « à verser » au
- * départ (compte 456) et se solde avec l'opération de banque ; sinon il était
- * déjà en banque.
+ * capital. Si l'argent est arrivé sur un compte suivi ici, il est « à verser »
+ * au départ (compte 456) et se solde avec l'opération de banque ; sinon il était
+ * déjà en banque. Les biens apportés entrent avec leur propre écriture.
  */
 export function enregistrerNouvelle(
   d: Dossier,
   annee: number,
   dansReleves: boolean,
 ): ResultatSaisie {
-  const capital = capitalConnu(d);
-  if (!capital) return { ok: false, message: messagesDepart.capital };
+  if (!capitalConnu(d)) return { ok: false, message: messagesDepart.capital };
+  const refus = refusNouvelle(d, annee);
+  if (refus) return { ok: false, message: refus };
   return {
     ok: true,
     modifications: [
-      regler('ouverture', {
-        annee,
-        nouvelle: 'oui',
-        capital,
-        ...(dansReleves ? { capitalNonVerse: capital } : { banque: capital }),
-      }),
+      regler('ouverture', ouvertureNouvelle(d, annee, dansReleves)),
       regler('fiscal', avecSource(d.fiscal, ['ouverture'], 'saisie')),
     ],
     message: messagesDepart.enregistre,
@@ -497,7 +536,11 @@ export function departActuel(d: Dossier, annee: number): PropositionDepart {
   return {
     annee: ouvYear(d, annee),
     champs: CHAMPS_DEPART.map((cle) => {
-      const v = num(d.ouv[cle]) || (vide && cle === 'capital' ? capitalConnu(d) : 0);
+      const v =
+        cle === 'capitalNonVerse'
+          ? // les biens apportés ont leur propre ligne : ici, seulement l'argent
+            argentAttendu(d)
+          : num(d.ouv[cle]) || (vide && cle === 'capital' ? capitalConnu(d) : 0);
       return {
         cle,
         libelle: libelleDepart(cle),
@@ -524,6 +567,13 @@ export function enregistrerDepart(
     return { ok: false, message: messagesDepart.champs };
   }
   const O = ouvertureDepuisDepart(annee, saisie, tiers);
+  if (resteNouvelle(d, origine, saisie)) {
+    const refus = refusNouvelle({ ...d, ouv: O }, annee);
+    if (refus) return { ok: false, message: refus };
+    O.nouvelle = 'oui';
+    const biens = biensAuDepart(d, origine, saisie);
+    if (biens) O.capitalNonVerse = r2(num(O.capitalNonVerse) + biens);
+  }
   const capital = num(O.capital);
   const F = avecReponses(
     avecSource(d.fiscal, ['ouverture'], origine),
@@ -557,6 +607,7 @@ export type ActionFiscale =
   | 'associes'
   | 'depart'
   | 'banque'
+  | 'stock'
   | 'clients'
   | 'fournisseurs'
   | 'bilan'
@@ -715,28 +766,34 @@ export function etatFiscal(d: Dossier, y: number): EtatFiscal {
   const B = bilanData(d, annee);
   const vide = !commence;
   // seul le capital connu : le reste du bilan de départ n'a pas encore été donné
-  const seulCapital = CHAMPS_DEPART.every((k) => k === 'capital' || !num(O[k]));
+  const nouvelle = O.nouvelle === 'oui';
+  const seulCapital = !nouvelle && CHAMPS_DEPART.every((k) => k === 'capital' || !num(O[k]));
   const ecart = B?.ouv.ecart ?? 0;
-  const V = O.nouvelle === 'oui' && num(O.capitalNonVerse) ? versementCapital(d, y0) : null;
-  const malClasse = V !== null && !/^45/.test(V.compte);
+  const malClasse =
+    nouvelle && argentAttendu(d) > 0
+      ? versementsCapital(d, y0).find((v) => !/^45/.test(v.compte))
+      : undefined;
+  // le stock apporté est le stock de départ des fiches produits
+  const A = apportsDe(d);
+  const stock = stockValue(d, `${y0 - 1}-12-31`);
+  const stockFaux = nouvelle && A.stock > 0 && Math.abs(stock - A.stock) >= 0.01;
   const depart = [
     point({
       cle: 'depart',
       libelle: `Bilan de départ au 1er janvier ${y0}`,
-      rempli: !vide && !seulCapital && Math.abs(ecart) < 0.01 && !malClasse,
-      valeur:
-        O.nouvelle === 'oui'
-          ? `Société créée en ${y0} : seulement le capital`
-          : `${eur(B?.ouv.actif ?? 0)} de chaque côté`,
+      rempli: !vide && !seulCapital && Math.abs(ecart) < 0.01 && !malClasse && !stockFaux,
+      valeur: nouvelle ? phraseNouvelle(d, y0) : `${eur(B?.ouv.actif ?? 0)} de chaque côté`,
       source: src('ouverture', LIBELLE_SOURCE.saisie as string),
       manque:
         vide || seulCapital
           ? 'Dépose la dernière liasse ou le FEC, ou dis que la société vient d’être créée.'
-          : malClasse
-            ? `Dans Banque, classe le versement du capital du ${frDate(V.date)} en « Apport ou retrait d'associé ».`
-            : `Il reste un écart de ${eur(Math.abs(ecart))} entre l'actif et le passif.`,
+          : stockFaux
+            ? `Le stock apporté vaut ${eur(A.stock)}, et le stock de départ de tes produits ${eur(stock)} : complète-le dans Stock (quantité et coût de départ).`
+            : malClasse
+              ? `Dans Banque, classe le versement du capital du ${frDate(malClasse.date)} en « Apport ou retrait d'associé ».`
+              : `Il reste un écart de ${eur(Math.abs(ecart))} entre l'actif et le passif.`,
       cases: '2033-A',
-      action: malClasse ? 'banque' : 'depart',
+      action: stockFaux ? 'stock' : malClasse ? 'banque' : 'depart',
     }),
   ];
 
@@ -817,6 +874,13 @@ export function etatFiscal(d: Dossier, y: number): EtatFiscal {
       `Le capital est de ${eur(mention.capital)} sur tes factures et de ${eur(capital)} dans ton bilan de départ. S'il a changé depuis, c'est normal ; sinon, ouvre « Capital social » et enregistre le bon.`,
     );
   }
+
+  // seulement quand tous les associés sont là, chacun avec ses apports
+  if (!individuelle && L.length && somme === parts && A.lignes.every((l) => l.rempli) && !A.juste) {
+    alertes.push(`Apports des associés : ${A.phrase}`);
+  }
+  const ancien = alerteBienAncien(d);
+  if (ancien) alertes.push(ancien);
 
   const groupes = [
     { titre: 'Ta société', points: societe },

@@ -3,15 +3,18 @@
 import {
   AUCUNE_IMMO,
   type Immobilisation,
+  apporteurDe,
+  associesAvecCle,
   dureeProposee,
   ecranImmos,
-  enregistrerImmo,
+  enregistrerFicheImmo,
   eur,
   ficheImmo,
   messagesFinAnnee,
+  nomAssocie,
   num,
   planImmo,
-  supprimer,
+  supprimerImmo,
 } from '@compta/engine';
 import { useMemo, useState } from 'react';
 import { Liste } from '@/components/liste';
@@ -56,6 +59,10 @@ function FicheImmo({
   const [aide, setAide] = useState(fiche.aide);
   const [envoi, setEnvoi] = useState(false);
   const immo = id ? d.immos.find((x) => x.id === id) : undefined;
+  const [apporteur, setApporteur] = useState(immo?.apporteur ?? '');
+  const associes = associesAvecCle(d);
+  // un bien payé par la banque de la société n'a pas été apporté
+  const apportable = !fiche.bankId && (associes.length > 0 || !!apporteur);
   const champ = (
     k:
       | 'libelle'
@@ -77,7 +84,7 @@ function FicheImmo({
         onSubmit={(e) => {
           e.preventDefault();
           setEnvoi(true);
-          void valider(enregistrerImmo(immo, saisie, fiche.bankId))
+          void valider(enregistrerFicheImmo(d, immo, saisie, fiche.bankId, apporteur))
             .then((ok) => {
               if (ok) fermer();
             })
@@ -110,10 +117,10 @@ function FicheImmo({
               ))}
             </Select>
           </Champ>
-          <Champ libelle="Valeur d'achat HT">
+          <Champ libelle={apporteur ? "Valeur d'apport" : "Valeur d'achat HT"}>
             <Input inputMode="decimal" required {...champ('valeur')} />
           </Champ>
-          <Champ libelle="Date d'achat">
+          <Champ libelle={apporteur ? "Date de l'apport" : "Date d'achat"}>
             <Input type="date" required {...champ('dateAcq')} />
           </Champ>
           <Champ libelle="Date de mise en service">
@@ -132,19 +139,42 @@ function FicheImmo({
             </Select>
           </Champ>
         </Grille>
-        <ChampCase className="mb-3.5">
-          <Checkbox
-            checked={saisie.horsBanque}
-            onChange={(e) => setSaisie((s) => ({ ...s, horsBanque: e.target.checked }))}
-          />
-          Achat à comptabiliser ici (payé hors banque ou à crédit). Décoche si le paiement est déjà
-          classé en immobilisation dans Justificatifs.
-        </ChampCase>
-        <Grille colonnes={2}>
-          <Champ libelle="TVA sur l'achat">
-            <Input inputMode="decimal" {...champ('tva')} />
+        {apportable && (
+          <Champ libelle="Apporté par un associé, pour former le capital">
+            <Select value={apporteur} onChange={(e) => setApporteur(e.target.value)}>
+              <option value="">Non, la société l&apos;a acheté</option>
+              {associes.map((a) => (
+                <option key={a.cle} value={a.cle}>
+                  {nomAssocie(a) || 'Sans nom'}
+                </option>
+              ))}
+              {immo?.apporteur && !associes.some((a) => a.cle === immo.apporteur) && (
+                <option value={immo.apporteur}>Un ancien associé</option>
+              )}
+            </Select>
           </Champ>
-        </Grille>
+        )}
+        {apporteur ? (
+          <p className="aide">
+            Rien à payer et rien à chercher en banque : sa valeur est celle écrite dans les statuts.
+          </p>
+        ) : (
+          <>
+            <ChampCase className="mb-3.5">
+              <Checkbox
+                checked={saisie.horsBanque}
+                onChange={(e) => setSaisie((s) => ({ ...s, horsBanque: e.target.checked }))}
+              />
+              Achat à comptabiliser ici (payé hors banque ou à crédit). Décoche si le paiement est
+              déjà classé en immobilisation dans Justificatifs.
+            </ChampCase>
+            <Grille colonnes={2}>
+              <Champ libelle="TVA sur l'achat">
+                <Input inputMode="decimal" {...champ('tva')} />
+              </Champ>
+            </Grille>
+          </>
+        )}
         <details className="mb-3.5" open={!!fiche.sortieDate}>
           <summary className="cursor-pointer font-medium">Vente ou mise au rebut</summary>
           <Grille colonnes={2} className="mt-2.5">
@@ -162,7 +192,7 @@ function FicheImmo({
             immo && (
               <BoutonSupprimer
                 supprimer={async () => {
-                  if (await enregistrer([supprimer('immos', immo.id)])) {
+                  if (await enregistrer(supprimerImmo(d, immo.id))) {
                     dire(messagesFinAnnee.immoSupprimee);
                     fermer();
                   }
@@ -319,12 +349,14 @@ export function Immobilisations() {
             rendu: [
               <span key="l">
                 <b>{l.im.libelle}</b>
-                {l.cedee && (
-                  <>
-                    {' '}
-                    <Badge>{l.cedee}</Badge>
-                  </>
-                )}
+                {[l.cedee, l.im.apporteur && `apporté par ${apporteurDe(d, l.im)}`]
+                  .filter(Boolean)
+                  .map((texte) => (
+                    <span key={texte}>
+                      {' '}
+                      <Badge>{texte}</Badge>
+                    </span>
+                  ))}
               </span>,
               undefined,
               undefined,

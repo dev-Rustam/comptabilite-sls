@@ -8,14 +8,21 @@ import {
   type MoyenLecture,
   type PropositionDepart,
   type ReponseLue,
+  type SaisieApports,
   type SaisieAssocie,
   type SaisieCapital,
   type SoldeTiers,
   type SourceFiscale,
   CLOTURES,
+  aideBiensDepart,
+  apportsDe,
+  argentAttendu,
+  biensAuDepart,
+  biensDe,
   capitalConnu,
   clotureLisible,
   controleDepart,
+  departActuel,
   enregistrerAssocie,
   enregistrerCapital,
   enregistrerDepart,
@@ -24,19 +31,19 @@ import {
   eur,
   ficheAssocie,
   ficheCapital,
-  frDate,
   manqueAssocie,
-  messagesAssocie,
   natureDe,
   nomAssocie,
   num,
   ouvYear,
+  phraseVersements,
   pourcentage,
   proposerStatuts,
   reponsesEnClair,
+  resteNouvelle,
   retirerAssocie,
   sansAssocies,
-  versementCapital,
+  versementsCapital,
 } from '@compta/engine';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -46,8 +53,9 @@ import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
 import { Checkbox, Input, Select } from '@/components/ui/input';
 import { Champ, ChampCase } from '@/components/ui/label';
 import { Segments } from '@/components/ui/segments';
-import { Actions, Table, Td, Th } from '@/components/ui/table';
+import { Table, Td, Th } from '@/components/ui/table';
 import { useDossier } from '@/lib/client/dossier';
+import { ChampsApports, QuiAApporte } from './apports';
 
 /** « Lu par l'IA », « Lu sur une photo » : plus la lecture est incertaine, plus il faut vérifier. */
 const CONSEIL: Readonly<Record<MoyenLecture, string>> = {
@@ -179,6 +187,10 @@ export function FenetreAssocie({ rang, fermer }: { rang: number | null; fermer: 
   const [saisie, setSaisie] = useState<SaisieAssocie>(() =>
     ficheAssocie(rang === null ? undefined : d.fiscal.associes?.[rang]),
   );
+  const [apports, setApports] = useState<SaisieApports>(() => ({
+    biens: biensDe(d, rang),
+    retires: [],
+  }));
   const [envoi, envoyer] = useEnvoi();
   const champ = (
     k: keyof SaisieAssocie,
@@ -198,7 +210,7 @@ export function FenetreAssocie({ rang, fermer }: { rang: number | null; fermer: 
         onSubmit={(e) => {
           e.preventDefault();
           envoyer(async () => {
-            if (await valider(enregistrerAssocie(d, rang, saisie, aujourdhui))) fermer();
+            if (await valider(enregistrerAssocie(d, rang, saisie, aujourdhui, apports))) fermer();
           });
         }}
       >
@@ -259,6 +271,12 @@ export function FenetreAssocie({ rang, fermer }: { rang: number | null; fermer: 
             <Input required inputMode="numeric" {...champ('parts')} />
           </Champ>
         </Grille>
+        <ChampsApports
+          saisie={saisie}
+          changer={(x) => setSaisie((s) => ({ ...s, ...x }))}
+          apports={apports}
+          changerApports={setApports}
+        />
         <Grille colonnes={2}>
           <Champ libelle="Numéro dans la rue">
             <Input maxLength={20} {...champ('numero')} />
@@ -283,12 +301,7 @@ export function FenetreAssocie({ rang, fermer }: { rang: number | null; fermer: 
                 texte="Retirer cet associé"
                 confirmer="Confirmer le retrait"
                 supprimer={async () => {
-                  const ok = await valider({
-                    ok: true,
-                    modifications: [retirerAssocie(d, rang)],
-                    message: messagesAssocie.supprime,
-                  });
-                  if (ok) fermer();
+                  if (await valider(retirerAssocie(d, rang))) fermer();
                 }}
               />
             )
@@ -306,16 +319,14 @@ export function FenetreAssocie({ rang, fermer }: { rang: number | null; fermer: 
   );
 }
 
-/** Les associés, leur part du capital et ce qui manque pour la liasse. */
+/** Les associés lus dans les statuts, leur part du capital et ce qui manque pour la liasse. */
 export function TableAssocies({
   associes,
   parts,
-  ouvrir,
   nom,
 }: {
   associes: readonly Associe[];
   parts: number;
-  ouvrir?: (rang: number) => void;
   nom: string;
 }) {
   return (
@@ -326,7 +337,6 @@ export function TableAssocies({
           <Th droite>Parts ou actions</Th>
           <Th droite>Part du capital</Th>
           <Th>Pour la liasse</Th>
-          {ouvrir && <Th />}
         </tr>
       </thead>
       <tbody>
@@ -347,15 +357,6 @@ export function TableAssocies({
               <Td titre="Pour la liasse" className={manque.length ? 'text-destructive' : ''}>
                 {manque.length ? 'Il manque : ' + manque.join(', ') : 'Complet'}
               </Td>
-              {ouvrir && (
-                <Td actions>
-                  <Actions>
-                    <Button size="sm" variant="outline" onClick={() => ouvrir(i)}>
-                      Modifier
-                    </Button>
-                  </Actions>
-                </Td>
-              )}
             </tr>
           );
         })}
@@ -419,6 +420,13 @@ export function FenetreStatuts({
             </ChampCase>
           </>
         )}
+        {lecture.apportNature && (
+          <p className="aide alerte" data-testid="statuts-apport-nature">
+            Tes statuts parlent d&apos;un apport en nature : un bien apporté à la place
+            d&apos;argent. Après avoir enregistré, ouvre la fiche de cet associé et ajoute le bien
+            dans « Ce que cet associé a apporté ».
+          </p>
+        )}
         <p className="aide">Le document sera aussi rangé dans l&apos;onglet Documents.</p>
         <BoutonsFenetre>
           <Button type="submit" disabled={envoi}>
@@ -455,19 +463,28 @@ export function FenetreDepart({
 }) {
   const { d, valider } = useDossier();
   const [annee, setAnnee] = useState(String(proposition.annee));
-  const [saisie, setSaisie] = useState<Partial<Record<ChampDepart, string>>>(() =>
-    Object.fromEntries(proposition.champs.map((c) => [c.cle, c.valeur])),
-  );
+  // les montants enregistrés suivent quand un apport change ; ce qui est tapé ici reste
+  const champs =
+    origine === 'saisie' ? departActuel(d, proposition.annee).champs : proposition.champs;
+  const [tape, setTape] = useState<Partial<Record<ChampDepart, string>>>({});
+  const saisie: Partial<Record<ChampDepart, string>> = {
+    ...Object.fromEntries(champs.map((c) => [c.cle, c.valeur])),
+    ...tape,
+  };
+  const [associe, setAssocie] = useState<{ rang: number | null } | null>(null);
   const [envoi, envoyer] = useEnvoi();
   const an = Number(annee) || proposition.annee;
-  const controle = controleDepart(d, an, saisie);
-  const lu = proposition.champs.some((c) => c.detail);
+  const controle = controleDepart(d, an, saisie, origine);
+  const nouvelle = resteNouvelle(d, origine, saisie);
+  const biens = biensAuDepart(d, origine, saisie);
+  const lu = champs.some((c) => c.detail);
   // après une lecture, seules les lignes qui portent un montant sont montrées d'abord
   const [toutes, setToutes] = useState(!lu);
-  const lignes = proposition.champs.filter((c) => toutes || c.valeur || c.avant);
+  const lignes = champs.filter((c) => toutes || c.valeur || c.avant);
   const clients = tiers.filter((t) => t.compte === '411').length;
   const fournisseurs = tiers.filter((t) => t.compte === '401').length;
   const compte = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`;
+  const aideBiens = aideBiensDepart(d, nouvelle, an);
   return (
     <Fenetre titre="Bilan de départ" ouverte fermer={fermer} large>
       <p className="aide">{conseil}</p>
@@ -495,6 +512,32 @@ export function FenetreDepart({
             onChange={(e) => setAnnee(e.target.value)}
           />
         </Champ>
+        {origine === 'saisie' && !sansAssocies(d.cfg.forme) && (
+          <section
+            className="border-border mb-5 border-y py-4"
+            aria-label="Qui a apporté le capital"
+          >
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+              <h3 className="m-0">Qui a apporté le capital</h3>
+              <Button size="sm" variant="outline" onClick={() => setAssocie({ rang: null })}>
+                Ajouter un associé
+              </Button>
+            </div>
+            {d.fiscal.associes?.length ? (
+              <QuiAApporte
+                capital={num(saisie.capital)}
+                ouvrir={(rang) => setAssocie({ rang })}
+                nom="depart-apports"
+              />
+            ) : (
+              <p className="aide m-0">
+                Ajoute les associés pour dire ce que chacun a apporté : de l&apos;argent, ou un bien
+                (véhicule, matériel, stock…).
+              </p>
+            )}
+            {aideBiens && <p className="aide mt-3 mb-0">{aideBiens}</p>}
+          </section>
+        )}
         <Table data-testid="depart-montants">
           <thead>
             <tr>
@@ -507,6 +550,11 @@ export function FenetreDepart({
               <tr key={c.cle} className="[&>td]:py-1.5 [&>td]:align-middle">
                 <Td>
                   <label htmlFor={'depart-' + c.cle}>{c.libelle}</label>
+                  {c.cle === 'capitalNonVerse' && nouvelle && (
+                    <span className="text-muted-foreground block text-[13px]">
+                      Seulement l&apos;argent encore attendu en banque
+                    </span>
+                  )}
                   {(c.detail || c.avant) && (
                     <span className="text-muted-foreground block text-[13px]">
                       {[c.detail, c.avant && `avant : ${c.avant}`].filter(Boolean).join(' · ')}
@@ -519,14 +567,25 @@ export function FenetreDepart({
                     inputMode="decimal"
                     className="text-right"
                     value={saisie[c.cle] ?? ''}
-                    onChange={(e) => setSaisie((s) => ({ ...s, [c.cle]: e.target.value }))}
+                    onChange={(e) => setTape((s) => ({ ...s, [c.cle]: e.target.value }))}
                   />
                 </Td>
               </tr>
             ))}
+            {biens > 0 && (
+              <tr data-testid="depart-biens">
+                <Td>
+                  Biens apportés par les associés
+                  <span className="text-muted-foreground block text-[13px]">
+                    Comptés tout seuls, d&apos;après leurs fiches
+                  </span>
+                </Td>
+                <Td droite>{eur(biens)}</Td>
+              </tr>
+            )}
           </tbody>
         </Table>
-        {lignes.length < proposition.champs.length && (
+        {lignes.length < champs.length && (
           <Button size="sm" variant="outline" className="mt-3" onClick={() => setToutes(true)}>
             Afficher les lignes vides
           </Button>
@@ -557,6 +616,7 @@ export function FenetreDepart({
           </Button>
         </BoutonsFenetre>
       </form>
+      {associe && <FenetreAssocie rang={associe.rang} fermer={() => setAssocie(null)} />}
     </Fenetre>
   );
 }
@@ -588,14 +648,16 @@ export function FenetreNouvelle({ capital, fermer }: { capital: () => void; ferm
       : String(ouvYear(d, y)),
   );
   const an = Number(annee) || y;
-  const V = versementCapital(d, an);
+  const V = versementsCapital(d, an);
   const deja = d.ouv.nouvelle === 'oui';
   const [choix, setChoix] = useState<'oui' | 'non' | ''>(
-    deja ? (num(d.ouv.capitalNonVerse) ? 'oui' : 'non') : '',
+    deja ? (argentAttendu(d) > 0 ? 'oui' : 'non') : '',
   );
-  const reponse = choix || (V ? 'oui' : 'non');
+  const reponse = choix || (V.length ? 'oui' : 'non');
   const [envoi, envoyer] = useEnvoi();
   const montant = capitalConnu(d);
+  const { nature } = apportsDe(d);
+  const argent = Math.max(0, montant - nature);
   return (
     <Fenetre titre="Société qui vient d'être créée" ouverte fermer={fermer}>
       <p className="aide">
@@ -630,27 +692,36 @@ export function FenetreNouvelle({ capital, fermer }: { capital: () => void; ferm
               onChange={(e) => setAnnee(e.target.value)}
             />
           </Champ>
-          <p className="mb-2 text-sm font-medium">
-            Vois-tu l&apos;arrivée du capital ({eur(montant)}) dans les relevés de banque importés
-            ici ?
+          <p className="aide" data-testid="nouvelle-apports">
+            {nature
+              ? `Capital de ${eur(montant)} : ${argent ? `${eur(argent)} en argent et ` : ''}${eur(nature)} de biens, qui entrent directement dans ce que possède la société.`
+              : "Un associé a apporté un bien (véhicule, matériel, stock…) à la place d'argent ? Ajoute-le dans sa fiche, dans la liste des associés plus bas : avant ou après, le bilan suit."}
           </p>
-          <Segments
-            libelle="Capital visible en banque"
-            choix={[
-              ['oui', 'Oui'],
-              ['non', 'Non'],
-            ]}
-            valeur={reponse}
-            choisir={setChoix}
-          />
-          <p className="aide" data-testid="versement-capital">
-            {V
-              ? `J'ai trouvé ${eur(V.montant)} reçus le ${frDate(V.date)}.`
-              : `Je ne vois pas ce versement dans tes opérations de ${an}.`}{' '}
-            {reponse === 'oui'
-              ? "Dans Banque, cette opération doit être classée en « Apport ou retrait d'associé »."
-              : 'Le capital sera compté comme déjà en banque au départ.'}
-          </p>
+          {argent > 0 && (
+            <>
+              <p className="mb-2 text-sm font-medium">
+                Vois-tu l&apos;arrivée {nature ? "de l'argent" : 'du capital'} ({eur(argent)}) dans
+                les relevés de banque importés ici ?
+              </p>
+              <Segments
+                libelle="Capital visible en banque"
+                choix={[
+                  ['oui', 'Oui'],
+                  ['non', 'Non'],
+                ]}
+                valeur={reponse}
+                choisir={setChoix}
+              />
+              <p className="aide" data-testid="versement-capital">
+                {V.length
+                  ? `J'ai trouvé ${phraseVersements(V)}.`
+                  : `Je ne vois pas ce versement dans tes opérations de ${an}.`}{' '}
+                {reponse === 'oui'
+                  ? `Dans Banque, ${V.length > 1 ? 'ces opérations doivent être classées' : 'cette opération doit être classée'} en « Apport ou retrait d'associé ».`
+                  : `${nature ? "L'argent" : 'Le capital'} sera compté comme déjà en banque au départ.`}
+              </p>
+            </>
+          )}
           <BoutonsFenetre>
             <Button type="submit" disabled={envoi}>
               Enregistrer

@@ -33,6 +33,12 @@ export function addDays(s: string, k: number): string {
   return versIso(new Date(Date.UTC(y, m - 1, d + k)));
 }
 
+/** Une vraie date AAAA-MM-JJ. */
+export function estDate(s: string): boolean {
+  const t = new Date(s + 'T00:00:00Z');
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(+t) && t.toISOString().slice(0, 10) === s;
+}
+
 /** AAAA-MM-JJ → JJ/MM/AAAA (vide si pas de date). */
 export const frDate = (s: string | null | undefined): string =>
   s ? s.split('-').reverse().join('/') : '';

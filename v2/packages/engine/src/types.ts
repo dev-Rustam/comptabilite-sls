@@ -409,6 +409,8 @@ export interface Immobilisation {
   tva?: Nombre;
   bankId?: string;
   sortie?: { date?: string; prix?: Nombre } | null;
+  /** Clé de l'associé qui l'a apporté en nature ; vide si la société l'a acheté (v2). */
+  apporteur?: string;
 }
 
 /** Écriture d'inventaire saisie (`odinv`). */
@@ -515,6 +517,8 @@ export interface SoldeTiers {
  * (formulaire n° 2033-F-SD 2026, impots.gouv.fr) (v2).
  */
 export interface Associe {
+  /** Relie l'associé aux biens qu'il a apportés ; donnée une fois, elle ne change plus. */
+  cle?: string;
   /** `personne` ou `societe`. */
   genre?: string;
   /** `M` ou `MME` (personne). */
@@ -534,6 +538,10 @@ export interface Associe {
   siren?: string;
   /** Nombre de parts ou d'actions. */
   parts?: Nombre;
+  /** Apport en argent (numéraire). */
+  apportArgent?: Nombre;
+  /** Apport en marchandises ; les autres biens sont des immobilisations (`apporteur`). */
+  apportStock?: Nombre;
   numero?: string;
   voie?: string;
   cp?: string;

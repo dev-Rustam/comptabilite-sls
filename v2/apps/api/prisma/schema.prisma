@@ -352,6 +352,8 @@ model Filiale {
 model Associe {
   societeId        String
   rang             Int
+  /// Relie l’associé aux biens qu’il a apportés (`immobilisations.apporteur`).
+  cle              String?
   /// personne ou societe.
   genre            String?
   titre            String?
@@ -367,6 +369,10 @@ model Associe {
   forme            String?
   siren            String?
   parts            Decimal?
+  /// Apport en argent (numéraire).
+  apportArgent     Decimal?
+  /// Apport en marchandises ; les autres biens sont des immobilisations.
+  apportStock      Decimal?
   numero           String?
   voie             String?
   cp               String?
@@ -1074,6 +1080,8 @@ model Immobilisation {
   horsBanque  Boolean?
   tva         Decimal?
   bankId      String?
+  /// Clé de l’associé qui l’a apporté en nature ; vide si la société l’a acheté (v2).
+  apporteur   String?
   /// Vente ou mise au rebut.
   sortieDate  String?
   sortiePrix  Decimal?

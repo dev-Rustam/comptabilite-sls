@@ -339,11 +339,22 @@ la fenêtre qui le complète.
   dans le bilan de départ, dans les deux sens.
 - **Société créée dans l'année** : le capital attendu sur le compte est « à verser » (456) au départ
   et se solde avec l'opération de banque ; il n'est donc pas compté deux fois.
+- **Les apports des associés** (`packages/engine/src/apports.ts`) : parts, argent et biens de chacun,
+  comparés au capital, dans la fiche d'un associé, dans la liste des associés et dans « Taper les
+  montants ».
+  - L'**argent** (numéraire) est attendu en banque.
+  - Un **bien** (nature : véhicule, matériel…) est une fiche d'immobilisation qui porte la clé de
+    l'associé (`apporteur`). Pour une société créée dans l'année, il entre à sa date d'apport par une
+    écriture au compte 2… en face du 45611, sans passer par la banque, et s'amortit sur sa valeur
+    d'apport ; dans la liasse, c'est une augmentation de l'année (2033-C).
+  - Un **stock** apporté est le stock de départ des fiches produits : la page le vérifie.
+  - Société plus ancienne : les apports sont déjà dans son bilan de départ, aucun montant ne change.
+  - Pas couverts : la prime d'apport et l'augmentation de capital en cours de route.
 - **Limites** : régime simplifié seulement (une liasse au réel normal est refusée, avec le conseil
   de déposer le FEC) ; les exercices vont du 1er janvier au 31 décembre, et la page prévient si les
   statuts disent autre chose.
 - **Les calculs de la v1 ne changent pas** : les nouveaux champs (`capitalNonVerse`, `nouvelle`,
-  `tiers`, et le réglage `fiscal`) sont vides pour un dossier repris de la v1.
+  `tiers`, `apporteur`, et le réglage `fiscal`) sont vides pour un dossier repris de la v1.
 
 ### La liasse complète, tableau par tableau (nouveau, absent de la v1)
 
