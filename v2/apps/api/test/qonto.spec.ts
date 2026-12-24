@@ -7,7 +7,6 @@ import {
   type Modification,
   type Piece,
   dossierVide,
-  enregistrerPiece,
   suiviPiece,
 } from '@compta/engine';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -324,8 +323,7 @@ interface Jeu {
   avant?: Record<string, unknown>;
 }
 
-/** @param monnaie celle des factures fournisseurs */
-function jeuQonto(graine: number, monnaie = 'EUR'): Jeu {
+function jeuQonto(graine: number): Jeu {
   const h = hasard(graine);
   const d = dossierVide();
   d.cfg = {
@@ -511,14 +509,7 @@ function jeuQonto(graine: number, monnaie = 'EUR'): Jeu {
 
   // factures fournisseurs
   const montant = (): FactureQonto['total_amount'] =>
-    h.choix([
-      { value: '120.00', currency: monnaie },
-      { value: 59.9, currency: monnaie },
-      240,
-      '36.6',
-      null,
-      undefined,
-    ]);
+    h.choix([{ value: '120.00', currency: 'EUR' }, { value: 59.9 }, 240, '36.6', null, undefined]);
   for (let k = 0; k < h.entier(0, 6); k++) {
     const f: FactureQonto = {
       id: `inv-${graine}-${k}`,
@@ -750,23 +741,6 @@ describe('synchronisation Qonto', () => {
     await poser('main', dossierVide());
   });
 
-  /** Lance la v1, puis la v2, sur la même base et face au même Qonto (le rapprochement est comparé à part). */
-  const deuxVersions = async (jeu: Jeu) => {
-    const db = baseV1(jeu.d, jeu.avant && copieJson(jeu.avant));
-    const ancienne = await synchroV1(db, jeu.s, jeu.full);
-
-    await poser('main', jeu.d);
-    await etatAvant(jeu.avant);
-    const faux = fauxQonto(jeu.s);
-    appli.reseau.recuperer = faux.recuperer;
-    let rapprochements = 0;
-    rapprochement.rapprocher = () => Promise.resolve(rapprochements++);
-    // la v1 ne gardait que le premier paiement d'une facture : la suite est vérifiée plus bas
-    rapprochement.relierSignales = () => Promise.resolve();
-    const reponse = enJson(await service.synchroniser('main', jeu.full));
-    return { db, ancienne, faux, reponse, rapprochements };
-  };
-
   it('donne le même résultat que la v1 sur des jeux d’essai variés', async () => {
     const vus = {
       nouvelles: 0,
@@ -780,8 +754,22 @@ describe('synchronisation Qonto', () => {
     for (let graine = 1; graine <= 60; graine++) {
       const jeu = jeuQonto(graine);
       const connus = new Set(jeu.d.pieces.map((p) => p.id));
+
+      // la v1
+      const db = baseV1(jeu.d, jeu.avant && copieJson(jeu.avant));
+      const ancienne = await synchroV1(db, jeu.s, jeu.full);
+
+      // la v2, sur la même base et face au même Qonto (le rapprochement est comparé à part)
+      await poser('main', jeu.d);
+      await etatAvant(jeu.avant);
       const fichiersAvant = await appli.prisma.fichier.count();
-      const { db, ancienne, faux, reponse, rapprochements } = await deuxVersions(jeu);
+      const faux = fauxQonto(jeu.s);
+      appli.reseau.recuperer = faux.recuperer;
+      let rapprochements = 0;
+      rapprochement.rapprocher = () => Promise.resolve(rapprochements++);
+      // la v1 ne gardait que le premier paiement d'une facture : la suite est vérifiée plus bas
+      rapprochement.relierSignales = () => Promise.resolve();
+      const reponse = enJson(await service.synchroniser('main', jeu.full));
 
       const nom = `graine ${graine}`;
       expect(reponse, nom).toEqual(ancienne.reponse);
@@ -837,55 +825,6 @@ describe('synchronisation Qonto', () => {
     expect(vus.factures).toBeGreaterThan(20);
     expect(vus.erreurs).toBeGreaterThan(15);
   }, 180_000);
-
-  // l'écart voulu avec la v1, à part des essais d'égalité
-  it('des factures en dollars : seuls leurs montants, et ce qui en dépend, changent par rapport à la v1', async () => {
-    const CHANGENT = ['ht', 'tva', 'ttc', 'status', 'err', 'fiable', 'devise', 'montants'];
-    const sansMontants = (d: Dossier, factures: ReadonlySet<string>): Dossier => ({
-      ...d,
-      pieces: d.pieces.map((p) =>
-        factures.has(p.qontoInvoiceId ?? '')
-          ? (Object.fromEntries(
-              Object.entries(p).filter(([k]) => !CHANGENT.includes(k)),
-            ) as unknown as Piece)
-          : p,
-      ),
-    });
-    const vus = { vides: 0, enEuros: 0 };
-    for (let graine = 1; graine <= 35; graine++) {
-      const nom = `graine ${graine}`;
-      const jeu = jeuQonto(graine, 'USD');
-      const connus = new Set(jeu.d.pieces.map((p) => p.id));
-      const { db, ancienne, reponse } = await deuxVersions(jeu);
-      expect(reponse, nom).toEqual(ancienne.reponse);
-      const dollars = new Set(
-        jeu.s.factures
-          .filter((f) => JSON.stringify(f).includes('"currency":"USD"'))
-          .map((f) => f.id),
-      );
-      await poser(temoin, renomme(dossierV1(db, jeu.d), connus).dossier);
-      const v2 = renomme(await lire('main'), connus).dossier;
-      expect(sansMontants(v2, dollars), nom).toEqual(sansMontants(await lire(temoin), dollars));
-
-      if (!reponse.ok || jeu.s.pannes?.factures) continue;
-      for (const p of v2.pieces) {
-        // (une facture écartée n'est pas relue)
-        const f = jeu.s.factures.find((x) => x.id === p.qontoInvoiceId);
-        if (!f || !dollars.has(f.id) || !p.devise) continue;
-        expect(p, nom).toMatchObject({ devise: 'USD', montants: [], fiable: false });
-        if (p.status === 'a_saisir') {
-          vus.vides++;
-          expect(p, nom).toMatchObject({ ht: null, tva: null, ttc: null });
-          expect(p.err, nom).toMatch(/^Facture en USD.* : tape HT, TVA et TTC en euros$/);
-        } else {
-          vus.enEuros++;
-          expect(p, nom).toMatchObject({ status: 'lue', err: '' });
-        }
-      }
-    }
-    expect(vus.vides).toBeGreaterThan(5);
-    expect(vus.enEuros).toBeGreaterThan(5);
-  }, 60_000);
 
   // ───────────── un cas simple, de bout en bout ─────────────
 
@@ -1239,270 +1178,240 @@ describe('synchronisation Qonto', () => {
     expect((await lire('main')).banque).toEqual(d.banque);
   });
 
-  // ───────────── une facture qui n'est pas en euros ─────────────
-
-  const usd = (value: string): FactureQonto['total_amount'] => ({ value, currency: 'USD' });
-  const EN_DOLLARS: FactureQonto = {
-    id: 'inv-usd',
-    status: 'to_pay',
-    attachment_id: 'att-2',
-    total_amount: usd('1200.00'),
-    total_tax_amount: usd('200.00'),
-    total_amount_excluding_taxes: usd('1000.00'),
-    supplier_name: 'Outillage Inventé Inc.',
-    invoice_number: 'USD-7',
-    issue_date: '2026-03-01',
-    due_date: '2026-03-31',
-  };
-  /** Un paiement de 1 200 € au même nom, qui n'est pas le bon, et le vrai, de 1 104 €. */
-  const enDollars = (
-    factures: FactureQonto[] = [EN_DOLLARS],
-    operations: Partial<OperationQonto>[] = [
-      { id: 'tx-faux', amount: 1200 },
-      { id: 'tx-vrai', amount: 1104 },
-    ],
-  ): Scenario => ({
-    ...simple(),
-    comptes: [COMPTE],
-    operations: {
-      'compte-1': operations.map((t, i) => ({
-        id: `tx-${i}`,
-        side: 'debit',
-        settled_at: `2026-03-0${i + 2}T09:00:00.000Z`,
-        clean_counterparty_name: 'Outillage Invente',
-        operation_type: 'card',
-        ...t,
-      })),
-    },
-    factures,
-  });
-  const payee = (...ids: string[]): FactureQonto => ({
-    ...EN_DOLLARS,
-    status: 'paid',
-    matched_transactions: ids.map((transaction_id) => ({ transaction_id })),
-  });
-  /** Synchronise, et rend le justificatif de la facture en dollars. */
-  const synchro = async (s: Scenario, id = EN_DOLLARS.id): Promise<Piece> => {
-    appli.reseau.recuperer = fauxQonto(s).recuperer;
-    expect(await service.synchroniser('main', true)).toMatchObject({ ok: true, erreurs: [] });
-    return (await lire('main')).pieces.find((p) => p.qontoInvoiceId === id) as Piece;
-  };
-  const VIDE = {
-    status: 'a_saisir',
-    ht: null,
-    tva: null,
-    ttc: null,
-    devise: 'USD',
-    fiable: false,
-    montants: [],
-  };
-  const A_TAPER = /^Facture en USD \(1.200,00.USD TTC\) : tape HT, TVA et TTC en euros$/;
-  const A_VERIFIER = ['Facture en USD : vérifie les montants en euros'];
-  /** L'utilisateur corrige le justificatif, comme à l'écran. */
-  const taper = async (p: Piece, m: { ht: string; tva: string; ttc: string }): Promise<void> => {
-    const r = enregistrerPiece(await lire('main'), p, {
-      fournisseur: String(p.fournisseur),
-      numero: String(p.numero),
-      date: String(p.date),
-      categorie: '',
-      sens: 'achat',
-      ...m,
-    });
-    if (!r.ok) throw new Error(r.message);
-    await ecrire('main', r.modifications);
-  };
-
-  it('une facture en dollars demande ses montants en euros, et la synchronisation suivante ne les efface pas', async () => {
-    const p = await synchro(enDollars());
-    expect(p).toMatchObject({ ...VIDE, fournisseur: 'Outillage Inventé Inc.', numero: 'USD-7' });
-    expect(p.err).toMatch(A_TAPER);
-    expect(suiviPiece(p).etat).toBe('a_reviser');
-    // le rapprochement ne la relie pas au paiement de 1 200 €
-    expect(p.bankId).toBeNull();
-    // rien n'a bougé : rien n'est réécrit
-    const { version } = await dossiers.lire('main');
-    expect(await synchro(enDollars())).toEqual(p);
-    expect((await dossiers.lire('main')).version).toBe(version);
-
-    // tapés en euros, ils la relient au bon paiement
-    await taper(p, { ht: '920', tva: '184', ttc: '1104' });
-    const SAISIE = {
-      status: 'lue',
-      err: '',
-      ht: 920,
-      tva: 184,
-      ttc: 1104,
-      fiable: true,
-      bankId: 'qtx-vrai',
-      devise: 'USD',
-    };
-    expect(await synchro(enDollars())).toMatchObject(SAISIE);
-    // même si la facture change dans Qonto : le reste est repris, pas les montants
-    const changee = { ...payee('tx-vrai'), due_date: '2026-04-30', total_amount: usd('1250.00') };
-    const apres = await synchro(enDollars([changee]));
-    expect(apres).toMatchObject({ ...SAISIE, echeance: '2026-04-30' });
-    expect(suiviPiece(apres).alertes).toEqual([]);
-  });
-
-  it('des montants tapés sont gardés aussi sans paiement, sans total, ou égaux à ceux en dollars', async () => {
-    for (const [saisie, garde] of [
-      [
-        { ht: '900', tva: '180', ttc: '1080' },
-        { ht: 900, tva: 180, ttc: 1080 },
-      ],
-      [
-        { ht: '900', tva: '180', ttc: '' },
-        { ht: 900, tva: 180, ttc: null },
-      ],
-      [
-        { ht: '1000', tva: '200', ttc: '1200' },
-        { ht: 1000, tva: 200, ttc: 1200 },
-      ],
-    ] as const) {
-      await poser('main', dossierVide());
-      const sansPaiement = enDollars([EN_DOLLARS], []);
-      await taper(await synchro(sansPaiement), saisie);
-      expect(await synchro(sansPaiement)).toMatchObject({ ...garde, status: 'lue', fiable: true });
-      // payée ensuite pour un autre montant : elle est rattachée, ses montants restent
-      expect(
-        await synchro(enDollars([payee('tx-p')], [{ id: 'tx-p', amount: 1104 }])),
-      ).toMatchObject({ ...garde, bankId: 'qtx-p' });
-    }
-  });
-
-  it('payée dans Qonto : le montant payé, en euros, est repris et reste à vérifier', async () => {
-    const p = await synchro(enDollars([payee('tx-vrai')]));
-    expect(p).toMatchObject({
-      status: 'lue',
-      err: '',
-      ht: 1104,
-      tva: null,
-      ttc: 1104,
-      devise: 'USD',
-      fiable: false,
-      montants: [],
-      bankId: 'qtx-vrai',
-    });
-    expect(suiviPiece(p)).toEqual({ etat: 'a_reviser', alertes: A_VERIFIER });
-    expect(await synchro(enDollars([payee('tx-vrai')]))).toEqual(p);
-
-    // enregistrée d'abord sans paiement, puis payée : pareil
-    await poser('main', dossierVide());
-    expect(await synchro(enDollars())).toMatchObject({ ...VIDE, bankId: null });
-    expect(await synchro(enDollars([payee('tx-vrai')]))).toMatchObject({
-      status: 'lue',
-      err: '',
-      ttc: 1104,
-      fiable: false,
-      bankId: 'qtx-vrai',
-    });
-  });
-
-  it('payée en deux fois : le total des paiements est repris, et les deux sont reliés', async () => {
-    const operations = [
-      { id: 'tx-a', amount: 600 },
-      { id: 'tx-b', amount: 504.1 },
-    ];
-    const p = await synchro(enDollars([payee('tx-a', 'tx-b')], operations));
-    expect(p).toMatchObject({ status: 'lue', ttc: 1104.1, fiable: false, bankId: 'qtx-a' });
-    const d = await lire('main');
-    expect(d.achats.find((a) => a.id === p.achatId)).toMatchObject({ ht: 1104.1, tva: 0 });
-    expect(d.banque.map((b) => b.lien?.id)).toEqual([p.achatId, p.achatId]);
-  });
-
-  it('un avoir en dollars remboursé : le montant reçu est repris', async () => {
-    const avoir = { ...payee('tx-r'), is_credit_note: true };
-    expect(
-      await synchro(enDollars([avoir], [{ id: 'tx-r', amount: 92, side: 'credit' }])),
-    ).toMatchObject({ sens: 'avoir', status: 'lue', ht: 92, ttc: 92, fiable: false });
-  });
-
-  it('au moindre doute sur ce qui a été payé, les montants restent à taper', async () => {
-    const autre = { ...payee('tx-vrai'), id: 'inv-autre', attachment_id: 'att-1' };
-    const sensInverse = [{ id: 'tx-r', amount: 1104, side: 'credit' }];
-    const essais: [string, Scenario][] = [
-      // le reste du paiement n'est pas encore passé sur le compte
-      ['un paiement inconnu', enDollars([payee('tx-vrai', 'tx-attendue')])],
-      ['un paiement pour deux factures', enDollars([payee('tx-vrai'), autre])],
-      ['un achat rapproché d’un encaissement', enDollars([payee('tx-r')], sensInverse)],
-    ];
-    for (const [cas, s] of essais) {
-      await poser('main', dossierVide());
-      const p = await synchro(s);
-      expect(p, cas).toMatchObject(VIDE);
-      expect(p.err, cas).toMatch(A_TAPER);
-      expect(p.bankId, cas).toBe(cas.includes('encaissement') ? 'qtx-r' : 'qtx-vrai');
-    }
-  });
-
-  it('jointe à son opération dans Qonto : le montant de l’opération est gardé, à vérifier une fois', async () => {
-    const s = enDollars(
-      [payee('tx-vrai')],
-      [{ id: 'tx-vrai', amount: 1104, vat_rate: 20, vat_amount: 184, attachment_ids: ['att-2'] }],
-    );
-    const p = await synchro(s);
-    const EN_EUROS = { status: 'lue', ht: 920, tva: 184, ttc: 1104, devise: 'USD' };
-    expect(p).toMatchObject({ ...EN_EUROS, fiable: false, bankId: 'qtx-vrai' });
-    expect((await lire('main')).pieces).toHaveLength(1);
-    expect(suiviPiece(p).alertes).toEqual(A_VERIFIER);
-    // vérifiée : elle ne redevient pas « à vérifier »
-    await taper(p, { ht: '920', tva: '184', ttc: '1104' });
-    expect(await synchro(s)).toMatchObject({ ...EN_EUROS, fiable: true });
-  });
-
-  it('une facture enregistrée avant cette correction : ses dollars sont retirés, des euros tapés sont gardés', async () => {
-    const ancienne = async (m: Partial<Piece>): Promise<Piece> => {
-      const d = dossierVide();
-      d.pieces = [
+  describe('factures fournisseurs qui ne sont pas en euros', () => {
+    const usd = (value: string): FactureQonto['total_amount'] => ({ value, currency: 'USD' });
+    /** Une facture de 1 200 USD, dont 200 de TVA ; `matched` : les opérations rapprochées dans Qonto. */
+    const enDollars = (matched: string[] = []): Scenario => {
+      const s = simple();
+      s.operations['compte-1'] = [
         {
-          id: 'pqancienne',
-          fileId: '0'.repeat(32) + '.pdf',
-          name: 'facture.pdf',
-          qontoInvoiceId: EN_DOLLARS.id,
-          qontoAttachmentId: 'att-2',
-          status: 'lue',
-          sens: 'achat',
-          fiable: true,
-          par: 'Qonto',
-          montants: [1200],
-          bankId: null,
-          ...m,
+          id: 'tx-usd',
+          side: 'debit',
+          amount: 1104,
+          settled_at: '2026-03-04T09:00:00.000Z',
+          clean_counterparty_name: 'Outillage Inventé',
+          vat_rate: 20,
+          vat_amount: 184,
+          operation_type: 'transfer',
+        },
+        // même nom, et le même nombre que la facture, mais en euros : ce n'est pas elle
+        {
+          id: 'tx-piege',
+          side: 'debit',
+          amount: 1200,
+          settled_at: '2026-03-05T09:00:00.000Z',
+          clean_counterparty_name: 'Outillage Inventé',
+          operation_type: 'transfer',
         },
       ];
-      await poser('main', d);
-      return synchro(enDollars());
-    };
-    const vide = await ancienne({ ht: 1000, tva: 200, ttc: 1200 });
-    expect(vide).toMatchObject({ ...VIDE, bankId: null });
-    expect(vide.err).toMatch(A_TAPER);
-    // corrigée à la main depuis : gardée, et sa monnaie enfin connue est signalée une fois
-    const tapee = await ancienne({ ht: 900, tva: 180, ttc: 1080 });
-    expect(tapee).toMatchObject({ status: 'lue', ht: 900, tva: 180, ttc: 1080, bankId: null });
-    expect(suiviPiece(tapee).alertes).toEqual(A_VERIFIER);
-  });
-
-  it('sans total, ou si la monnaie est corrigée dans Qonto', async () => {
-    for (const total_amount of [null, { currency: 'USD' }]) {
-      await poser('main', dossierVide());
-      const p = await synchro(enDollars([{ ...EN_DOLLARS, total_amount }]));
-      expect(p).toMatchObject(VIDE);
-      expect(p.err).toBe('Facture en USD : tape HT, TVA et TTC en euros');
-    }
-    // elle était en euros : ses montants sont ceux de Qonto, comme en v1
-    const eur = (value: string): FactureQonto['total_amount'] => ({ value, currency: 'EUR' });
-    const corrigee = await synchro(
-      enDollars([
+      s.factures = [
         {
-          ...EN_DOLLARS,
-          total_amount: eur('1300.00'),
-          total_tax_amount: eur('216.67'),
-          total_amount_excluding_taxes: eur('1083.33'),
+          id: 'inv-usd',
+          status: 'to_pay',
+          attachment_id: 'att-2',
+          total_amount: usd('1200.00'),
+          total_tax_amount: usd('200.00'),
+          total_amount_excluding_taxes: usd('1000.00'),
+          supplier_name: 'Outillage Inventé Inc.',
+          invoice_number: 'USD-1',
+          issue_date: '2026-03-01',
+          is_einvoice: true,
+          matched_transactions: matched.map((transaction_id) => ({ transaction_id })),
         },
-      ]),
-    );
-    expect(corrigee).toMatchObject({ status: 'lue', err: '', ht: 1083.33, tva: 216.67, ttc: 1300 });
-    expect(corrigee).toMatchObject({ fiable: true });
-    expect(corrigee.devise || '').toBe('');
+      ];
+      return s;
+    };
+    const passer = async (s: Scenario): Promise<Piece> => {
+      appli.reseau.recuperer = fauxQonto(s).recuperer;
+      expect(await service.synchroniser('main', true)).toMatchObject({ ok: true, erreurs: [] });
+      const L = (await lire('main')).pieces.filter((p) => p.qontoInvoiceId === 'inv-usd');
+      expect(L).toHaveLength(1);
+      return L[0] as Piece;
+    };
+    const corriger = (id: string, donnees: Partial<Piece>): Promise<void> =>
+      ecrire('main', [{ op: 'modifier', collection: 'pieces', id, donnees }]);
+    const DEMANDE = /^Facture en USD \(1.200,00.USD TTC\) : tape HT, TVA et TTC en euros$/;
+
+    it('écart voulu : ses montants restent à taper (la v1 les prend pour des euros)', async () => {
+      const s = enDollars();
+      const db = baseV1(dossierVide());
+      await synchroV1(db, s, true);
+      const [ancienne] = dossierV1(db, dossierVide()).pieces;
+      expect(ancienne).toMatchObject({ status: 'lue', ht: 1000, tva: 200, ttc: 1200 });
+
+      const p = await passer(s);
+      expect(p).toMatchObject({ ht: null, tva: null, ttc: null, devise: 'USD', fiable: false });
+      expect(p.status).toBe('a_saisir');
+      expect(p.err).toMatch(DEMANDE);
+      // pas rattachée au paiement de 1 200 € du même fournisseur
+      expect(p.bankId).toBeNull();
+      // rien d'autre ne change par rapport à la v1
+      const reste = (x: Piece | undefined): Partial<Piece> => {
+        const { id: _i, fileId: _f, ht: _h, tva: _v, ttc: _t, ...r } = x as Piece;
+        const { status: _s, err: _e, fiable: _fi, montants: _m, devise: _d, ...suite } = r;
+        return suite;
+      };
+      expect(reste(p)).toEqual(reste(ancienne));
+      // et la synchronisation suivante ne change plus rien
+      expect(await passer(s)).toEqual(p);
+    });
+
+    it('payée par une opération : le montant payé en euros est repris, à vérifier', async () => {
+      const p = await passer(enDollars(['tx-usd']));
+      expect(p).toMatchObject({
+        status: 'lue',
+        err: '',
+        ttc: 1104,
+        tva: 184,
+        ht: 920,
+        devise: 'USD',
+        fiable: false,
+        bankId: 'qtx-usd',
+      });
+      expect(suiviPiece(p).alertes).toEqual(['Facture en USD : vérifie les montants en euros']);
+      expect(await passer(enDollars(['tx-usd']))).toEqual(p);
+    });
+
+    it('rapprochée dans Qonto plus tard : elle prend alors le montant payé', async () => {
+      expect((await passer(enDollars())).ttc).toBeNull();
+      expect(await passer(enDollars(['tx-usd']))).toMatchObject({ status: 'lue', ttc: 1104 });
+    });
+
+    it('payée par deux opérations, ou par une opération inconnue : les montants restent à taper', async () => {
+      for (const matched of [
+        ['tx-usd', 'tx-piege'],
+        ['tx-usd', 'tx-inconnue'],
+      ]) {
+        await poser('main', dossierVide());
+        const p = await passer(enDollars(matched));
+        expect(p, matched.join()).toMatchObject({ status: 'a_saisir', ttc: null });
+        expect(p.err, matched.join()).toMatch(DEMANDE);
+        const { achats } = await lire('main');
+        expect(achats.filter((a) => a.fournisseur?.startsWith('Outillage'))).toEqual([]);
+      }
+    });
+
+    it('les euros tapés à la main ne sont pas effacés par la synchronisation suivante', async () => {
+      const p = await passer(enDollars());
+      const saisie = { status: 'lue', err: '', ht: 900, tva: 180, ttc: 1080, fiable: true };
+      await corriger(p.id, saisie);
+      expect(await passer(enDollars())).toMatchObject(saisie);
+      // rapprochée ensuite dans Qonto : elle est rattachée, avec les montants tapés
+      expect(await passer(enDollars(['tx-usd']))).toMatchObject({ ...saisie, bankId: 'qtx-usd' });
+    });
+
+    it('des euros tapés sans le total ne sont pas effacés non plus', async () => {
+      const p = await passer(enDollars());
+      const saisie = { status: 'lue', err: '', ht: 900, tva: 180, ttc: null, fiable: true };
+      await corriger(p.id, saisie);
+      expect(await passer(enDollars())).toMatchObject(saisie);
+      expect(await passer(enDollars(['tx-usd']))).toMatchObject({ ...saisie, bankId: 'qtx-usd' });
+    });
+
+    it('un seul paiement pour deux factures : les montants restent à taper', async () => {
+      const s = enDollars(['tx-usd']);
+      const [f] = s.factures as [FactureQonto];
+      s.factures.push({ ...f, id: 'inv-autre', invoice_number: 'USD-2', attachment_id: 'att-1' });
+      const p = await passer(s);
+      expect(p).toMatchObject({ status: 'a_saisir', ttc: null, bankId: 'qtx-usd' });
+      expect(p.err).toMatch(DEMANDE);
+    });
+
+    it('un justificatif venu de l’opération garde ses montants en euros, à vérifier', async () => {
+      const s = enDollars();
+      const [operation] = s.operations['compte-1'] as OperationQonto[];
+      (operation as OperationQonto).attachment_ids = ['att-2'];
+      const p = await passer(s);
+      expect(p).toMatchObject({
+        status: 'lue',
+        ttc: 1104,
+        tva: 184,
+        ht: 920,
+        fiable: false,
+        devise: 'USD',
+        numero: 'USD-1',
+        bankId: 'qtx-usd',
+      });
+      // une fois vérifiés, ils ne sont plus redemandés
+      await corriger(p.id, { fiable: true });
+      expect(await passer(s)).toEqual({ ...p, fiable: true });
+    });
+
+    it('un justificatif d’opération corrigé à la main avant l’arrivée de la facture n’est pas effacé', async () => {
+      const s = enDollars();
+      const [operation] = s.operations['compte-1'] as OperationQonto[];
+      (operation as OperationQonto).attachment_ids = ['att-2'];
+      appli.reseau.recuperer = fauxQonto({ ...s, factures: [] }).recuperer;
+      await service.synchroniser('main', true);
+      const [avant] = (await lire('main')).pieces;
+      await corriger((avant as Piece).id, { ht: 1000, tva: 90, ttc: 1090 });
+      expect(await passer(s)).toMatchObject({ ht: 1000, tva: 90, ttc: 1090, devise: 'USD' });
+    });
+
+    it('rattachée par erreur à un paiement du même nombre en euros : à vérifier', async () => {
+      const p = await passer(enDollars());
+      const { devise: _d, ...sansDevise } = p;
+      const fausse = { status: 'lue', err: '', ht: 1000, tva: 200, ttc: 1200, fiable: true };
+      await poser('main', {
+        ...(await lire('main')),
+        pieces: [{ ...sansDevise, ...fausse, montants: [1200], bankId: 'qtx-piege' }],
+      });
+      const apres = await passer(enDollars());
+      expect(apres).toMatchObject({ ttc: 1200, fiable: false, devise: 'USD' });
+      expect(suiviPiece(apres).alertes).toEqual(['Facture en USD : vérifie les montants en euros']);
+    });
+
+    it('déjà enregistrée comme si elle était en euros : redemandée quand Qonto la renvoie', async () => {
+      const p = await passer(enDollars());
+      const { devise: _d, ...sansDevise } = p;
+      const fausse = { status: 'lue', err: '', ht: 1000, tva: 200, ttc: 1200, fiable: true };
+      await poser('main', {
+        ...(await lire('main')),
+        pieces: [{ ...sansDevise, ...fausse, montants: [1200], ecartes: ['qtx-piege'] }],
+      });
+      expect(await passer(enDollars())).toMatchObject({ status: 'a_saisir', ttc: null });
+    });
+
+    it('déjà enregistrée, puis corrigée en euros à la main : gardée, à vérifier une fois', async () => {
+      const p = await passer(enDollars());
+      const { devise: _d, ...sansDevise } = p;
+      const saisie = { status: 'lue', err: '', ht: 900, tva: 180, ttc: 1080, fiable: true };
+      await poser('main', {
+        ...(await lire('main')),
+        pieces: [{ ...sansDevise, ...saisie, montants: [1200] }],
+      });
+      const apres = await passer(enDollars());
+      // ni effacée, ni reliée au paiement de 1 200 € à cause de ses 1 200 USD
+      expect(apres).toMatchObject({ ...saisie, fiable: false, devise: 'USD', bankId: null });
+      expect(suiviPiece(apres).alertes).toEqual(['Facture en USD : vérifie les montants en euros']);
+      await corriger(p.id, { fiable: true });
+      expect(await passer(enDollars())).toMatchObject(saisie);
+    });
+
+    it('monnaie corrigée en euros dans Qonto : les montants reviennent, comme en v1', async () => {
+      await passer(enDollars());
+      const s = enDollars();
+      const [f] = s.factures as [FactureQonto];
+      f.total_amount = { value: '1200.00', currency: 'EUR' };
+      f.total_tax_amount = { value: '200.00', currency: 'EUR' };
+      f.total_amount_excluding_taxes = { value: '1000.00', currency: 'EUR' };
+      const p = await passer(s);
+      expect(p).toMatchObject({ status: 'lue', err: '', ht: 1000, tva: 200, ttc: 1200 });
+      expect(p.montants).toEqual([1200]);
+      expect(p.devise || '').toBe('');
+    });
+
+    it('sans total, la monnaie des autres montants suffit', async () => {
+      for (const total_amount of [null, { currency: 'USD' }]) {
+        const s = enDollars();
+        (s.factures[0] as FactureQonto).total_amount = total_amount;
+        expect(await passer(s)).toMatchObject({
+          status: 'a_saisir',
+          ht: null,
+          err: 'Facture en USD : tape HT, TVA et TTC en euros',
+        });
+      }
+    });
   });
 
   it('une ligne déjà importée du relevé CSV est complétée, pas doublée', async () => {

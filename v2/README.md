@@ -205,9 +205,7 @@ données inventées :
 - la demande envoyée à l'IA : même consigne, mêmes documents, même réponse comprise ;
 - le rapprochement des factures et des paiements ;
 - la synchronisation Qonto : 60 scénarios (comptes, opérations, TVA, pièces jointes, factures
-  fournisseurs, pannes) donnent le même dossier, le même bilan et les mêmes fichiers. Les factures
-  qui ne sont pas en euros ont leurs propres essais : seuls leurs montants, et ce qui en dépend,
-  changent (voir le n° 15 ci-dessous) ;
+  fournisseurs, pannes) donnent le même dossier, le même bilan et les mêmes fichiers ;
 - la recherche d'une entreprise par SIRET, les messages d'erreur, les règles des comptes.
 
 ### Là où l'API fait volontairement autrement que la v1
@@ -248,20 +246,14 @@ données inventées :
 14. **Facture UBL avec la TVA dans deux monnaies** : le montant lu est celui de la monnaie de la
     facture. La v1 lisait toujours le premier écrit, parfois dans la mauvaise monnaie. Si aucun
     n'est dans la monnaie de la facture, le premier est gardé, comme en v1.
-15. **Facture fournisseur venue de Qonto dans une autre monnaie que l'euro** : ses montants ne sont
-    plus pris pour des euros (la v1 enregistrait 1 200 USD comme 1 200 €, sans rien dire). C'est la
-    même règle que pour une facture électronique (moteur, n° 11), et aucun taux de change n'est
-    deviné.
-    - **Pas encore payée** : ses montants restent vides, et le document est « À réviser » avec un
-      message qui donne la monnaie et le total, et demande les montants en euros.
-    - **Rapprochée d'un ou plusieurs paiements dans Qonto** : le montant payé, en euros, est repris
-      sans TVA, et la facture reste à vérifier. S'il y a un doute (un paiement pas encore arrivé ici, ou
-      un paiement pour plusieurs factures), les montants restent à taper.
-    - **Les synchronisations suivantes** n'effacent pas les montants en euros que tu as tapés, ni
-      ceux repris d'un paiement.
-    - Une facture déjà enregistrée avec de mauvais montants est corrigée quand Qonto la renvoie,
-      donc quand elle y change. Sinon, corrige-la à la main. Un achat déjà créé à partir d'elle
-      n'est pas modifié : corrige-le aussi.
+15. **Facture fournisseur Qonto dans une autre monnaie que l'euro** : ses montants ne sont plus pris
+    pour des euros. Reliée dans Qonto à une seule opération, qui ne paie qu'elle, elle prend le
+    montant payé, en euros, et reste à vérifier. Sinon, ses montants sont à taper en euros, comme
+    pour une facture électronique déposée à la main (moteur, n° 11). Les synchronisations suivantes
+    n'effacent pas les euros tapés. Une facture déjà enregistrée en euros par erreur est redemandée
+    quand Qonto la renvoie : si elle change dans Qonto, ou en relisant tout (`?full=1`, sans bouton
+    sur le site) ; si tu l'avais corrigée à la main, tes montants sont gardés, à vérifier une fois. Un
+    achat déjà créé à partir d'elle reste à corriger à la main.
 
 ## Le site (`apps/web`)
 
