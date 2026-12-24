@@ -246,6 +246,13 @@ données inventées :
 14. **Facture UBL avec la TVA dans deux monnaies** : le montant lu est celui de la monnaie de la
     facture. La v1 lisait toujours le premier écrit, parfois dans la mauvaise monnaie. Si aucun
     n'est dans la monnaie de la facture, le premier est gardé, comme en v1.
+15. **Facture fournisseur Qonto dans une autre monnaie que l'euro** : ses montants ne sont plus pris
+    pour des euros. Reliée dans Qonto à une seule opération, elle prend le montant payé, en euros,
+    et reste à vérifier. Sinon, ses montants sont à taper en euros, comme pour une facture
+    électronique déposée à la main (moteur, n° 11). Les synchronisations suivantes n'effacent pas
+    les euros tapés. Une facture déjà enregistrée en euros par erreur est redemandée quand Qonto la
+    renvoie : si elle change dans Qonto, ou en relisant tout (`?full=1`, sans bouton sur le site). Un
+    achat déjà créé à partir d'elle reste à corriger à la main.
 
 ## Le site (`apps/web`)
 
