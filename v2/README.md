@@ -332,6 +332,26 @@ la fenêtre qui le complète.
 - **Les calculs de la v1 ne changent pas** : les nouveaux champs (`capitalNonVerse`, `nouvelle`,
   `tiers`, et le réglage `fiscal`) sont vides pour un dossier repris de la v1.
 
+### Les comptes clients et fournisseurs (nouveau, absent de la v1)
+
+Ventes › **Comptes clients** et Achats › **Comptes fournisseurs** : pour chacun, ce qui restait au
+1er janvier, ce qui a été facturé, ce qui a été payé et ce qui reste dû. Un clic ouvre le compte,
+ligne par ligne. C'est le détail par client et par fournisseur que demande l'article L123-19 du code
+de commerce (pas de compensation entre ce qu'on doit et ce qu'on nous doit).
+
+- **Mêmes écritures que le bilan** (`packages/engine/src/comptes-tiers.ts` et `tiers.ts`) : la somme
+  des comptes est celle des comptes 41 et 40, et un test le vérifie sur tous les jeux d'essai.
+- **Soldes de départ** : qui devait quoi au bilan d'ouverture. Le FEC les remplit tout seul, sinon ils
+  se tapent, sans pouvoir dépasser le total du bilan.
+- **Une facture d'avant payée maintenant** : si le montant et le nom correspondent, le logiciel
+  propose de solder le compte. C'est la personne qui dit oui ou non ; le paiement ne compte alors
+  plus une seconde fois en ventes ou en charges.
+- **Paiement sans nom** (classé en 411 ou 401) : le nom se choisit, et il est gardé dans la nouvelle
+  colonne `tiers` de la table `banque`.
+- **Le bilan ne change que si le détail de départ existe** : clients, avances clients, fournisseurs et
+  avances fournisseurs sont alors comptés compte par compte. Sans ce détail (toujours le cas d'un
+  dossier repris de la v1), le calcul est celui de la v1, au centime près.
+
 ### Ce qui ne concorde pas, élément par élément (nouveau, absent de la v1)
 
 - **Justificatifs › À vérifier** : chaque ligne ouvre une fenêtre qui dit ce qui ne va pas, quoi

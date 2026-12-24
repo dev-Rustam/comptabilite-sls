@@ -139,6 +139,7 @@ export const LISTES: Readonly<Record<Collection, TableListe>> = {
       tva: D,
       operation: T,
       note: T,
+      tiers: T,
       ...SUIVI,
       ...VENTILATION,
     }),

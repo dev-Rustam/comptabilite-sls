@@ -24,33 +24,11 @@ import {
   proposerStatuts,
   retirerAssocie,
   type Dossier,
-  type Modification,
   type PointFiscal,
   type ResultatSaisie,
 } from '../src';
+import { appliquer } from './appliquer';
 
-/** Applique les réglages rendus par le moteur, comme le fait l'API. */
-function appliquer(d: Dossier, M: readonly Modification[]): Dossier {
-  const n = { ...d };
-  for (const m of M) {
-    if (m.op === 'regler') {
-      const cle = ({ societe: 'cfg', ouverture: 'ouv', fiscal: 'fiscal' } as const)[
-        m.reglage as 'societe' | 'ouverture' | 'fiscal'
-      ];
-      (n as Record<string, unknown>)[cle] = m.donnees;
-    } else if (m.op === 'ajouter') {
-      (n as unknown as Record<string, unknown[]>)[m.collection] = [
-        ...n[m.collection],
-        { id: 'n' + n[m.collection].length, ...m.donnees },
-      ];
-    } else if (m.op === 'remplacer') {
-      (n as unknown as Record<string, unknown[]>)[m.collection] = n[m.collection].map((x) =>
-        x.id === m.id ? { id: m.id, ...m.donnees } : x,
-      );
-    }
-  }
-  return n;
-}
 const ok = (R: ResultatSaisie): Extract<ResultatSaisie, { ok: true }> => {
   if (!R.ok) throw new Error(R.message);
   return R;
@@ -325,9 +303,9 @@ describe('où en est le dossier', () => {
   it('compte ce qui est rempli et dit ce qui manque', () => {
     let d = societe();
     const E = etatFiscal(d, 2026);
-    expect(E.total).toBe(10);
+    expect(E.total).toBe(11);
     expect(E.remplis).toBe(3);
-    expect(E.phrase).toBe('3 informations remplies sur 10');
+    expect(E.phrase).toBe('3 informations remplies sur 11');
     expect(point(d, 'associes').manque).toContain('Dépose les statuts');
 
     d = appliquer(d, ok(enregistrerCapital(d, SAISIE)).modifications);
@@ -369,7 +347,7 @@ describe('où en est le dossier', () => {
       },
     ];
     expect(etatFiscal(d, 2026)).toMatchObject({
-      remplis: 10,
+      remplis: 11,
       phrase: 'Tout est rempli.',
       alertes: [],
     });
@@ -380,7 +358,7 @@ describe('où en est le dossier', () => {
   it('une entreprise individuelle n’a ni parts ni associés', () => {
     const d = societe();
     d.cfg.forme = 'EI, entreprise individuelle';
-    expect(etatFiscal(d, 2026).total).toBe(8);
+    expect(etatFiscal(d, 2026).total).toBe(9);
   });
 
   it('prévient quand l’exercice n’est pas l’année civile', () => {

@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  type ActionFiscale,
   type DocumentLu,
   type FichierDepose,
   type LectureDepart,
@@ -206,17 +205,24 @@ export function DossierFiscal() {
     else setOuverte({ nom: 'choix' });
   };
 
-  const lien = (texte: string, onglet: 'societe' | 'banque' | 'comptabilite'): ReactNode => (
+  const lien = (
+    texte: string,
+    onglet: 'societe' | 'banque' | 'comptabilite' | 'ventes' | 'achats',
+    ...suite: string[]
+  ): ReactNode => (
     <Button asChild size="sm" variant="outline">
-      <Link href={adressePage(societeId, onglet)}>{texte}</Link>
+      <Link href={adressePage(societeId, onglet, ...suite)}>{texte}</Link>
     </Button>
   );
   const faire = (p: PointFiscal): ReactNode => {
     if (p.action === 'infos') return lien(p.rempli ? 'Voir' : 'Compléter', 'societe');
     if (p.action === 'banque') return p.rempli ? null : lien('Ouvrir la banque', 'banque');
     if (p.action === 'bilan') return lien('Voir le bilan', 'comptabilite');
+    if (p.action === 'clients') return lien(p.rempli ? 'Voir' : 'Compléter', 'ventes', 'comptes');
+    if (p.action === 'fournisseurs')
+      return lien(p.rempli ? 'Voir' : 'Compléter', 'achats', 'comptes');
     if (!peut) return null;
-    const actions: Record<Exclude<ActionFiscale, 'infos' | 'banque' | 'bilan'>, () => void> = {
+    const actions: Record<'capital' | 'associes' | 'depart', () => void> = {
       capital: () => setOuverte({ nom: 'capital' }),
       associes: () => {
         // le premier associé à compléter, ou un nouveau

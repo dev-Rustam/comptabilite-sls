@@ -22,6 +22,7 @@ import { num, r2 } from './nombres';
 import { compteDe } from './plan-comptable';
 import type { LectureStatuts } from './statuts';
 import { eur, normTxt } from './texte';
+import { etatTiers } from './tiers';
 import type {
   Associe,
   ConfigFiscale,
@@ -560,7 +561,8 @@ export function enregistrerDepart(
 // ───────────── Où en est le dossier ─────────────
 
 /** Ce qu'ouvre un clic sur un point. */
-export type ActionFiscale = 'infos' | 'capital' | 'associes' | 'depart' | 'banque' | 'bilan';
+export type ActionFiscale =
+  'infos' | 'capital' | 'associes' | 'depart' | 'banque' | 'clients' | 'fournisseurs' | 'bilan';
 
 export interface PointFiscal {
   cle: string;
@@ -740,6 +742,7 @@ export function etatFiscal(d: Dossier, y: number): EtatFiscal {
   const mouvements = d.banque.some((b) => inYear(b.date, annee));
   const attente = r2(B?.attente ?? 0);
   const equilibre = !!B && Math.abs(B.ecart) < 0.01;
+  const T = etatTiers(d, annee);
   const chiffres = [
     point({
       cle: 'banque',
@@ -752,6 +755,18 @@ export function etatFiscal(d: Dossier, y: number): EtatFiscal {
         : `Aucune opération de banque en ${annee} pour l'instant.`,
       cases: '2033-A et 2033-B',
       action: 'banque',
+    }),
+    point({
+      cle: 'tiers',
+      libelle: 'Comptes clients et fournisseurs',
+      rempli: !vide && !T.manque,
+      valeur: `Tes clients te doivent ${eur(T.clients)}, tu dois ${eur(T.fournisseurs)} à tes fournisseurs`,
+      source: CALCUL,
+      manque: vide
+        ? 'Ils se calculent tout seuls dès que le bilan de départ est rempli.'
+        : T.manque,
+      cases: '2033-A, cases 068 et 166',
+      action: T.sens,
     }),
     point({
       cle: 'bilan',

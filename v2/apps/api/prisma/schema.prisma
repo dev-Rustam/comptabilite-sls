@@ -683,6 +683,8 @@ model LigneBanque {
   tva           Decimal?
   operation     String?
   note          String?
+  /// Client ou fournisseur d'un règlement classé en 411 ou 401 (v2).
+  tiers         String?
   /// Suivi du document (v2) : pret, a_valider ou archive ; vide = boîte de réception.
   suivi         String?
   /// Note libre (v2).

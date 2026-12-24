@@ -49,8 +49,8 @@ const PARTIES: Readonly<Record<string, readonly [groupe: string, boutons: readon
 
 /** Les pages des onglets qui ont un menu à gauche. */
 const PAGES: Readonly<Record<string, readonly string[]>> = {
-  Ventes: ['Factures', 'Devis', 'Clients', 'Relances'],
-  'Achats et imports': ['Achats', 'Fournisseurs'],
+  Ventes: ['Factures', 'Devis', 'Clients', 'Comptes clients', 'Relances'],
+  'Achats et imports': ['Achats', 'Fournisseurs', 'Comptes fournisseurs'],
   Banque: ['Transactions', 'Relevés bancaires', 'Comptes', 'Règles'],
   Justificatifs: ['Factures déposées', 'Dépenses sans facture', 'À vérifier', 'Ventes encaissées'],
   Société: [
@@ -73,9 +73,11 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
   'Ventes · Factures': ['liste-factures'],
   'Ventes · Devis': ['liste-devis'],
   'Ventes · Clients': ['liste-clients'],
+  'Ventes · Comptes clients': ['comme-le-bilan', 'liste-comptes-clients'],
   'Ventes · Relances': [],
   'Achats et imports · Achats': ['liste-achats'],
   'Achats et imports · Fournisseurs': ['liste-fournisseurs'],
+  'Achats et imports · Comptes fournisseurs': ['comme-le-bilan', 'liste-comptes-fournisseurs'],
   Stock: ['liste-stock'],
   'Banque · Transactions': ['etat-qonto', 'liste-banque'],
   'Banque · Relevés bancaires': ['liste-releves'],

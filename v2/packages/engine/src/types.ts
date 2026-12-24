@@ -165,6 +165,11 @@ export interface LigneBanque extends SuiviDocument {
   tva?: Nombre;
   operation?: string;
   note?: string;
+  /**
+   * Le client ou le fournisseur, pour un règlement classé en 411 ou 401 sans facture ici (v2).
+   * Vide : ce paiement a été proposé comme règlement d'une facture d'avant, et refusé.
+   */
+  tiers?: string;
 }
 
 export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
