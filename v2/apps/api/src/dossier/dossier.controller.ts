@@ -13,7 +13,7 @@ const INVALIDE = 'invalid_argument';
 
 const schemaCollection = z.enum(COLLECTIONS);
 const schemaSuivie = z.enum(['factures', 'achats', 'banque', 'pieces']);
-const schemaReglage = z.enum(['societe', 'taux', 'ouverture', 'social']);
+const schemaReglage = z.enum(['societe', 'taux', 'ouverture', 'social', 'fiscal']);
 const schemaId = z.string().regex(ID_FICHE);
 /**
  * Une fiche : un objet JSON. Son contenu est vérifié et nettoyé au rangement

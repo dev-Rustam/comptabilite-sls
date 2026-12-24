@@ -217,12 +217,21 @@ function odEntries(d: Dossier, f: FiltreDate, P: Passer): void {
   });
 }
 
-/**
- * Toutes les écritures dont la date passe le filtre, triées par date puis par
- * numéro de pièce.
- */
-export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
-  const E: Ecriture[] = [];
+/** Les écritures d'un document : une facture, un achat ou une opération de banque ; le reste ensemble. */
+export interface EcrituresDocument {
+  collection: 'factures' | 'achats' | 'banque' | null;
+  id: string;
+  lignes: Ecriture[];
+}
+
+/** Les écritures dont la date passe le filtre, rangées par document d'origine. */
+export function ecrituresParDocument(d: Dossier, f: FiltreDate): EcrituresDocument[] {
+  const D: EcrituresDocument[] = [];
+  let E: Ecriture[] = [];
+  const ouvrir = (collection: EcrituresDocument['collection'], id: string): void => {
+    E = [];
+    D.push({ collection, id, lignes: E });
+  };
   const P: Passer = (j, date, p, c, l, debit, credit, ju, aux) => {
     const de = r2(debit);
     const cr = r2(credit);
@@ -231,6 +240,7 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
   d.factures
     .filter((x) => f(x.date))
     .forEach((x) => {
+      ouvrir('factures', x.id);
       const t = invT(x);
       const l = 'Facture ' + x.numero + ' ' + x.client;
       const date = x.date ?? '';
@@ -243,6 +253,7 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
     .filter((a) => f(a.date))
     .sort((a, b) => cmp(a.date ?? '', b.date ?? ''))
     .forEach((a) => {
+      ouvrir('achats', a.id);
       const t = buyT(a);
       const date = a.date ?? '';
       const p = 'A-' + a.id.slice(0, 8);
@@ -263,6 +274,7 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
         P('HA', date, p, '401', l, 0, r2(t.ht + t.tva), ju, a.fournisseur);
       }
     });
+  ouvrir(null, '');
   d.paie
     .filter((x) => x.mois && f(endOfMonth(x.mois)))
     .forEach((x) => {
@@ -280,10 +292,14 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
   d.banque
     .filter((b) => f(b.date))
     .forEach((b) => {
+      ouvrir('banque', b.id);
       const m = num(b.montant);
       const date = b.date ?? '';
       const p = 'BQ-' + b.id.slice(1, 9);
       const lib = b.libelle ?? '';
+      // règlement d'une facture d'avant le logiciel : le client ou le fournisseur est noté sur l'opération
+      const tiersDe = (compte: string): string | undefined =>
+        /^4[01]/.test(compte) ? b.tiers : undefined;
       let c = '471';
       let aux: string | undefined = '';
       const lien = b.lien;
@@ -294,7 +310,10 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
         } else if (lien.type === 'buy') {
           c = '401';
           aux = d.achats.find((i) => i.id === lien.id)?.fournisseur;
-        } else c = compteDe(lien.id) || '471';
+        } else {
+          c = compteDe(lien.id) || '471';
+          aux = tiersDe(c);
+        }
       }
       const tv = bankTva(d, b);
       const sv = bankSale(b);
@@ -302,10 +321,14 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
       if (V) {
         if (m > 0) {
           P('BQ', date, p, '512', lib, m, 0);
-          repartir(V, (v, cr, de) => P('BQ', date, p, v.compte, v.libelle || lib, de, cr));
+          repartir(V, (v, cr, de) =>
+            P('BQ', date, p, v.compte, v.libelle || lib, de, cr, '', tiersDe(v.compte)),
+          );
           if (sv) P('BQ', date, p, '44571', lib + ' TVA collectée', 0, sv.tva);
         } else {
-          repartir(V, (v, de, cr) => P('BQ', date, p, v.compte, v.libelle || lib, de, cr));
+          repartir(V, (v, de, cr) =>
+            P('BQ', date, p, v.compte, v.libelle || lib, de, cr, '', tiersDe(v.compte)),
+          );
           const immo = r2(V.reduce((s, v) => s + (/^2/.test(v.compte) ? v.tva : 0), 0));
           P('BQ', date, p, '44562', lib + ' TVA', immo, 0);
           P('BQ', date, p, '44566', lib + ' TVA', r2(tv - immo), 0);
@@ -324,8 +347,19 @@ export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
         P('BQ', date, p, '512', lib, 0, -m);
       }
     });
+  ouvrir(null, '');
   odEntries(d, f, P);
-  return E.sort((a, b) => cmp(a.d, b.d) || cmp(a.p, b.p));
+  return D;
+}
+
+/**
+ * Toutes les écritures dont la date passe le filtre, triées par date puis par
+ * numéro de pièce.
+ */
+export function entries(d: Dossier, f: FiltreDate): Ecriture[] {
+  return ecrituresParDocument(d, f)
+    .flatMap((x) => x.lignes)
+    .sort((a, b) => cmp(a.d, b.d) || cmp(a.p, b.p));
 }
 
 /** Les écritures d'un seul document : ce que la ventilation donne en comptabilité. */

@@ -1,0 +1,28 @@
+import type { Dossier, Modification } from '../src';
+
+/** Applique les réglages rendus par le moteur, comme le fait l'API. */
+export function appliquer(d: Dossier, M: readonly Modification[]): Dossier {
+  const n = { ...d };
+  for (const m of M) {
+    if (m.op === 'regler') {
+      const cle = ({ societe: 'cfg', ouverture: 'ouv', fiscal: 'fiscal' } as const)[
+        m.reglage as 'societe' | 'ouverture' | 'fiscal'
+      ];
+      (n as Record<string, unknown>)[cle] = m.donnees;
+    } else if (m.op === 'ajouter') {
+      (n as unknown as Record<string, unknown[]>)[m.collection] = [
+        ...n[m.collection],
+        { id: 'n' + n[m.collection].length, ...m.donnees },
+      ];
+    } else if (m.op === 'remplacer') {
+      (n as unknown as Record<string, unknown[]>)[m.collection] = n[m.collection].map((x) =>
+        x.id === m.id ? { id: m.id, ...m.donnees } : x,
+      );
+    } else if (m.op === 'modifier') {
+      (n as unknown as Record<string, unknown[]>)[m.collection] = n[m.collection].map((x) =>
+        x.id === m.id ? { ...x, ...m.donnees } : x,
+      );
+    }
+  }
+  return n;
+}

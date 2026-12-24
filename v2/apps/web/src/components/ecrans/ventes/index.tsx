@@ -41,6 +41,7 @@ import { useDossier } from '@/lib/client/dossier';
 import { fichiersChoisis, outilsVentes } from '@/lib/client/lecture';
 import { useTelechargement } from '@/lib/client/telechargement';
 import { adressePage } from '@/lib/types';
+import { ComptesTiers, DetailCompte } from '../comptes-tiers';
 import { Clients } from './clients';
 import { DetailFacture } from './detail-facture';
 import { AutresPeriodes } from './autres-periodes';
@@ -328,13 +329,17 @@ function ListeDevis() {
   );
 }
 
-/** Onglet Ventes : factures, devis, clients et relances, et la page de chaque facture. */
+/** Onglet Ventes : factures, devis, clients, comptes et relances, et la page de chaque facture et de chaque compte. */
 export function EcranVentes({ chemin }: { chemin: readonly string[] }) {
   const { societeId, d, aujourdhui } = useDossier();
   const [partie = '', id = ''] = chemin;
   const relances = Number(/\d+/.exec(compteurRelances(d, aujourdhui))?.[0] ?? 0);
   const adresse = (...suite: string[]): string => adressePage(societeId, 'ventes', ...suite);
-  const page = ['devis', 'clients', 'relances'].includes(partie) ? partie : '';
+  const page = ['devis', 'clients', 'comptes', 'relances'].includes(partie)
+    ? partie
+    : partie === 'compte'
+      ? 'comptes'
+      : '';
 
   return (
     <PageBoite
@@ -344,11 +349,18 @@ export function EcranVentes({ chemin }: { chemin: readonly string[] }) {
         { page: '', nom: 'Factures', adresse: adresse() },
         { page: 'devis', nom: 'Devis', adresse: adresse('devis') },
         { page: 'clients', nom: 'Clients', adresse: adresse('clients') },
+        { page: 'comptes', nom: 'Comptes clients', adresse: adresse('comptes') },
         { page: 'relances', nom: 'Relances', adresse: adresse('relances'), compteur: relances },
       ]}
     >
       {page === 'devis' && <ListeDevis />}
       {page === 'clients' && <Clients />}
+      {page === 'comptes' &&
+        (partie === 'compte' && id ? (
+          <DetailCompte key={id} sens="clients" cle={id} />
+        ) : (
+          <ComptesTiers sens="clients" />
+        ))}
       {page === 'relances' && <Relances />}
       {page === '' &&
         (partie === 'facture' && id ? <DetailFacture key={id} id={id} /> : <Factures />)}

@@ -165,6 +165,11 @@ export interface LigneBanque extends SuiviDocument {
   tva?: Nombre;
   operation?: string;
   note?: string;
+  /**
+   * Le client ou le fournisseur, pour un règlement classé en 411 ou 401 sans facture ici (v2).
+   * Vide : ce paiement a été proposé comme règlement d'une facture d'avant, et refusé.
+   */
+  tiers?: string;
 }
 
 export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
@@ -482,6 +487,78 @@ export interface Ouverture {
   fournisseurs?: Nombre;
   cca?: Nombre;
   autresDettes?: Nombre;
+  /** Capital que les associés doivent encore verser au début (456), créance sur les associés (v2). */
+  capitalNonVerse?: Nombre;
+  /** `oui` : la société a été créée pendant ce premier exercice, il n'y a pas de bilan avant (v2). */
+  nouvelle?: string;
+  /** Ce que devait chaque client et ce qui était dû à chaque fournisseur au début (v2). */
+  tiers?: SoldeTiers[];
+}
+
+/** Le solde d'un client (411) ou d'un fournisseur (401) au début du premier exercice (v2). */
+export interface SoldeTiers {
+  /** `411` ou `401`. */
+  compte?: string;
+  /** Numéro du compte auxiliaire dans l'ancien logiciel. */
+  code?: string;
+  nom?: string;
+  /** Ce que le client doit, ou ce qui est dû au fournisseur (négatif dans l'autre sens). */
+  montant?: Nombre;
+}
+
+/**
+ * Un associé ou un actionnaire, avec ce que demande le tableau 2033-F
+ * (formulaire n° 2033-F-SD 2026, impots.gouv.fr) (v2).
+ */
+export interface Associe {
+  /** `personne` ou `societe`. */
+  genre?: string;
+  /** `M` ou `MME` (personne). */
+  titre?: string;
+  /** Nom de famille, ou dénomination de la société associée. */
+  nom?: string;
+  prenom?: string;
+  nomUsage?: string;
+  /** Date de naissance, AAAA-MM-JJ. */
+  naissance?: string;
+  /** Numéro du département de naissance. */
+  naissanceDep?: string;
+  naissanceCommune?: string;
+  naissancePays?: string;
+  /** Forme juridique et SIREN (société associée). */
+  forme?: string;
+  siren?: string;
+  /** Nombre de parts ou d'actions. */
+  parts?: Nombre;
+  numero?: string;
+  voie?: string;
+  cp?: string;
+  commune?: string;
+  pays?: string;
+}
+
+/** D'où vient une information du dossier fiscal. */
+export type SourceFiscale = 'statuts' | 'liasse' | 'fec' | 'saisie';
+
+/** Ce que la liasse demande et que la comptabilité ne donne pas (`config/fiscal`, v2). */
+export interface ConfigFiscale {
+  /** `parts` ou `actions`. */
+  nature?: string;
+  /** Nombre total de parts ou d'actions. */
+  parts?: Nombre;
+  /** Jour de clôture de l'exercice, MM-JJ. */
+  cloture?: string;
+  /** Date de fin du premier exercice de la société, AAAA-MM-JJ (écrite dans les statuts). */
+  premierExercice?: string;
+  associes?: Associe[];
+  /** D'où vient chaque information : statuts, liasse, FEC, ou tapée. */
+  sources?: {
+    capital?: string;
+    parts?: string;
+    cloture?: string;
+    associes?: string;
+    ouverture?: string;
+  };
 }
 
 /** Organismes sociaux (`config/social`). */
@@ -516,6 +593,8 @@ export interface Dossier {
   taux: Partial<Taux>;
   ouv: Ouverture;
   soc: ConfigSociale;
+  /** Capital, associés et exercice, pour la liasse (v2). */
+  fiscal: ConfigFiscale;
 }
 
 /** Un dossier vide, à compléter. */
@@ -537,5 +616,6 @@ export function dossierVide(): Dossier {
     taux: {},
     ouv: {},
     soc: {},
+    fiscal: {},
   };
 }

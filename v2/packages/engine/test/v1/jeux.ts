@@ -457,6 +457,7 @@ export function jeu(graine: number, options: OptionsJeu = {}): Dossier {
       : { effectif: h.choix([1, 12, 25, 60]), at: h.choix([1.5, 2.2, 4.01]) },
     ouv: {},
     soc: {},
+    fiscal: {},
   };
 }
 

@@ -133,6 +133,59 @@ export async function ocrFile(
   }
 }
 
+/** Pages lues au plus dans un long document scanné (des statuts font rarement plus). */
+export const PAGES_DOCUMENT = 20;
+
+/**
+ * Lit un long document de texte (des statuts) par OCR, page après page.
+ *
+ * `ocrFile` est fait pour les factures : il juge sa lecture au nombre de
+ * montants et essaie neuf retouches quand il en trouve peu, ce qui prendrait
+ * des minutes sur des pages de texte. Ici, une seule lecture par page.
+ *
+ * @param assez rend vrai dès que le texte lu suffit : les pages suivantes sont laissées
+ */
+export async function ocrDocument(
+  run: Lancer,
+  f: string,
+  assez: (texte: string) => boolean,
+  temporaire: string = tmpdir(),
+): Promise<string> {
+  const tmp = await mkdtemp(join(temporaire, 'ocr-'));
+  const lire = (img: string): Promise<string> =>
+    run('tesseract', [img, 'stdout', '-l', 'fra', '--psm', '4'], 60000).catch((erreur: unknown) => {
+      if (programmeAbsent(erreur)) throw erreur;
+      return '';
+    });
+  try {
+    if (!/\.pdf$/i.test(f)) {
+      const base = join(tmp, 'base.png');
+      const propre = await run(
+        'convert',
+        [f + '[0]', '-auto-orient', '-colorspace', 'Gray', '-resize', '3000x3000>', base],
+        60000,
+      ).then(
+        () => true,
+        () => false,
+      );
+      return await lire(propre ? base : f);
+    }
+    await run(
+      'pdftoppm',
+      ['-r', '200', '-gray', '-png', '-f', '1', '-l', String(PAGES_DOCUMENT), f, join(tmp, 'p')],
+      90000,
+    );
+    let texte = '';
+    for (const im of (await readdir(tmp)).filter((n) => n.endsWith('.png')).sort()) {
+      texte += (await lire(join(tmp, im))) + '\n';
+      if (assez(texte)) break;
+    }
+    return texte;
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+
 export const MESSAGES_OCR = {
   /** Texte de la v1, sans le conseil propre à son installation. */
   absent: "La lecture des photos n'est pas installée sur le serveur",

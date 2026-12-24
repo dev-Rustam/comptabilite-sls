@@ -28,6 +28,7 @@ import { Actions } from '@/components/ui/table';
 import { adresseFichier } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
+import { ComptesTiers, DetailCompte, LienCompte } from '../comptes-tiers';
 import { DetailAchat } from './detail-achat';
 import { FormulaireAchat } from './formulaire-achat';
 
@@ -170,6 +171,7 @@ function Fournisseurs() {
               frDate(f.dernier),
               f.manquants ? `${f.manquants} manquant${f.manquants > 1 ? 's' : ''}` : 'Complet',
             ],
+            rendu: [<LienCompte key="n" sens="fournisseurs" nom={f.nom} />],
           }))}
         />
       ) : (
@@ -181,11 +183,12 @@ function Fournisseurs() {
   );
 }
 
-/** Onglet Achats et imports : les achats, les fournisseurs, et la page de chaque achat. */
+/** Onglet Achats et imports : les achats, les fournisseurs et leurs comptes, et la page de chaque achat. */
 export function EcranAchats({ chemin }: { chemin: readonly string[] }) {
   const { societeId } = useDossier();
   const [partie = '', id = ''] = chemin;
-  const page = partie === 'fournisseurs' ? partie : '';
+  const page =
+    partie === 'compte' ? 'comptes' : ['fournisseurs', 'comptes'].includes(partie) ? partie : '';
   return (
     <PageBoite
       nom="Achats et imports"
@@ -197,10 +200,19 @@ export function EcranAchats({ chemin }: { chemin: readonly string[] }) {
           nom: 'Fournisseurs',
           adresse: adressePage(societeId, 'achats', 'fournisseurs'),
         },
+        {
+          page: 'comptes',
+          nom: 'Comptes fournisseurs',
+          adresse: adressePage(societeId, 'achats', 'comptes'),
+        },
       ]}
     >
       {page === 'fournisseurs' ? (
         <Fournisseurs />
+      ) : partie === 'compte' && id ? (
+        <DetailCompte key={id} sens="fournisseurs" cle={id} />
+      ) : page === 'comptes' ? (
+        <ComptesTiers sens="fournisseurs" />
       ) : partie === 'achat' && id ? (
         <DetailAchat key={id} id={id} />
       ) : (

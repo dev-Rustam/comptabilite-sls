@@ -129,7 +129,8 @@ export class DossierService {
   }
 
   private cleCache(societeId: string, version: number): string {
-    return `compta:dossier:${societeId}:${version}`;
+    // « 2 » : la forme du dossier a changé (réglage `fiscal`), les anciennes copies ne servent plus
+    return `compta:dossier:2:${societeId}:${version}`;
   }
 
   async version(societeId: string): Promise<number> {
@@ -193,9 +194,12 @@ export class DossierService {
         .map((l) => ({ id: l.id as string, ...recomposer(forme, l) }));
     }
     dossier.cfg = recomposer(REGLAGES.societe.forme, societe);
-    for (const reglage of ['taux', 'ouverture', 'social'] as const) {
+    for (const reglage of ['taux', 'ouverture', 'social', 'fiscal'] as const) {
       const { modele, forme, dossier: nom } = REGLAGES[reglage];
-      const ligne = await table(client, modele).findUnique({ where: { societeId } });
+      const ligne = await table(client, modele).findUnique({
+        where: { societeId },
+        ...(inclusions(forme) ? { include: inclusions(forme) } : {}),
+      });
       (dossier[nom] as Fiche) = ligne ? recomposer(forme, ligne) : {};
     }
     return { version: societe.version as number, dossier };

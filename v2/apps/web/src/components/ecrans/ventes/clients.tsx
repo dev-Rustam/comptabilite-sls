@@ -20,6 +20,7 @@ import { Champ } from '@/components/ui/label';
 import { Actions } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
 import { useDossier } from '@/lib/client/dossier';
+import { LienCompte } from '../comptes-tiers';
 
 /** Fiche d'un client (`cliForm` de la v1). */
 function FormulaireClient({ client, fermer }: { client: Client | null; fermer: () => void }) {
@@ -133,7 +134,7 @@ export function Clients() {
               ],
               rendu: [
                 <>
-                  <b>{c.nom}</b>
+                  <LienCompte sens="clients" nom={c.nom ?? ''} />
                   <div className="text-muted-foreground text-[13px]">{adresse}</div>
                 </>,
                 undefined,

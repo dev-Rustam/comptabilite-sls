@@ -5,7 +5,8 @@
  *
  * Le moteur calcule les chiffres et les lignes ; le PDF est dessiné ailleurs.
  */
-import { ouvYear } from './bilan';
+import { detailDeDepart, ouvYear } from './bilan';
+import { tiersDuBilan } from './comptes-tiers';
 import { inYear } from './dates';
 import { entries } from './ecritures';
 import { num, r2 } from './nombres';
@@ -149,6 +150,7 @@ export function annualData(d: Dossier, y: number, annee: number = y): Annuel | n
   const O = d.ouv;
   const y0 = ouvYear(d, annee);
   if (y < y0 - 1) return null;
+  const T = detailDeDepart(d) ? tiersDuBilan(d, y0, y + '-12-31') : null;
   if (y === y0 - 1) {
     const st = stockValue(d, y + '-12-31');
     return {
@@ -164,13 +166,13 @@ export function annualData(d: Dossier, y: number, annee: number = y): Annuel | n
         immoFin: num(O.immoFin),
         stock: st,
         avances: 0,
-        clients: num(O.clients),
-        fournDeb: 0,
+        clients: T ? T.clients : num(O.clients),
+        fournDeb: T ? T.fournisseursDebiteurs : 0,
         personnelD: 0,
         sociauxD: 0,
         etatIsD: 0,
         etatTvaD: 0,
-        autresD: num(O.autresCreances),
+        autresD: r2(num(O.autresCreances) + num(O.capitalNonVerse)),
         dispo: num(O.banque),
         cca: 0,
       },
@@ -183,8 +185,8 @@ export function annualData(d: Dossier, y: number, annee: number = y): Annuel | n
         emprunts: num(O.emprunts),
         decouverts: 0,
         associes: num(O.cca),
-        avancesRecues: 0,
-        fournisseurs: num(O.fournisseurs),
+        avancesRecues: T ? T.clientsCrediteurs : 0,
+        fournisseurs: T ? T.fournisseurs : num(O.fournisseurs),
         personnel: 0,
         sociaux: 0,
         etatIs: 0,
@@ -226,7 +228,8 @@ export function annualData(d: Dossier, y: number, annee: number = y): Annuel | n
   const g42 = sum(/^42/);
   const g43 = sum(/^43/);
   const g44 = sum(/^44/);
-  const g455 = sum(/^45/);
+  // le capital encore à verser au début se solde quand il arrive en banque (456)
+  const g455 = r2(sum(/^45/) + num(O.capitalNonVerse));
   const g47 = sum(/^(47|58)/);
   const g401 = sum(/^40(?!9)/);
   const g411 = sum(/^41(?!9)/) + sum(/^419/);
@@ -240,8 +243,8 @@ export function annualData(d: Dossier, y: number, annee: number = y): Annuel | n
     immoFin: r2(num(O.immoFin) + sum(/^2[67]/)),
     stock: stockValue(d, fin),
     avances: pos(sum(/^409/)),
-    clients: r2(num(O.clients) + pos(g411)),
-    fournDeb: pos(g401),
+    clients: T ? T.clients : r2(num(O.clients) + pos(g411)),
+    fournDeb: T ? T.fournisseursDebiteurs : pos(g401),
     personnelD: pos(g42),
     sociauxD: pos(g43),
     etatIsD: 0,
@@ -259,8 +262,8 @@ export function annualData(d: Dossier, y: number, annee: number = y): Annuel | n
     emprunts: r2(num(O.emprunts) - sum(/^16/)),
     decouverts: neg(banque),
     associes: r2(num(O.cca) + neg(g455)),
-    avancesRecues: neg(g411),
-    fournisseurs: r2(num(O.fournisseurs) + neg(g401)),
+    avancesRecues: T ? T.clientsCrediteurs : neg(g411),
+    fournisseurs: T ? T.fournisseurs : r2(num(O.fournisseurs) + neg(g401)),
     personnel: neg(g42),
     sociaux: neg(g43),
     etatIs: r2(isCum),

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
+import { DossierFiscal } from './bilan-liasse';
 import { Connexions } from './connexions';
 import { FicheBancaire, FicheConvention, FicheFacturation, InfosSociete } from './fiche';
 import { Matricules } from './matricules';
@@ -17,6 +18,7 @@ import { SecuriteCompte } from './securite';
 
 const PAGES = [
   ['', 'Infos'],
+  ['bilan-liasse', 'Bilan et liasse'],
   ['comptes-bancaires', 'Comptes bancaires'],
   ['connexions', 'Connexions'],
   ['paie', 'Paie'],
@@ -25,7 +27,7 @@ const PAGES = [
 ] as const;
 
 /**
- * Onglet Société, page par page : la fiche, la banque, Qonto, la paie, la
+ * Onglet Société, page par page : la fiche, le bilan et la liasse, la banque, Qonto, la paie, la
  * facturation, et les comptes qui ouvrent le logiciel.
  */
 export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
@@ -54,6 +56,15 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
             sousTitre="Ces informations apparaissent sur tes factures"
           />
           <InfosSociete key={cle} />
+        </>
+      )}
+      {page === 'bilan-liasse' && (
+        <>
+          <BarreTitre
+            titre="Bilan et liasse"
+            sousTitre="Dépose deux documents : le logiciel les lit, calcule le reste et te dit ce qui manque"
+          />
+          <DossierFiscal />
         </>
       )}
       {page === 'comptes-bancaires' && (

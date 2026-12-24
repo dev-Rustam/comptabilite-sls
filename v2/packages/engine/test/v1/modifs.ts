@@ -7,6 +7,8 @@ const REGLAGES = {
   taux: 'config/taux',
   ouverture: 'config/ouverture',
   social: 'config/social',
+  // réglage de la v2 : jamais utilisé dans une comparaison avec la v1
+  fiscal: 'config/fiscal',
 } as const;
 
 /** Les modifications demandées par le moteur, écrites comme la v1 les envoie à sa base. */

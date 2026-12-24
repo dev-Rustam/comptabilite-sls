@@ -294,7 +294,7 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
 
 ### Société, page par page, et un Qonto par société (nouveau, absent de la v1)
 
-- **Six pages** : Infos, Comptes bancaires, Connexions, Paie, Facturation, Utilisateurs et
+- **Sept pages** : Infos, Bilan et liasse, Comptes bancaires, Connexions, Paie, Facturation, Utilisateurs et
   sécurité. Chacune n'enregistre que ses champs. Un relevé s'importe aussi depuis Comptes
   bancaires.
 - **Connexions** : chaque société saisit sa propre clé API Qonto. Elle est essayée auprès de Qonto
@@ -308,6 +308,52 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
   journal de sécurité.
 - **La société principale** peut garder `QONTO_LOGIN` et `QONTO_SECRET_KEY` dans les variables
   d'environnement ; une clé saisie dans l'écran passe devant.
+
+### Société › Bilan et liasse (nouveau, absent de la v1)
+
+Une seule page pour tout ce que la liasse demande et que la comptabilité ne donne pas toute seule.
+Elle dit ce qui est rempli, d'où ça vient (lu, calculé, tapé) et ce qui manque ; chaque point ouvre
+la fenêtre qui le complète.
+
+- **Les statuts** (PDF, photo ou scan) : forme, capital, nombre de parts, associés, date de clôture
+  (`packages/engine/src/statuts.ts`). Le texte du PDF d'abord ; puis l'IA si elle est réglée et
+  qu'il manque quelque chose ; puis l'OCR pour un scan (20 pages au plus, une lecture par page).
+- **Le bilan de départ** (`packages/engine/src/depart.ts`), au choix : le **FEC** (lu dans le
+  navigateur, jamais envoyé au serveur ; il donne aussi ce que devait chaque client et ce qui était
+  dû à chaque fournisseur), la **liasse** en PDF (tableau 2033-A, ancien formulaire ou millésime
+  2026), « Ma société vient d'être créée », ou les montants à la main.
+- **Rien n'est enregistré sans accord** : `POST /societes/:id/dossier-fiscal/lire` rend ce qui a été
+  lu, l'écran le montre avec l'ancienne valeur, et c'est la personne qui enregistre. Le document est
+  alors aussi rangé dans Documents (sauf le FEC).
+- **Le capital ne se tape qu'une fois** : il est repris sur les factures (« SAS au capital de… ») et
+  dans le bilan de départ, dans les deux sens.
+- **Société créée dans l'année** : le capital attendu sur le compte est « à verser » (456) au départ
+  et se solde avec l'opération de banque ; il n'est donc pas compté deux fois.
+- **Limites** : régime simplifié seulement (une liasse au réel normal est refusée, avec le conseil
+  de déposer le FEC) ; les exercices vont du 1er janvier au 31 décembre, et la page prévient si les
+  statuts disent autre chose.
+- **Les calculs de la v1 ne changent pas** : les nouveaux champs (`capitalNonVerse`, `nouvelle`,
+  `tiers`, et le réglage `fiscal`) sont vides pour un dossier repris de la v1.
+
+### Les comptes clients et fournisseurs (nouveau, absent de la v1)
+
+Ventes › **Comptes clients** et Achats › **Comptes fournisseurs** : pour chacun, ce qui restait au
+1er janvier, ce qui a été facturé, ce qui a été payé et ce qui reste dû. Un clic ouvre le compte,
+ligne par ligne. C'est le détail par client et par fournisseur que demande l'article L123-19 du code
+de commerce (pas de compensation entre ce qu'on doit et ce qu'on nous doit).
+
+- **Mêmes écritures que le bilan** (`packages/engine/src/comptes-tiers.ts` et `tiers.ts`) : la somme
+  des comptes est celle des comptes 41 et 40, et un test le vérifie sur tous les jeux d'essai.
+- **Soldes de départ** : qui devait quoi au bilan d'ouverture. Le FEC les remplit tout seul, sinon ils
+  se tapent, sans pouvoir dépasser le total du bilan.
+- **Une facture d'avant payée maintenant** : si le montant et le nom correspondent, le logiciel
+  propose de solder le compte. C'est la personne qui dit oui ou non ; le paiement ne compte alors
+  plus une seconde fois en ventes ou en charges.
+- **Paiement sans nom** (classé en 411 ou 401) : le nom se choisit, et il est gardé dans la nouvelle
+  colonne `tiers` de la table `banque`.
+- **Le bilan ne change que si le détail de départ existe** : clients, avances clients, fournisseurs et
+  avances fournisseurs sont alors comptés compte par compte. Sans ce détail (toujours le cas d'un
+  dossier repris de la v1), le calcul est celui de la v1, au centime près.
 
 ### Ce qui ne concorde pas, élément par élément (nouveau, absent de la v1)
 

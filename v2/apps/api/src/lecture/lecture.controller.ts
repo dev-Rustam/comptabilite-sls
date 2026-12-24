@@ -13,7 +13,7 @@ import { ID_FICHIER, TAILLE_FICHIER_MAX, contenuConforme } from '../fichiers/sig
 import { Taches } from '../taches/taches';
 import type { LectureIa } from './ia';
 import type { Rendu } from './lecture.processor';
-import { LectureService, type ResultatLecture } from './lecture.service';
+import { type LectureFiscale, LectureService, type ResultatLecture } from './lecture.service';
 import { pagesPdf } from './pdf';
 
 /** Temps laissé à une lecture avant de rendre la main (la tâche, elle, va au bout). */
@@ -30,6 +30,10 @@ const schemaDepot = z.object({
   bankId: z.string().regex(ID_FICHE).nullish(),
 });
 const schemaLecture = z.object({ fichier: schemaFichierNomme });
+const schemaFiscal = z.object({
+  type: z.enum(['statuts', 'liasse']),
+  fileId: z.string().regex(ID_FICHIER),
+});
 
 /** Rend le résultat d'une tâche, ou l'erreur qu'elle a prévue. */
 function resultat<T>(r: Rendu<T>): T {
@@ -107,6 +111,27 @@ export class LectureController {
         'lecture',
         'fichier',
         { societeId, fichier },
+        ATTENTE_MS,
+      ),
+    );
+  }
+
+  /**
+   * Lit les statuts ou la dernière liasse, déjà envoyés, et rend ce qui a été
+   * trouvé, à vérifier : rien n'est enregistré.
+   */
+  @Post('dossier-fiscal/lire')
+  @HttpCode(200)
+  async lireFiscal(
+    @Param('societeId') societeId: string,
+    @Body() corps: unknown,
+  ): Promise<LectureFiscale> {
+    const { type, fileId } = valider(schemaFiscal, corps, 'invalid_argument');
+    return resultat(
+      await this.taches.executer<Rendu<LectureFiscale>>(
+        'lecture',
+        'fiscal',
+        { societeId, type, fileId },
         ATTENTE_MS,
       ),
     );

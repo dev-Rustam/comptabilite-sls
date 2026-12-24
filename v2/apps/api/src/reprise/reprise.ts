@@ -921,6 +921,10 @@ export class Reprise {
       }
     }
 
+    // les associés et le capital saisis dans « Bilan et liasse » n'existent pas en v1 : ils restent.
+    // Le bilan d'ouverture, lui, vient d'être remplacé : il n'est plus « lu dans le FEC ».
+    await tx.dossierFiscal.updateMany({ where: { societeId }, data: { sourceOuverture: null } });
+
     // l'historique parlait des documents qui viennent d'être remplacés
     await tx.historiqueDocument.deleteMany({ where: { societeId } });
     await tx.qontoCompte.deleteMany({ where: { societeId } });

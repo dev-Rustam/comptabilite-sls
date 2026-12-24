@@ -139,6 +139,7 @@ export const LISTES: Readonly<Record<Collection, TableListe>> = {
       tva: D,
       operation: T,
       note: T,
+      tiers: T,
       ...SUIVI,
       ...VENTILATION,
     }),
@@ -413,7 +414,7 @@ export interface TableReglage {
   modele: string;
   forme: Forme;
   /** Nom du réglage dans le dossier lu par le moteur. */
-  dossier: 'cfg' | 'taux' | 'ouv' | 'soc';
+  dossier: 'cfg' | 'taux' | 'ouv' | 'soc' | 'fiscal';
 }
 
 export const REGLAGES: Readonly<Record<Reglage, TableReglage>> = {
@@ -476,6 +477,9 @@ export const REGLAGES: Readonly<Record<Reglage, TableReglage>> = {
       fournisseurs: D,
       cca: D,
       autresDettes: D,
+      capitalNonVerse: D,
+      nouvelle: T,
+      tiers: liste('tiers', { compte: T, code: T, nom: T, montant: D }),
     }),
   },
   social: {
@@ -491,6 +495,43 @@ export const REGLAGES: Readonly<Record<Reglage, TableReglage>> = {
       sante: T,
       santeTel: T,
       btp: T,
+    }),
+  },
+  /** Capital, associés et exercice, pour la liasse (v2). */
+  fiscal: {
+    modele: 'dossierFiscal',
+    dossier: 'fiscal',
+    forme: forme({
+      nature: T,
+      parts: D,
+      cloture: T,
+      premierExercice: T,
+      sources: objet({
+        capital: dans(T, 'sourceCapital'),
+        parts: dans(T, 'sourceParts'),
+        cloture: dans(T, 'sourceCloture'),
+        associes: dans(T, 'sourceAssocies'),
+        ouverture: dans(T, 'sourceOuverture'),
+      }),
+      associes: liste('associes', {
+        genre: T,
+        titre: T,
+        nom: T,
+        prenom: T,
+        nomUsage: T,
+        naissance: T,
+        naissanceDep: T,
+        naissanceCommune: T,
+        naissancePays: T,
+        forme: T,
+        siren: T,
+        parts: D,
+        numero: T,
+        voie: T,
+        cp: T,
+        commune: T,
+        pays: T,
+      }),
     }),
   },
 };

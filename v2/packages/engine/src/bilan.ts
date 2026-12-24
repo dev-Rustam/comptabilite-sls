@@ -2,6 +2,7 @@
  * Bilan d'ouverture, bilan au 31 décembre et liasse fiscale 2033-A / 2033-B
  * (`07-bilan-social` de la v1). Les numéros de ligne sont ceux de la v1.
  */
+import { tiersDuBilan } from './comptes-tiers';
 import { entries } from './ecritures';
 import { inYear } from './dates';
 import { regler, type ResultatSaisie } from './modifications';
@@ -9,7 +10,7 @@ import { num, r2 } from './nombres';
 import { resultat, type Resultat } from './resultat';
 import { stockValue } from './stock';
 import { eur } from './texte';
-import type { Dossier } from './types';
+import type { Dossier, Ouverture } from './types';
 
 /** Champs du bilan d'ouverture : clé, libellé, type de saisie. */
 export const OUV_F: readonly (readonly [cle: string, libelle: string, type: 'int' | 'dec'])[] = [
@@ -49,6 +50,13 @@ export function ouvYear(d: Dossier, annee: number): number {
   return parseInt(String(d.ouv.annee)) || firstDataYear(d, annee);
 }
 
+/**
+ * Vrai si le bilan de départ dit ce que devait chaque client et ce qui était dû à
+ * chaque fournisseur : le bilan se fait alors compte par compte, et un paiement
+ * reçu pour une facture d'avant solde bien ce qui était dû.
+ */
+export const detailDeDepart = (d: Dossier): boolean => !!d.ouv.tiers?.length;
+
 export interface TotauxOuverture {
   actif: number;
   passif: number;
@@ -69,7 +77,8 @@ export function ouvTotals(d: Dossier, annee: number): TotauxOuverture {
       st +
       num(O.banque) +
       num(O.clients) +
-      num(O.autresCreances),
+      num(O.autresCreances) +
+      num(O.capitalNonVerse),
   );
   const passif = r2(
     num(O.capital) +
@@ -157,11 +166,23 @@ export function bilanData(d: Dossier, y: number, annee: number = y): Bilan | nul
   const G = grp.map(([l, re]) => {
     let v = sum(re);
     if (l.startsWith('État')) v = r2(v - isCum);
+    // le capital que les associés devaient encore verser au début se solde quand il arrive en banque (456)
+    if (l === 'Associés') v = r2(v + num(O.capitalNonVerse));
     return { l, v };
   });
   const banque = r2(num(O.banque) + sum(/^51/));
   const four = r2(-sum(/^40/));
   const cli = sum(/^41/);
+  const avances = sum(/^409/);
+  // sans le détail de départ, le calcul est celui de la v1 : le total de départ s'ajoute à celui des écritures
+  const T = detailDeDepart(d)
+    ? tiersDuBilan(d, y0, fin)
+    : {
+        clients: r2(num(O.clients) + Math.max(0, cli)),
+        clientsCrediteurs: Math.max(0, -cli),
+        fournisseurs: r2(num(O.fournisseurs) + Math.max(0, four)),
+        fournisseursDebiteurs: Math.max(0, -four),
+      };
   const ass = G.find((g) => g.l === 'Associés');
   const A: Record<string, number> = {
     '010': 0,
@@ -173,11 +194,11 @@ export function bilanData(d: Dossier, y: number, annee: number = y): Bilan | nul
     '040': r2(num(O.immoFin) + sum(/^2[67]/)),
     '050': 0,
     '060': sf,
-    '064': Math.max(0, sum(/^409/)),
-    '068': r2(num(O.clients) + Math.max(0, cli)),
+    '064': Math.max(0, avances),
+    '068': T.clients,
     '072': r2(
       num(O.autresCreances) +
-        Math.max(0, -four) +
+        T.fournisseursDebiteurs +
         G.filter((g) => g.v > 0).reduce((s, g) => s + g.v, 0),
     ),
     '080': 0,
@@ -197,8 +218,8 @@ export function bilanData(d: Dossier, y: number, annee: number = y): Bilan | nul
     '140': 0,
     '154': Math.max(0, -sum(/^15/)),
     '156': r2(num(O.emprunts) - sum(/^16/) + Math.max(0, -banque)),
-    '164': Math.max(0, -cli),
-    '166': r2(num(O.fournisseurs) + Math.max(0, four)),
+    '164': T.clientsCrediteurs,
+    '166': T.fournisseurs,
     '169': r2(num(O.cca) + Math.max(0, -(ass ? ass.v : 0))),
     '172': r2(
       num(O.cca) + num(O.autresDettes) + G.filter((g) => g.v < 0).reduce((s, g) => s - g.v, 0),
@@ -543,7 +564,8 @@ export function controleOuverture(
       st +
       v('banque') +
       v('clients') +
-      v('autresCreances'),
+      v('autresCreances') +
+      num(d.ouv.capitalNonVerse),
   );
   const p = r2(
     v('capital') +
@@ -569,9 +591,19 @@ export function controleOuverture(
   };
 }
 
-/** Enregistre le bilan d'ouverture tapé (par clé). Un champ vide reste vide. */
-export function enregistrerOuverture(saisie: Readonly<Record<string, string>>): ResultatSaisie {
-  const b: Record<string, string | number> = {};
+/**
+ * Enregistre le bilan d'ouverture tapé (par clé). Un champ vide reste vide.
+ *
+ * @param avant le bilan d'ouverture déjà enregistré : ce que ce formulaire ne montre pas est gardé
+ */
+export function enregistrerOuverture(
+  saisie: Readonly<Record<string, string>>,
+  avant: Readonly<Ouverture> = {},
+): ResultatSaisie {
+  const b: Record<string, unknown> = {};
+  for (const k of ['capitalNonVerse', 'nouvelle', 'tiers'] as const) {
+    if (avant[k] !== undefined) b[k] = avant[k];
+  }
   OUV_F.forEach(([k, , t]) => {
     const v = String(saisie[k] ?? '').trim();
     b[k] = t === 'int' ? parseInt(v) || '' : v === '' ? '' : num(v);
