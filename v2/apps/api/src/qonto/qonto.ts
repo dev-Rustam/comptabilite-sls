@@ -1,5 +1,13 @@
 import { posix } from 'node:path';
-import { type Dossier, type Modification, modifier, regler, remplacer } from '@compta/engine';
+import {
+  type Dossier,
+  ERREUR_LECTURE,
+  type Modification,
+  autreMonnaie,
+  modifier,
+  regler,
+  remplacer,
+} from '@compta/engine';
 
 /**
  * Synchronisation Qonto : le calcul, repris ligne à ligne de la v1
@@ -7,7 +15,8 @@ import { type Dossier, type Modification, modifier, regler, remplacer } from '@c
  *
  * La v1 lisait Qonto et changeait ses données au fil de l'eau. Ici, tout ce
  * que Qonto a répondu est lu d'abord ; ce fichier dit ensuite ce qu'il faut
- * changer dans le dossier. Même ordre, mêmes règles, mêmes messages.
+ * changer dans le dossier. Même ordre, mêmes règles, mêmes messages. Un seul
+ * écart voulu : les factures fournisseurs qui ne sont pas en euros.
  */
 
 // ───────────── ce que Qonto envoie (seuls les champs utilisés) ─────────────
@@ -37,8 +46,9 @@ export interface OperationQonto {
   attachment_ids?: string[] | null;
 }
 
-/** Un montant Qonto : un nombre, ou `{ value, currency }`. */
-type MontantQonto = number | string | { value?: number | string } | null | undefined;
+/** Un montant Qonto : un nombre, ou `{ value, currency }` (« 22.10 », « EUR »). */
+type MontantQonto =
+  number | string | { value?: number | string; currency?: string | null } | null | undefined;
 
 export interface FactureQonto {
   id: string;
@@ -169,6 +179,14 @@ export function parisDate(iso: string | null | undefined): string {
 const amt = (v: MontantQonto): number | null =>
   v == null ? null : r2(typeof v === 'object' ? v.value : v);
 
+/** La monnaie d'une facture fournisseur, si ce n'est pas l'euro (vide : euros, ou non précisée). */
+const monnaieDe = (s: FactureQonto): string =>
+  autreMonnaie(
+    [s.total_amount, s.total_amount_excluding_taxes, s.total_tax_amount]
+      .map((v) => (typeof v === 'object' ? v?.currency : null))
+      .find(Boolean),
+  );
+
 /** Type annoncé par Qonto → extension du fichier gardé. */
 const EXT: Readonly<Record<string, string>> = {
   'application/xml': '.xml',
@@ -292,6 +310,42 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
   const act = comptesActifs(q.comptes);
 
   const ligne = (id: string): Fiche => banque.get(id) as Fiche;
+  /** Ce que la banque a payé pour ce justificatif, toujours en euros (`null` : rien de relié). */
+  const montantPaye = (p: Fiche): number | null => {
+    const b = p.bankId ? banque.get(p.bankId as string) : undefined;
+    return b ? Math.abs(r2(b.montant)) : null;
+  };
+
+  /**
+   * Les montants d'une facture qui n'est pas en euros. Ceux de Qonto ne sont pas
+   * gardés et aucun taux de change n'est deviné : ils restent à taper en euros.
+   * Écart voulu avec la v1, qui les prenait pour des euros.
+   *
+   * Une synchronisation repasse sur les mêmes factures : les montants déjà en
+   * euros (tapés à la main, ou venus du paiement) ne sont pas touchés, mais
+   * restent à vérifier la première fois que l'autre monnaie est repérée.
+   */
+  const enAutreMonnaie = (monnaie: string, ttc: number | null, p?: Fiche): Partial<Fiche> => {
+    const dejaVue = !!p && !!autreMonnaie(p.devise as string);
+    const enEuros =
+      p?.ttc != null && (dejaVue || !p.qontoInvoiceId || montantPaye(p) === r2(p.ttc));
+    return {
+      devise: monnaie,
+      ...(enEuros
+        ? dejaVue
+          ? {}
+          : { fiable: false }
+        : {
+            ttc: null,
+            tva: null,
+            ht: null,
+            fiable: false,
+            status: 'a_saisir',
+            err: ERREUR_LECTURE.monnaie(monnaie, ttc),
+            montants: [],
+          }),
+    };
+  };
 
   try {
     // index des lignes déjà présentes (import CSV) pour ne pas créer de doublons
@@ -399,20 +453,27 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
         const ttc = amt(s.total_amount);
         const tva = amt(s.total_tax_amount);
         const ht = amt(s.total_amount_excluding_taxes);
+        const monnaie = monnaieDe(s);
         const info = {
           qontoInvoiceId: s.id,
           fournisseur: String(s.supplier_name || s.issuer_name || '').slice(0, 80),
           numero: String(s.invoice_number || '').slice(0, 40),
           date: s.issue_date || '',
           echeance: s.due_date || '',
-          ttc,
-          tva: tva || 0,
-          ht: ht != null ? ht : ttc != null ? r2(ttc - (tva || 0)) : null,
           sens: s.is_credit_note ? 'avoir' : 'achat',
           par: s.is_einvoice ? 'facture électronique (Qonto)' : 'Qonto',
-          fiable: ttc != null,
-          status: ttc != null ? 'lue' : 'a_saisir',
-          err: ttc != null ? '' : MESSAGES_QONTO.montantAbsent,
+          ...(monnaie
+            ? enAutreMonnaie(monnaie, ttc, existing?.[1])
+            : {
+                ttc,
+                tva: tva || 0,
+                ht: ht != null ? ht : ttc != null ? r2(ttc - (tva || 0)) : null,
+                fiable: ttc != null,
+                status: ttc != null ? 'lue' : 'a_saisir',
+                err: ttc != null ? '' : MESSAGES_QONTO.montantAbsent,
+                // la monnaie a été corrigée dans Qonto : c'étaient des euros
+                ...(existing?.[1].devise ? { devise: '', montants: ttc != null ? [ttc] : [] } : {}),
+              }),
         };
         let pid: string;
         if (existing) {
@@ -460,6 +521,27 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
               break;
             }
           }
+        }
+        // pas en euros, mais payée par cette seule opération : le montant payé, lui, est en euros
+        const f = pieces.get(pid) as Fiche;
+        const paye = montantPaye(f);
+        if (
+          monnaie &&
+          f.ttc == null &&
+          paye != null &&
+          (s.matched_transactions || []).every(
+            (m) => byQ.get(m.transaction_id as string) === f.bankId,
+          )
+        ) {
+          const tvaPayee = r2(ligne(f.bankId as string).tva);
+          pieces.set(pid, {
+            ...f,
+            ttc: paye,
+            tva: tvaPayee,
+            ht: r2(paye - tvaPayee),
+            status: 'lue',
+            err: '',
+          });
         }
       }
     } catch (e) {

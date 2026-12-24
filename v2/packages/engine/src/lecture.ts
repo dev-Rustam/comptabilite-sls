@@ -505,8 +505,9 @@ export const ERREUR_LECTURE = {
   sansMontant: 'Montant non trouvé : tape-le',
   ocr: (message: string): string => message + ' : tape le montant',
   ia: "Montant non trouvé par l'IA",
-  monnaie: (monnaie: string, ttc: number): string =>
-    `Facture en ${monnaie} (${montantEnMonnaie(ttc, monnaie)} TTC) : tape HT, TVA et TTC en euros`,
+  /** @param ttc le total écrit sur la facture (`null` : inconnu) */
+  monnaie: (monnaie: string, ttc: number | null): string =>
+    `Facture en ${monnaie}${ttc == null ? '' : ` (${montantEnMonnaie(ttc, monnaie)} TTC)`} : tape HT, TVA et TTC en euros`,
 } as const;
 
 /**

@@ -7,6 +7,7 @@ import {
   type Modification,
   type Piece,
   dossierVide,
+  suiviPiece,
 } from '@compta/engine';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DossierService } from '../src/dossier/dossier.service';
@@ -508,7 +509,7 @@ function jeuQonto(graine: number): Jeu {
 
   // factures fournisseurs
   const montant = (): FactureQonto['total_amount'] =>
-    h.choix([{ value: '120.00' }, { value: 59.9 }, 240, '36.6', null, undefined]);
+    h.choix([{ value: '120.00', currency: 'EUR' }, { value: 59.9 }, 240, '36.6', null, undefined]);
   for (let k = 0; k < h.entier(0, 6); k++) {
     const f: FactureQonto = {
       id: `inv-${graine}-${k}`,
@@ -1175,6 +1176,207 @@ describe('synchronisation Qonto', () => {
     await service.synchroniser('main', true);
     expect((await lire('main')).achats).toEqual(d.achats);
     expect((await lire('main')).banque).toEqual(d.banque);
+  });
+
+  describe('factures fournisseurs qui ne sont pas en euros', () => {
+    const usd = (value: string): FactureQonto['total_amount'] => ({ value, currency: 'USD' });
+    /** Une facture de 1 200 USD, dont 200 de TVA ; `matched` : les opérations rapprochées dans Qonto. */
+    const enDollars = (matched: string[] = []): Scenario => {
+      const s = simple();
+      s.operations['compte-1'] = [
+        {
+          id: 'tx-usd',
+          side: 'debit',
+          amount: 1104,
+          settled_at: '2026-03-04T09:00:00.000Z',
+          clean_counterparty_name: 'Outillage Inventé',
+          vat_rate: 20,
+          vat_amount: 184,
+          operation_type: 'transfer',
+        },
+        // même nom, et le même nombre que la facture, mais en euros : ce n'est pas elle
+        {
+          id: 'tx-piege',
+          side: 'debit',
+          amount: 1200,
+          settled_at: '2026-03-05T09:00:00.000Z',
+          clean_counterparty_name: 'Outillage Inventé',
+          operation_type: 'transfer',
+        },
+      ];
+      s.factures = [
+        {
+          id: 'inv-usd',
+          status: 'to_pay',
+          attachment_id: 'att-2',
+          total_amount: usd('1200.00'),
+          total_tax_amount: usd('200.00'),
+          total_amount_excluding_taxes: usd('1000.00'),
+          supplier_name: 'Outillage Inventé Inc.',
+          invoice_number: 'USD-1',
+          issue_date: '2026-03-01',
+          is_einvoice: true,
+          matched_transactions: matched.map((transaction_id) => ({ transaction_id })),
+        },
+      ];
+      return s;
+    };
+    const passer = async (s: Scenario): Promise<Piece> => {
+      appli.reseau.recuperer = fauxQonto(s).recuperer;
+      expect(await service.synchroniser('main', true)).toMatchObject({ ok: true, erreurs: [] });
+      const L = (await lire('main')).pieces.filter((p) => p.qontoInvoiceId === 'inv-usd');
+      expect(L).toHaveLength(1);
+      return L[0] as Piece;
+    };
+    const corriger = (id: string, donnees: Partial<Piece>): Promise<void> =>
+      ecrire('main', [{ op: 'modifier', collection: 'pieces', id, donnees }]);
+    const DEMANDE = /^Facture en USD \(1.200,00.USD TTC\) : tape HT, TVA et TTC en euros$/;
+
+    it('écart voulu : ses montants restent à taper (la v1 les prend pour des euros)', async () => {
+      const s = enDollars();
+      const db = baseV1(dossierVide());
+      await synchroV1(db, s, true);
+      const [ancienne] = dossierV1(db, dossierVide()).pieces;
+      expect(ancienne).toMatchObject({ status: 'lue', ht: 1000, tva: 200, ttc: 1200 });
+
+      const p = await passer(s);
+      expect(p).toMatchObject({ ht: null, tva: null, ttc: null, devise: 'USD', fiable: false });
+      expect(p.status).toBe('a_saisir');
+      expect(p.err).toMatch(DEMANDE);
+      // pas rattachée au paiement de 1 200 € du même fournisseur
+      expect(p.bankId).toBeNull();
+      // rien d'autre ne change par rapport à la v1
+      const reste = (x: Piece | undefined): Partial<Piece> => {
+        const { id: _i, fileId: _f, ht: _h, tva: _v, ttc: _t, ...r } = x as Piece;
+        const { status: _s, err: _e, fiable: _fi, montants: _m, devise: _d, ...suite } = r;
+        return suite;
+      };
+      expect(reste(p)).toEqual(reste(ancienne));
+      // et la synchronisation suivante ne change plus rien
+      expect(await passer(s)).toEqual(p);
+    });
+
+    it('payée par une opération : le montant payé en euros est repris, à vérifier', async () => {
+      const p = await passer(enDollars(['tx-usd']));
+      expect(p).toMatchObject({
+        status: 'lue',
+        err: '',
+        ttc: 1104,
+        tva: 184,
+        ht: 920,
+        devise: 'USD',
+        fiable: false,
+        bankId: 'qtx-usd',
+      });
+      expect(suiviPiece(p).alertes).toEqual(['Facture en USD : vérifie les montants en euros']);
+      expect(await passer(enDollars(['tx-usd']))).toEqual(p);
+    });
+
+    it('rapprochée dans Qonto plus tard : elle prend alors le montant payé', async () => {
+      expect((await passer(enDollars())).ttc).toBeNull();
+      expect(await passer(enDollars(['tx-usd']))).toMatchObject({ status: 'lue', ttc: 1104 });
+    });
+
+    it('payée par deux opérations, ou par une opération inconnue : les montants restent à taper', async () => {
+      for (const matched of [
+        ['tx-usd', 'tx-piege'],
+        ['tx-usd', 'tx-inconnue'],
+      ]) {
+        await poser('main', dossierVide());
+        const p = await passer(enDollars(matched));
+        expect(p, matched.join()).toMatchObject({ status: 'a_saisir', ttc: null });
+        expect(p.err, matched.join()).toMatch(DEMANDE);
+        const { achats } = await lire('main');
+        expect(achats.filter((a) => a.fournisseur?.startsWith('Outillage'))).toEqual([]);
+      }
+    });
+
+    it('les euros tapés à la main ne sont pas effacés par la synchronisation suivante', async () => {
+      const p = await passer(enDollars());
+      const saisie = { status: 'lue', err: '', ht: 900, tva: 180, ttc: 1080, fiable: true };
+      await corriger(p.id, saisie);
+      expect(await passer(enDollars())).toMatchObject(saisie);
+      // rapprochée ensuite dans Qonto : elle est rattachée, avec les montants tapés
+      expect(await passer(enDollars(['tx-usd']))).toMatchObject({ ...saisie, bankId: 'qtx-usd' });
+    });
+
+    it('un justificatif venu de l’opération garde ses montants en euros, à vérifier', async () => {
+      const s = enDollars();
+      const [operation] = s.operations['compte-1'] as OperationQonto[];
+      (operation as OperationQonto).attachment_ids = ['att-2'];
+      const p = await passer(s);
+      expect(p).toMatchObject({
+        status: 'lue',
+        ttc: 1104,
+        tva: 184,
+        ht: 920,
+        fiable: false,
+        devise: 'USD',
+        numero: 'USD-1',
+        bankId: 'qtx-usd',
+      });
+      // une fois vérifiés, ils ne sont plus redemandés
+      await corriger(p.id, { fiable: true });
+      expect(await passer(s)).toEqual({ ...p, fiable: true });
+    });
+
+    it('un justificatif d’opération corrigé à la main avant l’arrivée de la facture n’est pas effacé', async () => {
+      const s = enDollars();
+      const [operation] = s.operations['compte-1'] as OperationQonto[];
+      (operation as OperationQonto).attachment_ids = ['att-2'];
+      appli.reseau.recuperer = fauxQonto({ ...s, factures: [] }).recuperer;
+      await service.synchroniser('main', true);
+      const [avant] = (await lire('main')).pieces;
+      await corriger((avant as Piece).id, { ht: 1000, tva: 90, ttc: 1090 });
+      expect(await passer(s)).toMatchObject({ ht: 1000, tva: 90, ttc: 1090, devise: 'USD' });
+    });
+
+    it('rattachée par erreur à un paiement du même nombre en euros : à vérifier', async () => {
+      const p = await passer(enDollars());
+      const { devise: _d, ...sansDevise } = p;
+      const fausse = { status: 'lue', err: '', ht: 1000, tva: 200, ttc: 1200, fiable: true };
+      await poser('main', {
+        ...(await lire('main')),
+        pieces: [{ ...sansDevise, ...fausse, montants: [1200], bankId: 'qtx-piege' }],
+      });
+      const apres = await passer(enDollars());
+      expect(apres).toMatchObject({ ttc: 1200, fiable: false, devise: 'USD' });
+      expect(suiviPiece(apres).alertes).toEqual(['Facture en USD : vérifie les montants en euros']);
+    });
+
+    it('déjà enregistrée comme si elle était en euros : redemandée quand Qonto la renvoie', async () => {
+      const p = await passer(enDollars());
+      const { devise: _d, ...sansDevise } = p;
+      const fausse = { status: 'lue', err: '', ht: 1000, tva: 200, ttc: 1200, fiable: true };
+      await poser('main', {
+        ...(await lire('main')),
+        pieces: [{ ...sansDevise, ...fausse, montants: [1200], ecartes: ['qtx-piege'] }],
+      });
+      expect(await passer(enDollars())).toMatchObject({ status: 'a_saisir', ttc: null });
+    });
+
+    it('monnaie corrigée en euros dans Qonto : les montants reviennent, comme en v1', async () => {
+      await passer(enDollars());
+      const s = enDollars();
+      const [f] = s.factures as [FactureQonto];
+      f.total_amount = { value: '1200.00', currency: 'EUR' };
+      f.total_tax_amount = { value: '200.00', currency: 'EUR' };
+      f.total_amount_excluding_taxes = { value: '1000.00', currency: 'EUR' };
+      const p = await passer(s);
+      expect(p).toMatchObject({ status: 'lue', err: '', ht: 1000, tva: 200, ttc: 1200 });
+      expect(p.montants).toEqual([1200]);
+      expect(p.devise || '').toBe('');
+    });
+
+    it('sans total, la monnaie des autres montants suffit', async () => {
+      const s = enDollars();
+      (s.factures[0] as FactureQonto).total_amount = null;
+      expect(await passer(s)).toMatchObject({
+        status: 'a_saisir',
+        ht: null,
+        err: 'Facture en USD : tape HT, TVA et TTC en euros',
+      });
+    });
   });
 
   it('une ligne déjà importée du relevé CSV est complétée, pas doublée', async () => {
