@@ -328,20 +328,29 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
   const enAutreMonnaie = (monnaie: string, ttc: number | null, p?: Fiche): Partial<Fiche> => {
     const dejaVue = !!p && !!autreMonnaie(p.devise as string);
     const enEuros =
-      p?.ttc != null && (dejaVue || !p.qontoInvoiceId || montantPaye(p) === r2(p.ttc));
+      p?.status === 'lue' &&
+      (dejaVue ||
+        !p.qontoInvoiceId ||
+        montantPaye(p) === r2(p.ttc) ||
+        // ce n'est plus le total de Qonto : il a été corrigé à la main
+        r2(p.ttc) !== ttc);
     return {
       devise: monnaie,
       ...(enEuros
         ? dejaVue
           ? {}
-          : { fiable: false }
+          : {
+              fiable: false,
+              // le total dans l'autre monnaie ne doit pas la relier à un paiement en euros
+              montants: ((p.montants as number[] | undefined) ?? []).filter((v) => v !== ttc),
+            }
         : {
             ttc: null,
             tva: null,
             ht: null,
             fiable: false,
             status: 'a_saisir',
-            err: ERREUR_LECTURE.monnaie(monnaie, ttc),
+            err: ERREUR_LECTURE.monnaie(monnaie, ttc || null),
             montants: [],
           }),
     };
@@ -522,15 +531,23 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
             }
           }
         }
-        // pas en euros, mais payée par cette seule opération : le montant payé, lui, est en euros
+        // pas en euros, mais payée par cette seule opération, qui ne paie qu'elle : le montant payé,
+        // lui, est en euros
         const f = pieces.get(pid) as Fiche;
         const paye = montantPaye(f);
         if (
           monnaie &&
-          f.ttc == null &&
+          f.status === 'a_saisir' &&
           paye != null &&
           (s.matched_transactions || []).every(
             (m) => byQ.get(m.transaction_id as string) === f.bankId,
+          ) &&
+          !(q.factures ?? []).some(
+            (autre) =>
+              autre.id !== s.id &&
+              (autre.matched_transactions || []).some(
+                (m) => byQ.get(m.transaction_id as string) === f.bankId,
+              ),
           )
         ) {
           const tvaPayee = r2(ligne(f.bankId as string).tva);
