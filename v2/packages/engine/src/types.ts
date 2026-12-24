@@ -72,6 +72,8 @@ export interface Facture extends SuiviDocument {
   importee?: boolean;
   /** Totaux lus sur une facture importée : ils priment sur le calcul des lignes. */
   totaux?: Totaux | null;
+  /** Virements que tu as retirés de cette facture : le rapprochement automatique ne les remet pas (v2). */
+  ecartes?: string[];
 }
 
 export interface Devis {

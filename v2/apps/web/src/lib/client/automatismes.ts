@@ -1,6 +1,6 @@
 'use client';
 
-import { encaissementsAuto, modifier, piecesARelire } from '@compta/engine';
+import { liensPerdus, modifier, piecesARelire, rapprocherVentes } from '@compta/engine';
 import { useEffect, useRef } from 'react';
 import { useMessage } from '@/components/ui/toast';
 import { appel, cheminSociete } from './api';
@@ -13,7 +13,8 @@ const RELUES = new Set<string>();
  * Ce que la v1 faisait toute seule dans le navigateur, quel que soit l'onglet :
  *
  * - 1,5 seconde après chaque changement, les encaissements de la banque sont
- *   reliés à leurs factures de vente (`scheduleAutoSales`) ;
+ *   reliés à leurs factures de vente (`scheduleAutoSales`) ; en v2, une
+ *   opération restée reliée à une facture supprimée redevient à classer ;
  * - 4 secondes après l'ouverture, les anciens justificatifs sans paiement sont
  *   relus une fois avec la lecture actuelle (`autoReread`) — ici par le serveur.
  *
@@ -28,12 +29,19 @@ export function useAutomatismes(): void {
     if (!pret || moi.lecture) return;
     const minuteur = setTimeout(() => {
       if (occupe.current) return;
-      const R = encaissementsAuto(d);
-      if (!R) return;
+      // d'abord les liens vers une facture supprimée : l'opération peut alors en payer une autre
+      const perdus = liensPerdus(d);
+      const R = perdus ? null : rapprocherVentes(d);
+      const M =
+        perdus?.modifications ??
+        R?.ecritures.map((e) => modifier(e.collection, e.id, e.donnees)) ??
+        [];
+      if (!M.length) return;
+      const message = perdus?.message ?? R?.message;
       occupe.current = true;
-      void enregistrer(R.ecritures.map((e) => modifier(e.collection, e.id, e.donnees)))
+      void enregistrer(M)
         .then((ok) => {
-          if (ok) dire(R.message);
+          if (ok && message) dire(message);
         })
         .finally(() => {
           occupe.current = false;

@@ -7,7 +7,6 @@ import { annualData } from './comptes-annuels';
 import {
   type CompteTiers,
   type SensTiers,
-  cleTiers,
   comptesDeLaPeriode,
   numeroTiers,
   soldesDeDepart,
@@ -16,7 +15,7 @@ import { noterPaiements } from './liens-paiements';
 import { modifier, regler, type ResultatSaisie } from './modifications';
 import { num, r2 } from './nombres';
 import { candidates, compteDe, sansVentilation } from './plan-comptable';
-import { cmp, eur } from './texte';
+import { cleTiers, cmp, eur } from './texte';
 import type { Dossier, LigneBanque, SoldeTiers } from './types';
 
 export interface ComptesTiers {
@@ -93,9 +92,6 @@ function netDuBilan(d: Dossier, sens: SensTiers, y: number): number | null {
 }
 
 // ───────────── Le compte d'un client ou d'un fournisseur ─────────────
-
-export const REMARQUE_SANS_ENCAISSEMENT =
-  "Marquée payée, mais aucun encaissement n'est relié en banque : elle reste due ici et dans le bilan.";
 
 /** Les factures marquées payées sans encaissement relié. */
 export function payeesSansBanque(d: Dossier): Set<string> {

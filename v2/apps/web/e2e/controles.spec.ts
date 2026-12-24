@@ -130,10 +130,10 @@ test('ce qui ne concorde pas : chaque ligne ouvre ses éléments, dit quoi faire
   await expect(relance).toHaveCount(0);
   await expect(fenetre.getByTestId('elements-a-corriger')).toBeVisible();
   await elements.getByRole('button', { name: "Relier l'encaissement" }).click();
-  const recu = page.getByRole('dialog', { name: /Encaissement de la facture/ });
+  const recu = page.getByRole('dialog', { name: /Paiement de la facture/ });
   await recu.getByRole('checkbox', { name: /MENUISERIE EXEMPLE/ }).check();
   await recu.getByRole('button', { name: 'Relier', exact: true }).click();
-  await dit(page, 'Encaissement relié à la facture');
+  await dit(page, 'Paiement relié à la facture');
   await expect(fenetre.getByTestId('controle-regle')).toBeVisible();
   await fermer();
 

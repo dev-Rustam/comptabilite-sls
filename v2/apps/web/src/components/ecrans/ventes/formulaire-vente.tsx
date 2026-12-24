@@ -16,11 +16,13 @@ import {
   normTxt,
   nouvelleVente,
   remplirClient,
+  suiteSuppression,
   supprimer,
+  supprimerFacture,
   tauxVente,
   titresVente,
 } from '@compta/engine';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { BoutonSupprimer, Grille, RechercheEntreprise } from '@/components/outils';
 import { Button } from '@/components/ui/button';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
@@ -48,11 +50,14 @@ export function FormulaireVente({
   document,
   genre,
   fermer,
+  apresSuppression,
 }: {
   /** La facture ou le devis à modifier ; `null` pour en créer un. */
   document: Facture | Devis | null;
   genre: GenreVente;
   fermer: () => void;
+  /** Depuis la page de la facture : où aller quand elle n'existe plus. */
+  apresSuppression?: () => void;
 }) {
   const { d, aujourdhui, valider, enregistrer } = useDossier();
   const dire = useMessage();
@@ -82,6 +87,20 @@ export function FormulaireVente({
   const [envoi, setEnvoi] = useState(false);
 
   const total = invT({ lignes, taux: tva });
+  const avec = useMemo(() => {
+    if (!document || devis) return [];
+    const S = suiteSuppression(d, document);
+    return [
+      ...(S.pieces.length ? ['son justificatif part aussi'] : []),
+      ...(S.virements.length
+        ? [
+            S.virements.length > 1
+              ? 'ses virements restent en banque, à reclasser'
+              : 'son virement reste en banque, à reclasser',
+          ]
+        : []),
+    ];
+  }, [d, document, devis]);
 
   const reconnaitre = (champs: ChampsClient, force: boolean): void => {
     const r = remplirClient(d, champs, force);
@@ -120,9 +139,13 @@ export function FormulaireVente({
 
   const effacer = async (): Promise<void> => {
     if (!document) return;
-    if (await enregistrer([supprimer(devis ? 'devis' : 'factures', document.id)])) {
-      dire(titres.supprime);
+    const r = devis
+      ? { modifications: [supprimer('devis', document.id)], message: titres.supprime }
+      : supprimerFacture(d, document);
+    if (await enregistrer(r.modifications)) {
+      dire(r.message);
       fermer();
+      apresSuppression?.();
     }
   };
 
@@ -289,6 +312,11 @@ export function FormulaireVente({
             <span>{eur(total.ttc)}</span>
           </div>
         </div>
+        {avec.length > 0 && (
+          <p className="aide" data-testid="suite-suppression">
+            Si tu supprimes cette facture, {avec.join(' et ')}. Tu pourras la rajouter ensuite.
+          </p>
+        )}
         <BoutonsFenetre droite={!nouveau && <BoutonSupprimer supprimer={effacer} />}>
           <Button type="submit" disabled={envoi}>
             {titres.bouton}

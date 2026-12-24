@@ -45,6 +45,10 @@ export const nouvelId = (): string => randomUUID().replace(/-/g, '');
 /** Demande d'écriture refusée (même code qu'en v1). */
 export const demandeInvalide = (): ErreurApi => new ErreurApi(400, 'invalid_argument');
 
+/** La fiche à modifier a disparu : même code, avec la raison en clair. */
+export const ficheSupprimee = (): ErreurApi =>
+  new ErreurApi(400, 'invalid_argument', 'cet élément a été supprimé entre-temps');
+
 export const CODE_DOSSIER_CHANGE = 'conflict';
 /** Écriture refusée : le dossier a changé depuis la version annoncée. */
 export const dossierChange = (): ErreurApi =>
@@ -364,7 +368,7 @@ export class DossierService {
       case 'modifier': {
         const ancienne = await this.fiche(societeId, m.collection, m.id, tx);
         // comme en v1 : on ne modifie pas une fiche qui n'existe pas
-        if (!ancienne) throw demandeInvalide();
+        if (!ancienne) throw ficheSupprimee();
         // les champs donnés remplacent les anciens, en entier (ce que faisait l'écran de la v1)
         const fiche = { ...ancienne, ...(m.donnees as Fiche) };
         this.verifierV2(m.collection, m.donnees as Fiche, fiche);

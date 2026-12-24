@@ -55,6 +55,8 @@ export * from './pdf/surface';
 export * from './pdf/tableau';
 export * from './plan-comptable';
 export * from './rapprochement';
+export * from './rapprochement-ventes';
+export * from './reglements-ventes';
 export * from './resultat';
 export * from './salaires';
 export * from './social';

@@ -24,6 +24,14 @@ import type { Etiquette } from './social';
 import { stockAt } from './stock';
 import { eur, montantEnMonnaie, normTxt } from './texte';
 import { sansVentilation } from './plan-comptable';
+import {
+  etatVente,
+  facturesLiberees,
+  facturesPayees,
+  reglementVente,
+  repartirEncaissements,
+  resteAPayer,
+} from './reglements-ventes';
 import { invT, type TotauxVente } from './totaux';
 import { champsGardes, messagesVentilation } from './ventilation';
 import type {
@@ -353,6 +361,8 @@ export interface LigneFacture {
   etat: Etiquette;
   /** Vrai si la facture n'est pas payée et que son échéance est passée. */
   retard: boolean;
+  /** Ce que le client doit encore. */
+  reste: number;
 }
 
 /** Les factures de la période, de la plus récente à la plus ancienne. */
@@ -362,20 +372,18 @@ export function listeFactures(
   q: number,
   aujourdhui: string,
 ): LigneFacture[] {
+  const R = repartirEncaissements(d);
   return d.factures
     .filter((f) => inQ(f.date, y, q))
     .sort((a, b) => `${b.date}${b.numero}`.localeCompare(`${a.date}${a.numero}`, 'fr'))
     .map((f) => {
-      const retard = !f.payee && !!f.echeance && f.echeance < aujourdhui;
+      const reglement = reglementVente(d, f, R);
       return {
         f,
         t: invT(f),
-        retard,
-        etat: f.payee
-          ? { niveau: 'ok', texte: 'Payée ' + frDate(f.datePaiement) }
-          : retard
-            ? { niveau: 'alerte', texte: 'En retard' }
-            : { niveau: 'neutre', texte: 'À encaisser' },
+        retard: !f.payee && !!f.echeance && f.echeance < aujourdhui,
+        etat: etatVente(f, reglement, aujourdhui),
+        reste: reglement.reste,
       };
     });
 }
@@ -426,6 +434,16 @@ export function delierBanque(b: LigneBanque): Modification[] {
   return m;
 }
 
+/**
+ * La même chose en v2 : toutes les factures payées par la ligne sont remises à
+ * jour (une facture supprimée est ignorée), et le rapprochement automatique ne
+ * remet pas le lien que tu viens d'enlever.
+ */
+export const declasserBanque = (d: Dossier, b: LigneBanque): Modification[] =>
+  facturesPayees(b).length
+    ? [modifier('banque', b.id, { lien: null, ...sansVentilation(b) }), ...facturesLiberees(d, b)]
+    : delierBanque(b);
+
 // ───────────── Clients ─────────────
 
 export interface StatsClient {
@@ -437,20 +455,26 @@ export interface StatsClient {
   n: number;
 }
 
-export function clientStats(d: Dossier, nom: string | undefined, y: number): StatsClient {
+export function clientStats(
+  d: Dossier,
+  nom: string | undefined,
+  y: number,
+  reste: (f: Facture) => number = resteAPayer(d),
+): StatsClient {
   const L = d.factures.filter((f) => f.client === nom);
   return {
     ca: r2(L.filter((f) => inYear(f.date, y)).reduce((s, f) => s + invT(f).ht, 0)),
-    du: r2(L.filter((f) => !f.payee).reduce((s, f) => s + invT(f).ttc, 0)),
+    du: r2(L.reduce((s, f) => s + reste(f), 0)),
     n: L.length,
   };
 }
 
 /** Le carnet de clients, par ordre alphabétique, avec le chiffre de chacun. */
 export function listeClients(d: Dossier, y: number): { c: Client; s: StatsClient }[] {
+  const reste = resteAPayer(d);
   return [...d.clients]
     .sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'))
-    .map((c) => ({ c, s: clientStats(d, c.nom, y) }));
+    .map((c) => ({ c, s: clientStats(d, c.nom, y, reste) }));
 }
 
 export const AUCUN_CLIENT = {
@@ -579,6 +603,8 @@ export interface LigneRelance {
   /** Jours de retard. */
   j: number;
   ttc: number;
+  /** Ce qui reste à payer : moins que le total si une partie est arrivée. */
+  reste: number;
   /** Texte du retard : « 12 jours ». */
   retard: string;
   /** « 03/05/2026 (2) » : date de la dernière relance et nombre de relances, ou « Jamais ». */
@@ -590,6 +616,7 @@ export function relances(
   d: Dossier,
   aujourdhui: string,
 ): { lignes: LigneRelance[]; phrase: string } {
+  const reste = resteAPayer(d);
   const lignes = d.factures
     .filter((f) => !f.payee && !!f.echeance && f.echeance < aujourdhui)
     .map((f) => ({
@@ -603,6 +630,7 @@ export function relances(
         f,
         j,
         ttc: invT(f).ttc,
+        reste: reste(f),
         retard: `${j} jour${j > 1 ? 's' : ''}`,
         derniere: r ? frDate(r) + ' (' + (f.relances as string[]).length + ')' : 'Jamais',
       };
@@ -611,7 +639,7 @@ export function relances(
   return {
     lignes,
     phrase: n
-      ? `${n} facture${n > 1 ? 's' : ''} en retard · ${eur(lignes.reduce((s, x) => s + x.ttc, 0))} à récupérer.`
+      ? `${n} facture${n > 1 ? 's' : ''} en retard · ${eur(lignes.reduce((s, x) => s + x.reste, 0))} à récupérer.`
       : '',
   };
 }
@@ -636,7 +664,12 @@ export function texteRelance(d: Dossier, f: Facture): { texte: string; email: st
   const t = invT(f);
   const n = (f.relances || []).length;
   const c = d.clients.find((x) => x.nom === f.client);
-  const texte = `Objet : ${n ? 'Nouvelle relance' : 'Relance'} – facture ${f.numero}\n\nBonjour,\n\nSauf erreur de notre part, la facture ${f.numero} du ${frDate(f.date)}, d'un montant de ${eur(t.ttc)} TTC, arrivée à échéance le ${frDate(f.echeance)}, reste impayée à ce jour.\n\nNous vous remercions de bien vouloir procéder à son règlement dans les meilleurs délais${d.cfg.iban ? ', par virement sur le compte IBAN ' + d.cfg.iban : ''}.\n${n >= 1 ? "\nNous vous rappelons qu'en cas de retard de paiement, des pénalités au taux de 3 fois le taux d'intérêt légal ainsi qu'une indemnité forfaitaire de 40 € pour frais de recouvrement sont exigibles (article L441-10 du Code de commerce).\n" : ''}\nSi le règlement a déjà été effectué, merci de ne pas tenir compte de ce message.\n\nCordialement,\n${d.cfg.nom || ''}`;
+  const R = reglementVente(d, f);
+  const etat =
+    R.lignes.length && R.reste > 0
+      ? `n'est réglée qu'en partie à ce jour : nous avons reçu ${eur(R.total)}, il reste ${eur(R.reste)} à payer`
+      : 'reste impayée à ce jour';
+  const texte = `Objet : ${n ? 'Nouvelle relance' : 'Relance'} – facture ${f.numero}\n\nBonjour,\n\nSauf erreur de notre part, la facture ${f.numero} du ${frDate(f.date)}, d'un montant de ${eur(t.ttc)} TTC, arrivée à échéance le ${frDate(f.echeance)}, ${etat}.\n\nNous vous remercions de bien vouloir procéder à son règlement dans les meilleurs délais${d.cfg.iban ? ', par virement sur le compte IBAN ' + d.cfg.iban : ''}.\n${n >= 1 ? "\nNous vous rappelons qu'en cas de retard de paiement, des pénalités au taux de 3 fois le taux d'intérêt légal ainsi qu'une indemnité forfaitaire de 40 € pour frais de recouvrement sont exigibles (article L441-10 du Code de commerce).\n" : ''}\nSi le règlement a déjà été effectué, merci de ne pas tenir compte de ce message.\n\nCordialement,\n${d.cfg.nom || ''}`;
   return { texte, email: (c && c.email) || '' };
 }
 

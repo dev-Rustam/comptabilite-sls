@@ -5,13 +5,14 @@ import {
   type LigneSolde,
   type PaiementTiers,
   type ResultatSaisie,
-  REMARQUE_SANS_ENCAISSEMENT,
   type SensTiers,
   TEXTES_TIERS,
   cleTiers,
   comptesTiers,
   enregistrerSoldes,
+  etatVente,
   eur,
+  facturesPayees,
   frDate,
   lignesSoldes,
   mettreAuNom,
@@ -19,7 +20,10 @@ import {
   paiementsSansNom,
   payeesSansBanque,
   refuserReglement,
+  reglementVente,
   reglementsDAvant,
+  remarqueReglement,
+  repartirEncaissements,
   totalSoldes,
 } from '@compta/engine';
 import { ArrowLeft } from 'lucide-react';
@@ -27,8 +31,13 @@ import Link from 'next/link';
 import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Liste } from '@/components/liste';
-import { BarreTitre } from '@/components/outils';
+import { BarreTitre, Etiquette } from '@/components/outils';
 import { Tuiles } from '@/components/phrase';
+import {
+  FenetreEncaissements,
+  FenetreFacturesVirement,
+  PaiementsARelier,
+} from '@/components/reglement-vente';
 import { Button } from '@/components/ui/button';
 import { Card, Vide } from '@/components/ui/card';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
@@ -283,6 +292,7 @@ export function ComptesTiers({ sens }: { sens: SensTiers }) {
               {peut && <Button onClick={() => setSoldes(true)}>Donner le détail</Button>}
             </Card>
           )}
+          {sens === 'clients' && <PaiementsARelier />}
           {proposes.length > 0 && (
             <Card data-testid="reglements-avant">
               <h3 className="mb-1">Factures d&apos;avant : bien ça ?</h3>
@@ -383,24 +393,93 @@ const decoder = (s: string): string => {
   }
 };
 
+type Mouvement = CompteTiers['mouvements'][number];
+
+/** Sous une facture : où en est son paiement. Sous un paiement : les factures qu'il règle. */
+function SuiviMouvement({
+  m,
+  R,
+  relier,
+}: {
+  m: Mouvement;
+  R: ReturnType<typeof repartirEncaissements>;
+  relier: (quoi: { facture?: string; virement?: string }) => void;
+}) {
+  const { societeId, d, moi, aujourdhui } = useDossier();
+  const bouton = (texte: string, quoi: { facture?: string; virement?: string }): ReactNode =>
+    !moi.lecture && (
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={`${texte} : ${m.libelle}`}
+        onClick={() => relier(quoi)}
+      >
+        {texte}
+      </Button>
+    );
+  if (m.collection === 'factures') {
+    const f = d.factures.find((x) => x.id === m.id);
+    if (!f) return null;
+    const r = reglementVente(d, f, R);
+    if (r.du <= 0) return null;
+    const remarque = remarqueReglement(f, r);
+    return (
+      <>
+        <span className="mt-1.5 flex flex-wrap items-center gap-2">
+          <Etiquette e={etatVente(f, r, aujourdhui)} />
+          {(!f.payee || remarque) &&
+            bouton(r.lignes.length ? 'Ajouter un paiement' : 'Relier un paiement', {
+              facture: f.id,
+            })}
+        </span>
+        {remarque && <span className="alerte mt-1 block text-[13px]">{remarque}</span>}
+      </>
+    );
+  }
+  const b = m.collection === 'banque' ? d.banque.find((x) => x.id === m.id) : undefined;
+  // un remboursement, ou une opération ventilée, se corrige dans Banque
+  if (!b || m.paye <= 0 || (b.ventilation?.length ?? 0) > 1) return null;
+  const F = d.factures.filter((f) => facturesPayees(b).includes(f.id));
+  const libre = R.surplus.get(b.id) ?? 0;
+  return (
+    <span className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
+      {F.length > 0 ? (
+        <span>
+          Paie {F.length > 1 ? 'les factures' : 'la facture'}{' '}
+          {F.map((f, i) => (
+            <span key={f.id}>
+              {i > 0 && ', '}
+              <Link href={adressePage(societeId, 'ventes', 'facture', f.id)}>
+                {f.numero || 'sans numéro'}
+              </Link>
+            </span>
+          ))}
+          {libre > 1 && ` · ${eur(libre)} de trop`}
+        </span>
+      ) : (
+        <span>Pas encore relié à une facture</span>
+      )}
+      {bouton(F.length ? 'Changer' : 'Relier à une facture', { virement: b.id })}
+    </span>
+  );
+}
+
 /** Le compte d'un client ou d'un fournisseur, ligne par ligne, avec le reste dû après chacune. */
 export function DetailCompte({ sens, cle }: { sens: SensTiers; cle: string }) {
   const { societeId, d, y } = useDossier();
   const C = useMemo(() => comptesTiers(d, sens, y), [d, sens, y]);
-  const nonEncaissees = useMemo(() => payeesSansBanque(d), [d]);
+  const R = useMemo(() => repartirEncaissements(d), [d]);
+  const [choix, setChoix] = useState<{ facture?: string; virement?: string }>({});
+  const facture = d.factures.find((f) => f.id === choix.facture);
+  const virement = d.banque.find((b) => b.id === choix.virement);
   const T = TEXTES_TIERS[sens];
   const c = C.comptes.find((x) => x.cle === cle || x.cle === decoder(cle));
   const retour = adressePage(societeId, ONGLET[sens], 'comptes');
-  const adresse = (m: CompteTiers['mouvements'][number]): string | null => {
+  const adresse = (m: Mouvement): string | null => {
     if (m.collection === 'factures') return adressePage(societeId, 'ventes', 'facture', m.id);
     if (m.collection === 'achats') return adressePage(societeId, 'achats', 'achat', m.id);
     return null;
   };
-  const remarque = (m: CompteTiers['mouvements'][number]): ReactNode =>
-    m.collection === 'factures' &&
-    nonEncaissees.has(m.id) && (
-      <span className="alerte block text-[13px]">{REMARQUE_SANS_ENCAISSEMENT}</span>
-    );
 
   return (
     <div data-testid="compte-tiers">
@@ -425,6 +504,7 @@ export function DetailCompte({ sens, cle }: { sens: SensTiers; cle: string }) {
                 : { libelle: 'Reste dû', valeur: eur(c.reste) },
             ]}
           />
+          {sens === 'clients' && <PaiementsARelier client={c.cle} />}
           <Liste
             nom={`compte-${sens}`}
             nue
@@ -466,13 +546,15 @@ export function DetailCompte({ sens, cle }: { sens: SensTiers; cle: string }) {
                     undefined,
                     <div key="l">
                       {vers ? <Link href={vers}>{m.libelle}</Link> : m.libelle}
-                      {remarque(m)}
+                      {sens === 'clients' && <SuiviMouvement m={m} R={R} relier={setChoix} />}
                     </div>,
                   ],
                 };
               }),
             ]}
           />
+          {facture && <FenetreEncaissements facture={facture} fermer={() => setChoix({})} />}
+          {virement && <FenetreFacturesVirement virement={virement} fermer={() => setChoix({})} />}
         </>
       )}
     </div>

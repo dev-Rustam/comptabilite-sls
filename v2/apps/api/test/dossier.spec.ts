@@ -55,6 +55,21 @@ describe('données d’une société', () => {
     }
   });
 
+  it('les virements retirés d’une facture de vente sont gardés, comme ceux d’un achat', async () => {
+    const id = await societe('Virements retirés');
+    const facture = { numero: 'F-1', client: 'Client Exemple', date: '2026-02-03', taux: 20 };
+    await envoyer(id, [
+      { op: 'remplacer', collection: 'factures', id: 'f1', donnees: { ...facture, lignes: [] } },
+      { op: 'modifier', collection: 'factures', id: 'f1', donnees: { ecartes: ['b1', 'b2'] } },
+    ]);
+    const lue = async () => (await admin.get(`/societes/${id}/dossier`)).body.factures[0];
+    expect(await lue()).toMatchObject({ ...facture, ecartes: ['b1', 'b2'] });
+    await envoyer(id, [
+      { op: 'modifier', collection: 'factures', id: 'f1', donnees: { ecartes: [] } },
+    ]);
+    expect((await lue()).ecartes).toEqual([]);
+  });
+
   it('les montants sont rangés en décimaux exacts dans leurs colonnes, pas en flottants', async () => {
     await admin
       .put(`/societes/${a}/donnees/factures/f-decimal`, {
@@ -230,7 +245,6 @@ describe('données d’une société', () => {
       await admin.put(`${base}/donnees/clients/${'x'.repeat(201)}`, {}),
       await admin.put(`${base}/donnees/clients/avec%20espace`, {}),
       await admin.put(`${base}/donnees/clients/c1`, [1, 2]),
-      await admin.patch(`${base}/donnees/clients/n-existe-pas`, { nom: 'x' }),
       await admin.post(`${base}/donnees/clients`, [{ nom: 'x' }]),
       await admin.put(`${base}/reglages/qonto`, {}),
       await admin.post(`${base}/modifications`, {}),
@@ -249,6 +263,11 @@ describe('données d’une société', () => {
       expect(r.status, `cas ${i}`).toBe(400);
       expect(r.body, `cas ${i}`).toEqual({ error: 'invalid_argument' });
     }
+    const absente = await admin.patch(`${base}/donnees/clients/n-existe-pas`, { nom: 'x' });
+    expect([absente.status, absente.body]).toEqual([
+      400,
+      { error: 'invalid_argument', message: 'cet élément a été supprimé entre-temps' },
+    ]);
     const proto = await admin
       .requete('put', `${base}/donnees/clients/c1`)
       .set('Content-Type', 'application/json')

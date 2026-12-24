@@ -92,7 +92,7 @@ export function Relances() {
             colonnes={[
               { titre: 'Client' },
               { titre: 'Facture' },
-              { titre: 'Montant TTC', droite: true },
+              { titre: 'Reste à payer', droite: true },
               { titre: 'Retard', droite: true },
               { titre: 'Dernière relance' },
               { titre: '' },
@@ -102,7 +102,7 @@ export function Relances() {
               cases: [
                 l.f.client,
                 `${l.f.numero ?? ''} · échéance ${frDate(l.f.echeance)}`,
-                eur(l.ttc),
+                eur(l.reste),
                 l.retard,
                 l.derniere,
                 '',

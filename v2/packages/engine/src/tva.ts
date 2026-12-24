@@ -8,6 +8,7 @@ import { MOIS, inM, perLab } from './dates';
 import { num, r2 } from './nombres';
 import { modifier, type ResultatSaisie } from './modifications';
 import { CATS, canonAcc, compteDe, learned, suggest } from './plan-comptable';
+import { facturesLiberees } from './reglements-ventes';
 import { eur } from './texte';
 import { buyT, invT } from './totaux';
 import {
@@ -411,8 +412,7 @@ export function ventilerBanque(
   const modifications = [
     modifier('banque', b.id, { lien, ventilation: ordinaire ? null : ventilation }),
   ];
-  if (b.lien?.type === 'inv')
-    modifications.push(modifier('factures', b.lien.id, { payee: false, datePaiement: '' }));
+  modifications.push(...facturesLiberees(d, b));
   const sansTva = num(b.montant) < 0 && L.some((l) => l.tva) && !factureBanque(d, b);
   return {
     ok: true,
