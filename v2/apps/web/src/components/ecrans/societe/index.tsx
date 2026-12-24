@@ -32,7 +32,7 @@ const PAGES = [
  */
 export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
   const { d, moi, pret, societeId } = useDossier();
-  const [partie = ''] = chemin;
+  const [partie = '', suite = ''] = chemin;
   const page = PAGES.some(([p]) => p === partie) ? partie : '';
   // la fiche repart de ce qui est enregistré dès que cela change (chargement, enregistrement)
   const cle = useMemo(() => (pret ? 'p' : 'c') + JSON.stringify(d.cfg), [pret, d.cfg]);
@@ -62,9 +62,9 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
         <>
           <BarreTitre
             titre="Bilan et liasse"
-            sousTitre="Dépose deux documents : le logiciel les lit, calcule le reste et te dit ce qui manque"
+            sousTitre="Dépose deux documents, réponds à quelques questions : le logiciel calcule le reste et te dit ce qui manque"
           />
-          <DossierFiscal />
+          <DossierFiscal liasse={suite === 'tableaux'} />
         </>
       )}
       {page === 'comptes-bancaires' && (

@@ -297,10 +297,55 @@ model DossierFiscal {
   extra           String?
   modifieLe       DateTime @updatedAt
 
-  societe  Societe   @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  societe  Societe          @relation(fields: [societeId], references: [id], onDelete: Cascade)
   associes Associe[]
+  reponses ReponseFiscale[]
+  filiales Filiale[]
 
   @@map("dossiers_fiscaux")
+}
+
+/// La réponse à une question de la liasse, ou une case corrigée à la main (v2).
+model ReponseFiscale {
+  societeId String
+  rang      Int
+  /// Année de la liasse.
+  annee     Int?
+  /// La question (`amendes`, `voiture:…`) ou la case corrigée (`case:A068`).
+  cle       String?
+  montant   Decimal?
+  /// oui, non, ou le choix fait.
+  texte     String?
+  /// saisie, propose, liasse ou fec.
+  source    String?
+  extra     String?
+
+  dossier DossierFiscal @relation(fields: [societeId], references: [societeId], onDelete: Cascade)
+
+  @@id([societeId, rang])
+  @@map("reponses_fiscales")
+}
+
+/// Une société détenue à 10 % ou plus (tableau 2033-G de la liasse) (v2).
+model Filiale {
+  societeId   String
+  rang        Int
+  nom         String?
+  forme       String?
+  siren       String?
+  /// Part du capital détenue, en %.
+  pourcentage Decimal?
+  numero      String?
+  voie        String?
+  cp          String?
+  commune     String?
+  pays        String?
+  extra       String?
+
+  dossier DossierFiscal @relation(fields: [societeId], references: [societeId], onDelete: Cascade)
+
+  @@id([societeId, rang])
+  @@map("filiales")
 }
 
 /// Un associé ou un actionnaire (tableau 2033-F de la liasse) (v2).

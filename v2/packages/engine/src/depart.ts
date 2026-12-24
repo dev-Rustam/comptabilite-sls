@@ -7,6 +7,7 @@
 import { firstDataYear } from './bilan';
 import { frDate, pad } from './dates';
 import type { MorceauPdf } from './lecture';
+import { NATURES_IMMO, natureImmo } from './liasse';
 import { num, r2 } from './nombres';
 import { stockValue } from './stock';
 import { cmp, eur, normTxt } from './texte';
@@ -49,9 +50,19 @@ export interface LectureDepart {
   stock: number;
   /** Le solde de chaque client et de chaque fournisseur (FEC seulement). */
   tiers: SoldeTiers[];
+  /** Ce que le document répond aux questions de la liasse (immobilisations par nature, pertes). */
+  reponses: ReponseLue[];
   /** SIREN écrit dans le document, s'il y en a un. */
   siren: string;
   alertes: string[];
+}
+
+/** Une réponse trouvée dans le document : la question, son choix et ses montants. */
+export interface ReponseLue {
+  cle: 'immosdepart' | 'deficits';
+  choix: 'oui' | 'non';
+  /** Montant par sous-question (`transport:brut`), ou clé vide pour celui de la question. */
+  montants: Readonly<Record<string, number>>;
 }
 
 /** Un document qui n'a pas pu être lu, avec ce qu'il faut faire. */
@@ -250,6 +261,14 @@ export function lireFec(texte: string, nom = ''): LectureDepart | LectureRefusee
         .join(' et '),
     };
   }
+  // les immobilisations et leurs amortissements, par nature
+  const immos: Record<string, number> = {};
+  for (const [c, solde] of soldes) {
+    const nature = natureImmo(c);
+    if (!nature || nature === 'financieres' || Math.abs(solde) < 0.005) continue;
+    const cle = `${nature}:${/^28/.test(c) ? 'amort' : 'brut'}`;
+    immos[cle] = r2((immos[cle] ?? 0) + (/^28/.test(c) ? -solde : solde));
+  }
   const duNom = nom.match(/^(\d{9})?.*?FEC(\d{8})/i);
   const cloture = duNom?.[2] || derniere;
   return {
@@ -266,6 +285,9 @@ export function lireFec(texte: string, nom = ''): LectureDepart | LectureRefusee
         montant: t.compte === '411' ? t.v : r2(-t.v),
       }))
       .sort((a, b) => cmp(a.compte + a.nom, b.compte + b.nom)),
+    reponses: Object.keys(immos).length
+      ? [{ cle: 'immosdepart', choix: 'oui', montants: immos }]
+      : [],
     siren: duNom?.[1] ?? '',
     alertes: Math.abs(ecart) >= 0.01 ? [messagesFec.desequilibre(Math.abs(ecart))] : [],
   };
@@ -315,6 +337,30 @@ const CASES = new Set([
   ...['173', '174', '175', '176', '180'],
 ]);
 
+/** Une grille de cases à lire : celle qui suit chaque case sur sa ligne, et toutes les cases. */
+interface Grille {
+  suivante: Readonly<Record<string, string>>;
+  cases: ReadonlySet<string>;
+}
+const BILAN: Grille = { suivante: SUIVANTE, cases: CASES };
+
+/** Tableau 2033-C : chaque ligne a quatre cases, du début à la fin de l'exercice. */
+const LIGNES_C = [
+  ...NATURES_IMMO.flatMap((n) => [n.brut, ...(n.usure ? [n.usure] : [])]).map((L) =>
+    L.map((c) => c.slice(1)),
+  ),
+  ['490', '492', '494', '496'],
+  ['570', '572', '574', '576'],
+];
+const IMMOS: Grille = {
+  suivante: Object.fromEntries(
+    LIGNES_C.flatMap((L) => L.slice(0, -1).map((c, i) => [c, L[i + 1] as string])),
+  ),
+  cases: new Set(LIGNES_C.flat()),
+};
+/** Tableau 2033-D, cadre II : les déficits reportables. */
+const PERTES: Grille = { suivante: {}, cases: new Set(['982', '983', '984', '860', '870']) };
+
 interface Cellule {
   s: string;
   x: number;
@@ -322,7 +368,10 @@ interface Cellule {
 }
 
 /** Les lignes d'une page, chacune coupée en cellules : deux morceaux proches font la même cellule. */
-function cellules(items: readonly (MorceauPdf & { width?: number })[]): Cellule[][] {
+function cellules(
+  items: readonly (MorceauPdf & { width?: number })[],
+  CASES: ReadonlySet<string>,
+): Cellule[][] {
   const rangs: { y: number; L: Cellule[] }[] = [];
   for (const it of items) {
     const s = it.str.replace(/[\u00a0\u202f]/g, ' ').trim();
@@ -355,18 +404,19 @@ const montantCase = (s: string): number => {
   return /[(-]/.test(s) ? -v : v;
 };
 
-/** Les montants de chaque case trouvée dans une page du 2033-A. */
+/** Les montants de chaque case trouvée dans une page (du 2033-A, sauf autre grille). */
 export function casesDePage(
   items: readonly (MorceauPdf & { width?: number })[],
+  { suivante, cases }: Grille = BILAN,
 ): Record<string, number> {
   const C: Record<string, number> = {};
-  for (const L of cellules(items)) {
+  for (const L of cellules(items, cases)) {
     for (let i = 0; i < L.length; i++) {
       const c = (L[i] as Cellule).s;
-      if (!CASES.has(c) || c in C) continue;
+      if (!cases.has(c) || c in C) continue;
       const v = L[i + 1]?.s;
       // case vide : la suivante est le numéro de la case d'à côté
-      if (v === undefined || v === SUIVANTE[c] || !RE_MONTANT.test(v)) {
+      if (v === undefined || v === suivante[c] || !RE_MONTANT.test(v)) {
         C[c] = 0;
         continue;
       }
@@ -417,7 +467,7 @@ export function departDepuisCases(
   const alertes: string[] = [];
   if (Math.abs(e) > 5) alertes.push(messagesLiasse.ecart(e));
   else if (Math.abs(e) >= 0.01) alertes.push(messagesLiasse.arrondi(e));
-  return { origine: 'liasse', cloture, champs, stock, tiers: [], siren, alertes };
+  return { origine: 'liasse', cloture, champs, stock, tiers: [], reponses: [], siren, alertes };
 }
 
 /** La date de clôture écrite sur la liasse : « Exercice N clos le 31/12/2025 ». */
@@ -433,6 +483,40 @@ export function clotureEcrite(texte: string): string {
   return dates.at(-1) ?? '';
 }
 
+/** Les immobilisations par nature (2033-C), gardées seulement si leur total est celui du bilan. */
+function immosLues(C: Readonly<Record<string, number>>, L: LectureDepart): ReponseLue[] {
+  const montants: Record<string, number> = {};
+  const totalDe = { brut: 0, amort: 0 };
+  for (const n of NATURES_IMMO) {
+    if (n.cle === 'financieres') continue;
+    for (const [quoi, cols] of [
+      ['brut', n.brut],
+      ['amort', n.usure],
+    ] as const) {
+      const v = C[(cols?.[3] ?? '').slice(1)] ?? 0;
+      if (v) montants[`${n.cle}:${quoi}`] = v;
+      totalDe[quoi] += v;
+    }
+  }
+  const proche = (a: number, b: number): boolean => Math.abs(a - b) <= 5;
+  return totalDe.brut &&
+    proche(totalDe.brut, L.champs.immoBrut?.montant ?? 0) &&
+    proche(totalDe.amort, L.champs.immoAmort?.montant ?? 0)
+    ? [{ cle: 'immosdepart', choix: 'oui', montants }]
+    : [];
+}
+
+/** Les pertes à reporter (2033-D, case 870), si elles tombent juste avec les cases 984 et 860. */
+function pertesLues(C: Readonly<Record<string, number>>): ReponseLue[] {
+  const v = (c: string): number => C[c] ?? 0;
+  if (!('870' in C) || Math.abs(v('870') - v('984') - v('860')) > 1) return [];
+  return [
+    v('870') > 0
+      ? { cle: 'deficits', choix: 'oui', montants: { '': v('870') } }
+      : { cle: 'deficits', choix: 'non', montants: {} },
+  ];
+}
+
 /**
  * Lit le tableau 2033-A d'une liasse en PDF, à partir des morceaux de texte de
  * ses pages (leur place sert à savoir quel montant va avec quelle case).
@@ -441,13 +525,18 @@ export function lireLiasse(
   pages: readonly (readonly (MorceauPdf & { width?: number })[])[],
 ): LectureDepart | LectureRefusee {
   const textes = pages.map((p) => p.map((i) => i.str).join(' '));
-  let meilleure: Record<string, number> = {};
   const poids = (C: Record<string, number>): number => Object.values(C).filter(Boolean).length;
-  pages.forEach((p, i) => {
-    if (!/2033\s*-?\s*A|bilan\s+simplifi/i.test(textes[i] as string)) return;
-    const C = casesDePage(p);
-    if (poids(C) > poids(meilleure)) meilleure = C;
-  });
+  /** La page de ce tableau : celle où le plus de cases sont remplies. */
+  const lire = (titre: RegExp, grille?: Grille): Record<string, number> => {
+    let meilleure: Record<string, number> = {};
+    pages.forEach((p, i) => {
+      if (!titre.test(textes[i] as string)) return;
+      const C = casesDePage(p, grille);
+      if (poids(C) > poids(meilleure) || !Object.keys(meilleure).length) meilleure = C;
+    });
+    return meilleure;
+  };
+  const meilleure = lire(/2033\s*-?\s*A|bilan\s+simplifi/i);
   // un bilan a au moins un total et deux montants
   if (poids(meilleure) < 3 || !(meilleure['110'] || meilleure['180'])) {
     const tout = textes.join(' ');
@@ -459,11 +548,16 @@ export function lireLiasse(
     };
   }
   const siret = textes.join(' ').match(/\b(\d{3}) ?(\d{3}) ?(\d{3}) ?\d{5}\b/);
-  return departDepuisCases(
+  const L = departDepuisCases(
     meilleure,
     clotureEcrite(textes.join('\n')),
     siret ? `${siret[1]}${siret[2]}${siret[3]}` : '',
   );
+  L.reponses = [
+    ...immosLues(lire(/2033\s*-?\s*C|immobilisations/i, IMMOS), L),
+    ...pertesLues(lire(/2033\s*-?\s*D|d[ée]ficits\s+reportables/i, PERTES)),
+  ];
+  return L;
 }
 
 /** Ce qu'on demande à l'IA de sortir d'une liasse ou d'un bilan. */
@@ -494,6 +588,7 @@ export function departDepuisIa(
     champs,
     stock,
     tiers: [],
+    reponses: [],
     siren: siren.length === 9 ? siren : '',
     alertes:
       Math.abs(e) > 5
@@ -505,6 +600,16 @@ export function departDepuisIa(
 }
 
 // ───────────── Vérifier et proposer ─────────────
+
+/** Ce que le document répond aux questions de la liasse, en clair. */
+export const reponsesEnClair = (R: readonly ReponseLue[]): string[] =>
+  R.map((r) =>
+    r.cle === 'immosdepart'
+      ? 'tes immobilisations par nature (véhicules, outillage, informatique…)'
+      : r.choix === 'non'
+        ? 'aucune perte à reporter'
+        : `${eur(r.montants[''] ?? 0)} de pertes à déduire des prochains bénéfices`,
+  );
 
 /** Le bilan de départ proposé : un montant par champ, et ce qu'il faut savoir avant d'enregistrer. */
 export interface PropositionDepart {

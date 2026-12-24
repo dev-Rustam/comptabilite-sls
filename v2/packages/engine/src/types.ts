@@ -563,6 +563,36 @@ export interface ConfigFiscale {
     associes?: string;
     ouverture?: string;
   };
+  /** Réponses aux questions de la liasse et cases corrigées à la main, année par année. */
+  reponses?: ReponseFiscale[];
+  /** Sociétés détenues à 10 % ou plus (tableau 2033-G). */
+  filiales?: Filiale[];
+}
+
+/** Une réponse, ou une case corrigée, pour la liasse d'une année (v2). */
+export interface ReponseFiscale {
+  annee?: Nombre;
+  /** La question (`amendes`, `voiture:<bien>`…), ou la case (`case:A068`). */
+  cle?: string;
+  montant?: Nombre;
+  /** `oui`, `non`, ou le choix fait. */
+  texte?: string;
+  /** `saisie`, `propose` (réponse proposée et acceptée), `liasse` ou `fec` (lue). */
+  source?: string;
+}
+
+/** Une société détenue à 10 % ou plus, pour le tableau 2033-G (v2). */
+export interface Filiale {
+  nom?: string;
+  forme?: string;
+  siren?: string;
+  /** Part du capital détenue, en %. */
+  pourcentage?: Nombre;
+  numero?: string;
+  voie?: string;
+  cp?: string;
+  commune?: string;
+  pays?: string;
 }
 
 /** Organismes sociaux (`config/social`). */

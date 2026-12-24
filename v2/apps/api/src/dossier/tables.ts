@@ -497,7 +497,7 @@ export const REGLAGES: Readonly<Record<Reglage, TableReglage>> = {
       btp: T,
     }),
   },
-  /** Capital, associés et exercice, pour la liasse (v2). */
+  /** Capital, associés, exercice et réponses aux questions, pour la liasse (v2). */
   fiscal: {
     modele: 'dossierFiscal',
     dossier: 'fiscal',
@@ -526,6 +526,18 @@ export const REGLAGES: Readonly<Record<Reglage, TableReglage>> = {
         forme: T,
         siren: T,
         parts: D,
+        numero: T,
+        voie: T,
+        cp: T,
+        commune: T,
+        pays: T,
+      }),
+      reponses: liste('reponses', { annee: I, cle: T, montant: D, texte: T, source: T }),
+      filiales: liste('filiales', {
+        nom: T,
+        forme: T,
+        siren: T,
+        pourcentage: D,
         numero: T,
         voie: T,
         cp: T,

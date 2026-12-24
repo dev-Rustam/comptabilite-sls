@@ -345,6 +345,30 @@ la fenêtre qui le complète.
 - **Les calculs de la v1 ne changent pas** : les nouveaux champs (`capitalNonVerse`, `nouvelle`,
   `tiers`, et le réglage `fiscal`) sont vides pour un dossier repris de la v1.
 
+### La liasse complète, tableau par tableau (nouveau, absent de la v1)
+
+Société › Bilan et liasse a deux côtés : **Ce qu'il faut remplir**, avec quelques questions, et
+**Ta liasse**, les sept tableaux 2033-A à 2033-G du millésime 2026. Le téléchargement PDF ou CSV
+donne ces sept tableaux ; Comptabilité › Bilan montre les mêmes.
+
+- **Le calcul** (`packages/engine/src/liasse.ts`) part du même bilan et du même compte de résultat
+  que la v1 : même résultat avant impôt, même écart de bilan (comparés à la v1 dans
+  `test/liasse.spec.ts`). Chaque case garde son montant, son détail et d'où elle vient.
+- **Les questions** (`liasse-questions.ts`) : amendes, dépenses personnelles, dons, taxe sur les
+  voitures, voitures de tourisme, pertes à reporter, sociétés détenues… Elles n'apparaissent que si
+  le dossier les rend utiles. Quand les comptes donnent un indice, une réponse est **proposée** ; elle
+  ne compte qu'une fois acceptée. Les textes de loi sont cités en commentaire à côté de chaque règle.
+- **Corriger une case** : un clic sur un montant montre le calcul et permet de le remplacer, ou de
+  revenir au montant calculé. Un total ne se corrige pas : ce sont ses cases qui se corrigent. Un
+  avertissement apparaît si une correction déséquilibre le bilan.
+- **Repris des documents** : la dernière liasse (2033-C et 2033-D) et le FEC donnent aussi les
+  immobilisations par nature, et les pertes à reporter, quand leurs totaux tombent juste.
+- **Ce qui diffère de Comptabilité › Résultat** : l'impôt tient compte des réponses et des pertes à
+  reporter (la v1 fait une estimation sans elles ; l'écran le dit quand les deux diffèrent), et
+  les montants sont en euros entiers, l'arrondi étant réparti pour que l'actif égale le passif.
+- **Limites** : la liasse est préparée, pas envoyée ; les régimes particuliers (taxation au tonnage,
+  zones exonérées, report en arrière…) se remplissent à la main, case par case.
+
 ### Les comptes clients et fournisseurs (nouveau, absent de la v1)
 
 Ventes › **Comptes clients** et Achats › **Comptes fournisseurs** : pour chacun, ce qui restait au

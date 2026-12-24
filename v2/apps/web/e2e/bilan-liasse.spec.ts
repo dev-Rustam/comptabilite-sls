@@ -108,7 +108,7 @@ test('statuts, associé à la main, FEC : tout se remplit, et le capital suit pa
   const id = await nouvelleSociete(page, 'Négoce des Essais');
   await ouvrir(page);
   const avancement = page.getByTestId('avancement');
-  await expect(avancement).toContainText('sur 11');
+  await expect(avancement).toContainText('sur 16');
   await capture(page, '1-depart');
 
   // 1. les statuts : lus, montrés, et rien n'est enregistré avant l'accord
@@ -191,7 +191,7 @@ test('statuts, associé à la main, FEC : tout se remplit, et le capital suit pa
   await page.getByRole('button', { name: 'Enregistrer' }).click();
   await dit(page, 'Informations enregistrées');
   await ouvrirPage(page, 'Société', 'Bilan et liasse');
-  await expect(avancement).toHaveText('10 informations remplies sur 11');
+  await expect(avancement).toHaveText('10 informations remplies sur 16');
   await expect(page.getByTestId('point-banque')).toContainText('Aucune opération de banque');
   await capture(page, '4-presque-fini');
 
@@ -199,7 +199,7 @@ test('statuts, associé à la main, FEC : tout se remplit, et le capital suit pa
   await ouvrirOnglet(page, 'Documents');
   await expect(page.getByText('Statuts à jour').first()).toBeVisible();
   await ouvrirOnglet(page, 'Comptabilité');
-  await expect(page.getByTestId('etat-fiscal')).toContainText('10 informations remplies sur 11');
+  await expect(page.getByTestId('etat-fiscal')).toContainText('10 informations remplies sur 16');
   await expect(page.getByTestId('etat-bilan')).toContainText('équilibré');
   await page.getByTestId('etat-fiscal').getByRole('link', { name: 'Compléter' }).click();
   await expect(page).toHaveURL(new RegExp(`/s/${id}/societe/bilan-liasse$`));
@@ -213,7 +213,7 @@ test('statuts, associé à la main, FEC : tout se remplit, et le capital suit pa
   await connecter(mobile.page);
   await mobile.page.goto(`/s/${id}/societe/bilan-liasse`);
   await pret(mobile.page);
-  await expect(mobile.page.getByTestId('avancement')).toContainText('sur 11');
+  await expect(mobile.page.getByTestId('avancement')).toContainText('sur 16');
   expect(await debordement(mobile.page)).toBe(0);
   await capture(mobile.page, '5-telephone');
   await mobile.page.getByRole('button', { name: 'Taper les montants' }).click();
