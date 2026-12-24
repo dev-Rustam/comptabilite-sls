@@ -519,3 +519,130 @@ export const FACTURES_UBL_TVA_AUTRE_MONNAIE: {
     htV1: 10,
   },
 ];
+
+/**
+ * Factures dans une autre monnaie que l'euro. À part des autres : la v1
+ * enregistre leurs montants comme des euros, la v2 les laisse à taper en euros.
+ */
+export const FACTURES_AUTRE_MONNAIE: {
+  nom: string;
+  xml: string;
+  /** La monnaie notée par la v2, et le total écrit sur la facture. */
+  monnaie: string;
+  ht: number;
+  tva: number;
+  ttc: number;
+  sens: 'achat' | 'vente' | 'avoir';
+}[] = [
+  {
+    nom: 'UBL reçue, en dollars',
+    xml: ubl({
+      numero: 'USD-1',
+      type: '380',
+      date: '2026-06-10',
+      echeance: '2026-07-10',
+      vendeur: 'Outillage Inventé Inc.',
+      acheteur: 'Société Fictive 1',
+      acheteurId: NOUS,
+      ht: '1000.00',
+      tva: '200.00',
+      ttc: '1200.00',
+      devise: 'USD',
+    }),
+    monnaie: 'USD',
+    ht: 1000,
+    tva: 200,
+    ttc: 1200,
+    sens: 'achat',
+  },
+  {
+    nom: 'CII reçue, en francs suisses, sans TVA',
+    xml: cii({
+      numero: 'CHF-1',
+      type: '380',
+      date: '20260611',
+      vendeur: 'Horlogerie Inventée SA',
+      acheteur: 'Société Fictive 1',
+      acheteurId: NOUS,
+      ht: '480.00',
+      tva: '0.00',
+      ttc: '480.00',
+      devise: 'CHF',
+    }),
+    monnaie: 'CHF',
+    ht: 480,
+    tva: 0,
+    ttc: 480,
+    sens: 'achat',
+  },
+  {
+    nom: 'avoir UBL reçu, en livres, code en minuscules',
+    xml: ubl(
+      {
+        numero: 'GBP-1',
+        type: '381',
+        date: '2026-06-12',
+        vendeur: 'Papeterie Inventée Ltd',
+        ht: '30.00',
+        tva: '6.00',
+        ttc: '36.00',
+        devise: 'gbp',
+      },
+      { racine: 'CreditNote' },
+    ),
+    monnaie: 'GBP',
+    ht: 30,
+    tva: 6,
+    ttc: 36,
+    sens: 'avoir',
+  },
+  {
+    nom: 'UBL émise par la société, en dollars, TVA aussi donnée en euros',
+    xml: ubl(
+      {
+        numero: 'USD-2',
+        type: '380',
+        date: '2026-06-13',
+        echeance: '2026-07-13',
+        vendeur: 'Société Fictive 1',
+        vendeurId: NOUS,
+        acheteur: 'Client Inventé Inc.',
+        ht: '2000.00',
+        ttc: '2400.00',
+        devise: 'USD',
+      },
+      {
+        monnaieCompta: 'EUR',
+        tvas: [
+          ['400.00', 'USD'],
+          ['341.10', 'EUR'],
+        ],
+      },
+    ),
+    monnaie: 'USD',
+    ht: 2000,
+    tva: 400,
+    ttc: 2400,
+    sens: 'vente',
+  },
+  {
+    nom: 'CII émise par la société, en dollars, sans TVA',
+    xml: cii({
+      numero: 'USD-3',
+      type: '380',
+      date: '20260614',
+      vendeur: 'Société Fictive 1',
+      vendeurId: NOUS,
+      acheteur: 'Client Inventé Inc.',
+      ht: '500.00',
+      tva: '0.00',
+      ttc: '500.00',
+      devise: 'USD',
+    }),
+    monnaie: 'USD',
+    ht: 500,
+    tva: 0,
+    ttc: 500,
+    sens: 'vente',
+  },
+];

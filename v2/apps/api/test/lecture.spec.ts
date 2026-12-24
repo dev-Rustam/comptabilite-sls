@@ -731,6 +731,67 @@ describe('lecture des justificatifs par l’API', () => {
     });
   });
 
+  it('une facture en dollars n’est pas enregistrée en euros : ses montants sont à taper', async () => {
+    const xml = ubl({
+      numero: 'USD-7',
+      type: '380',
+      date: '2026-05-12',
+      vendeur: 'Outillage Inventé Inc.',
+      acheteur: 'Atelier Exemple',
+      acheteurId: '000000026',
+      ht: '1000.00',
+      tva: '200.00',
+      ttc: '1200.00',
+      devise: 'USD',
+    });
+    // un paiement de 1 200 € au même nom, et le vrai, de 1 104 €
+    await envoyer(
+      admin,
+      a,
+      [
+        { id: 'b-usd-faux', donnees: paiement(-1200, 'OUTILLAGE INVENTE', '2026-05-13') },
+        { id: 'b-usd', donnees: paiement(-1104, 'OUTILLAGE INVENTE', '2026-05-14') },
+      ].map((x) => ({ op: 'remplacer', collection: 'banque', ...x })),
+    );
+    const fichier = await deposer(clientA, a, 'dollars.xml', xml, 'text/xml');
+    const r = (await clientA.post(`/societes/${a}/justificatifs`, { fichier }).expect(200))
+      .body as { id: string; lue: boolean; rattachee: boolean };
+    expect(r).toMatchObject({ lue: false, rattachee: false });
+    const p = await piece(a, r.id);
+    expect(p).toMatchObject({
+      status: 'a_saisir',
+      fournisseur: 'Outillage Inventé Inc.',
+      numero: 'USD-7',
+      ht: null,
+      tva: null,
+      ttc: null,
+      devise: 'USD',
+      fiable: false,
+    });
+    expect(p.err).toMatch(/^Facture en USD \(1.200,00.USD TTC\) : tape HT, TVA et TTC en euros$/);
+    // le rapprochement automatique ne la relie pas non plus au paiement de 1 200 €
+    await admin.post(`/societes/${a}/rapprocher`).expect(200);
+    expect((await piece(a, r.id)).bankId).toBeNull();
+
+    // déposée depuis son paiement : le montant payé fait foi, et elle reste à vérifier
+    const r2 = (
+      await clientA.post(`/societes/${a}/justificatifs`, { fichier, bankId: 'b-usd' }).expect(200)
+    ).body as { id: string; rattachee: boolean };
+    expect(r2.rattachee).toBe(true);
+    expect(await piece(a, r2.id)).toMatchObject({
+      status: 'lue',
+      ttc: 1104,
+      devise: 'USD',
+      fiable: false,
+      bankId: 'b-usd',
+    });
+
+    // lue pour l'import des ventes : la monnaie est dite, sans montant
+    expect(
+      (await clientA.post(`/societes/${a}/lecture`, { fichier }).expect(200)).body,
+    ).toMatchObject({ status: 'a_saisir', devise: 'USD', ttc: null });
+  });
+
   it('un PDF Factur-X est lu par sa facture électronique jointe', async () => {
     const fichier = await deposer(
       clientA,

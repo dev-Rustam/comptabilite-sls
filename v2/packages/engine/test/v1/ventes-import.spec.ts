@@ -5,6 +5,7 @@ import {
   dossierVide,
   facturesCachees,
   importVentes,
+  importerEnEuros,
   importerQuandMeme,
   lireVentes,
   messageImportVentes,
@@ -17,11 +18,12 @@ import {
   type Facture,
   type FichierVente,
   type LecturePiece,
+  type VenteEnMonnaie,
   type VenteLue,
   type VenteRefusee,
 } from '../../src';
 import { AUJOURDHUI, chargerV1, type Ecriture, type V1 } from './charger';
-import { FACTURES_XML, SIRET_SOCIETE } from './factures-xml';
+import { FACTURES_AUTRE_MONNAIE, FACTURES_XML, SIRET_SOCIETE } from './factures-xml';
 import { copieJson, hasard, jeu } from './jeux';
 import { enV1, suivreMessages } from './modifs';
 
@@ -250,6 +252,63 @@ describe('import des factures de vente : v2 identique à la v1', () => {
     const encore = importVentes(apres, docs, AUJOURDHUI, () => 0.75);
     expect(encore.ok).toBe(new Set(docs.filter((x) => !x.numero).map((x) => x.date)).size);
     expect(encore.ok + encore.skip).toBe(docs.length);
+  });
+
+  it('écart voulu : une facture pas en euros attend ses montants (la v1 les prend pour des euros)', async () => {
+    const d: Dossier = { ...dossierVide(), cfg: { siret: SIRET_SOCIETE } };
+    const [enDollars, sansTva] = FACTURES_AUTRE_MONNAIE.filter((f) => f.sens === 'vente');
+    const fichiers: Fichier[] = [
+      { nom: 'dollars.xml', type: 'text/xml', texte: enDollars?.xml },
+      { nom: 'dollars.pdf', type: 'application/pdf', xml: sansTva?.xml },
+      { nom: 'photo.jpg', type: 'image/jpeg', lecture: LUE },
+    ];
+    v1.definir(d);
+    v1.ecritures();
+    messages();
+    v1.fenetre.__liste = JSON.stringify(fichiers);
+    v1.executer(`__envois = 0`);
+    await (v1.executer('importVentes(__fichiers(JSON.parse(__liste)))') as Promise<void>);
+    const ancien = v1.ecritures().filter((e: Ecriture) => e[1] === 'factures');
+    expect(ancien.map((e) => (e[2] as Facture).totaux)).toEqual([
+      { ht: 2000, tva: 400, ttc: 2400 },
+      { ht: 500, tva: 0, ttc: 500 },
+      { ht: 100, tva: 20, ttc: 120 },
+    ]);
+
+    let envois = 0;
+    const { docs, bad, enMonnaie } = await lireVentes(
+      d,
+      fichiers,
+      {
+        texte: (f) => Promise.resolve(f.texte ?? ''),
+        envoyer: () => Promise.resolve({ id: 'fichier-' + ++envois }),
+        xmlDuPdf: (f) => Promise.resolve(f.xml ?? null),
+        lire: (f) => Promise.resolve(f.lecture ?? NON_LUE),
+      },
+      AUJOURDHUI,
+    );
+    // la facture en euros entre comme en v1 ; les deux autres sont mises à part
+    const R = importVentes(d, docs, AUJOURDHUI);
+    expect(enV1(R.modifications).filter((e) => e[1] === 'factures')).toEqual(ancien.slice(2));
+    expect(enMonnaie.map((v) => [v.lue.numero, v.monnaie, v.montants])).toEqual([
+      ['USD-2', 'USD', { ht: 2000, tva: 400, ttc: 2400 }],
+      ['USD-3', 'USD', { ht: 500, tva: 0, ttc: 500 }],
+    ]);
+    expect(messageImportVentes(R.ok, R.skip, bad, enMonnaie.length)).toBe(
+      '1 facture importée · 2 pas en euros : tape leurs montants. Vérifie le client et les montants.',
+    );
+
+    // une fois ses montants tapés, elle entre comme les autres : seuls les montants changent
+    const v = enMonnaie[0] as VenteEnMonnaie;
+    const r = importerEnEuros(d, v, { ht: '1 705,50', tva: '341,10' }, AUJOURDHUI);
+    if (!r.ok) throw new Error(r.message);
+    expect([r.import.ok, r.import.skip]).toEqual([1, 0]);
+    const vieille = ancien[0]?.[2] as Facture;
+    expect(enV1(r.import.modifications)[0]?.[2]).toEqual({
+      ...vieille,
+      lignes: [{ ...vieille.lignes?.[0], pu: 1705.5 }],
+      totaux: { ht: 1705.5, tva: 341.1, ttc: 2046.6 },
+    });
   });
 
   it('une facture refusée dit laquelle porte déjà son numéro, et peut passer quand même', () => {

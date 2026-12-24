@@ -9,7 +9,11 @@ import {
   r2,
 } from '../src';
 import { CII_COMPLETE, UBL_COMPLETE } from './factures-completes';
-import { FACTURES_UBL_TVA_AUTRE_MONNAIE, FACTURES_XML } from './v1/factures-xml';
+import {
+  FACTURES_AUTRE_MONNAIE,
+  FACTURES_UBL_TVA_AUTRE_MONNAIE,
+  FACTURES_XML,
+} from './v1/factures-xml';
 
 /** Une feuille d'essai : elle note les textes écrits, page par page. */
 function feuille(): { nouveau: FabriquePdf; pages: string[][]; positions: number[] } {
@@ -89,6 +93,7 @@ describe('lire une facture électronique en entier', () => {
     for (const { nom, xml } of [
       ...FACTURES_XML,
       ...FACTURES_UBL_TVA_AUTRE_MONNAIE,
+      ...FACTURES_AUTRE_MONNAIE,
       { nom: 'UBL complète', xml: UBL_COMPLETE },
       { nom: 'CII complète', xml: CII_COMPLETE },
     ]) {

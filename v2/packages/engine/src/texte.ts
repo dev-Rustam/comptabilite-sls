@@ -29,6 +29,10 @@ const FORMAT_2 = new Intl.NumberFormat('fr-FR', {
   maximumFractionDigits: 2,
 });
 
+/** Montant dans la monnaie d'une facture, donnée par son code : 1 234,56 USD. */
+export const montantEnMonnaie = (n: Nombre, monnaie: string): string =>
+  FORMAT_2.format(r2(n)) + '\u00a0' + monnaie;
+
 /** Montant à deux décimales avec des espaces simples (pour les PDF) : 1 234,56. */
 export const montantPdf = (n: Nombre): string =>
   FORMAT_2.format(r2(n)).replace(/[\u202f\u00a0]/g, ' ');

@@ -191,6 +191,10 @@ export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
   tva?: Nombre;
   ttc?: Nombre;
   ttcGuess?: Nombre;
+  /**
+   * Monnaie écrite sur la facture, notée seulement si ce n'est pas l'euro (v2).
+   * Les montants de la fiche, eux, sont toujours en euros.
+   */
   devise?: string;
   description?: string;
   categorie?: string;

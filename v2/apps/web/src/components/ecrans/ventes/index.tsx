@@ -5,6 +5,7 @@ import {
   DST,
   type Devis,
   type Facture,
+  type VenteEnMonnaie,
   type VenteRefusee,
   aucunDevis,
   changerEtatDevis,
@@ -48,6 +49,7 @@ import { AutresPeriodes } from './autres-periodes';
 import { FormulaireVente } from './formulaire-vente';
 import { RefusImport } from './refus-import';
 import { Relances } from './relances';
+import { VentesEnMonnaie } from './ventes-en-monnaie';
 
 const ACCEPTE_VENTES = 'application/pdf,image/*,.xml,application/xml,text/xml,.csv,text/csv';
 
@@ -58,13 +60,14 @@ function Factures() {
   const [ouverte, setOuverte] = useState<{ facture: Facture | null } | null>(null);
   const [importEnCours, setImportEnCours] = useState(false);
   const [refusees, setRefusees] = useState<VenteRefusee[]>([]);
+  const [enAttente, setEnAttente] = useState<VenteEnMonnaie[]>([]);
   const L = useMemo(() => listeFactures(d, y, q, aujourdhui), [d, y, q, aujourdhui]);
   const classer = useClassementVente();
 
   const importer = async (fichiers: File[]): Promise<void> => {
     setImportEnCours(true);
     try {
-      const { docs, bad } = await lireVentes(
+      const { docs, bad, enMonnaie } = await lireVentes(
         d,
         fichiersChoisis(fichiers),
         outilsVentes(societeId),
@@ -72,8 +75,10 @@ function Factures() {
       );
       const r = importVentes(d, docs, aujourdhui);
       if (await enregistrer(r.modifications)) {
-        dire(messageImportVentes(r.ok, r.skip, bad));
+        dire(messageImportVentes(r.ok, r.skip, bad, enMonnaie.length));
         setRefusees(r.refusees);
+        // un nouvel import ne fait pas oublier celles qui attendent encore leurs montants
+        setEnAttente((avant) => [...avant, ...enMonnaie]);
       }
     } catch (e) {
       dire(e instanceof ErreurApi ? e.message : 'Import impossible');
@@ -100,6 +105,11 @@ function Factures() {
         Importe tes factures déjà faites ailleurs : PDF, photos, factures électroniques XML ou
         Factur-X, ou une liste en CSV (numéro, date, client, HT, TVA, TTC).
       </p>
+      <VentesEnMonnaie
+        ventes={enAttente}
+        changer={setEnAttente}
+        refuser={(r) => setRefusees((avant) => [...avant, ...r])}
+      />
       <RefusImport refusees={refusees} changer={setRefusees} />
       <AutresPeriodes />
       <BoiteDocuments

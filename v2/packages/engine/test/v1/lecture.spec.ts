@@ -6,6 +6,7 @@ import {
   fromEInvoice,
   messageRelues,
   mimeJustificatif,
+  montantEnMonnaie,
   nouvellePiece,
   paiementApresLecture,
   parseEInvoice,
@@ -21,6 +22,8 @@ import {
   xmlTexte,
   xmlTous,
   type Dossier,
+  type FactureElectronique,
+  type LecturePiece,
   type LectureTexte,
   type MorceauPdf,
   type OutilsLecture,
@@ -31,6 +34,7 @@ import {
 } from '../../src';
 import { AUJOURDHUI, chargerV1, type V1 } from './charger';
 import {
+  FACTURES_AUTRE_MONNAIE,
   FACTURES_UBL_TVA_AUTRE_MONNAIE,
   FACTURES_XML,
   SIRET_SOCIETE,
@@ -344,6 +348,34 @@ describe('factures électroniques : v2 identique à la v1', () => {
       expect(ancien).toMatchObject({ tva: f.tvaV1, ht: f.htV1 });
       // rien d'autre que la TVA (et le HT, s'il en est déduit) ne change
       expect(parseEInvoice(f.xml, SIRET_SOCIETE)).toEqual({ ...ancien, tva: f.tva, ht: f.ht });
+    },
+  );
+
+  it.each(FACTURES_AUTRE_MONNAIE.map((f) => [f.nom, f] as const))(
+    'écart voulu : pas en euros, les montants restent à taper (la v1 les prend pour des euros) : %s',
+    (_, f) => {
+      const lu = parseEInvoice(f.xml, SIRET_SOCIETE);
+      // la lecture du fichier est la même, monnaie comprise
+      expect(lu).toEqual(v1.appeler('parseEInvoice', f.xml));
+      expect(lu).toMatchObject({ ht: f.ht, tva: f.tva, ttc: f.ttc, sens: f.sens });
+      const ancien = v1.appeler<LecturePiece>('fromEInvoice', lu, 'essai');
+      expect(ancien).toMatchObject({ status: 'lue', ttc: f.ttc, fiable: true });
+      // rien d'autre que les montants et ce qui en dépend ne change
+      const { err, ...fiche } = fromEInvoice(lu as FactureElectronique, 'essai');
+      const { err: _err, ...reste } = ancien;
+      expect(fiche).toEqual({
+        ...reste,
+        status: 'a_saisir',
+        ht: null,
+        tva: null,
+        ttc: null,
+        fiable: false,
+        montants: [],
+        devise: f.monnaie,
+      });
+      expect(err).toBe(
+        `Facture en ${f.monnaie} (${montantEnMonnaie(f.ttc, f.monnaie)} TTC) : tape HT, TVA et TTC en euros`,
+      );
     },
   );
 
