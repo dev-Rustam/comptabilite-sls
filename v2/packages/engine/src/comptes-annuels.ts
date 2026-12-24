@@ -170,7 +170,7 @@ export function annualData(d: Dossier, y: number, annee: number = y): Annuel | n
         sociauxD: 0,
         etatIsD: 0,
         etatTvaD: 0,
-        autresD: num(O.autresCreances),
+        autresD: r2(num(O.autresCreances) + num(O.capitalNonVerse)),
         dispo: num(O.banque),
         cca: 0,
       },
@@ -226,7 +226,8 @@ export function annualData(d: Dossier, y: number, annee: number = y): Annuel | n
   const g42 = sum(/^42/);
   const g43 = sum(/^43/);
   const g44 = sum(/^44/);
-  const g455 = sum(/^45/);
+  // le capital encore à verser au début se solde quand il arrive en banque (456)
+  const g455 = r2(sum(/^45/) + num(O.capitalNonVerse));
   const g47 = sum(/^(47|58)/);
   const g401 = sum(/^40(?!9)/);
   const g411 = sum(/^41(?!9)/) + sum(/^419/);

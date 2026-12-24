@@ -125,6 +125,8 @@ function dossierAttendu(base: BaseV1): Record<string, unknown> {
   d.taux = config.taux ?? {};
   d.ouv = config.ouverture ?? {};
   d.soc = config.social ?? {};
+  // réglage de la v2 (page « Bilan et liasse ») : vide, la v1 ne le connaît pas
+  d.fiscal = {};
   return d;
 }
 
@@ -815,6 +817,14 @@ describe('reprise des données de la v1', () => {
     await v
       .put(`/societes/${atelier}/donnees/clients/saisi-dans-la-v2`, { nom: 'Saisi dans la v2' })
       .expect(200);
+    // un renseignement que la v1 n'a pas (page « Bilan et liasse »)
+    const associes = [{ genre: 'personne', nom: 'ESSAI', parts: 100 }];
+    await v
+      .put(`/societes/${atelier}/reglages/fiscal`, {
+        associes,
+        sources: { associes: 'saisie', ouverture: 'fec' },
+      })
+      .expect(200);
     const avant = await compterTout();
     const compteurs = await versions();
 
@@ -846,10 +856,14 @@ describe('reprise des données de la v1', () => {
     const { version, ...dossier } = (await v.get(`/societes/${atelier}/dossier`).expect(200))
       .body as { version: number } & Record<string, unknown>;
     const base = lire<BaseV1>(source, 'societes', `${atelier}.json`);
-    expect(dossier).toEqual(dossierAttendu(base));
-    // le compteur avance encore : jamais un numéro déjà servi (v1, puis la saisie, puis la reprise)
-    expect(version).toBe(base.version + 2);
-    expect(await versions()).toEqual({ ...compteurs, [atelier]: base.version + 2 });
+    // les associés, que la v1 ne connaît pas, restent ; le bilan d'ouverture, lui, vient de la v1
+    expect(dossier).toEqual({
+      ...dossierAttendu(base),
+      fiscal: { associes, sources: { associes: 'saisie' } },
+    });
+    // le compteur avance encore : jamais un numéro déjà servi (v1, puis les saisies, puis la reprise)
+    expect(version).toBe(base.version + 3);
+    expect(await versions()).toEqual({ ...compteurs, [atelier]: base.version + 3 });
   });
 
   it('ce qui n’existe que dans la v2 n’est jamais touché', async () => {

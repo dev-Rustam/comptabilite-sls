@@ -5,14 +5,18 @@ import {
   controleOuverture,
   ecranBilan,
   enregistrerOuverture,
+  etatFiscal,
   eur,
   ficheOuverture,
   fichePlaquette,
+  mentionDuBilan,
+  num,
   ouvYear,
   pasDeBilan,
   preparerPlaquette,
   textesPlaquette,
 } from '@compta/engine';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Grille } from '@/components/outils';
 import { Button } from '@/components/ui/button';
@@ -23,6 +27,7 @@ import { Champ } from '@/components/ui/label';
 import { LigneTotal, Table, Td, Th } from '@/components/ui/table';
 import { useDossier } from '@/lib/client/dossier';
 import { useTelechargement } from '@/lib/client/telechargement';
+import { adressePage } from '@/lib/types';
 
 /** Le bilan d'ouverture : les chiffres au 1er janvier du premier exercice suivi (`ouvForm` de la v1). */
 function BilanOuverture({ fermer }: { fermer: () => void }) {
@@ -41,7 +46,10 @@ function BilanOuverture({ fermer }: { fermer: () => void }) {
         onSubmit={(e) => {
           e.preventDefault();
           setEnvoi(true);
-          void valider(enregistrerOuverture(saisie))
+          const R = enregistrerOuverture(saisie, d.ouv);
+          // un nouveau capital est aussi changé sur les factures : il ne se tape qu'une fois
+          if (R.ok) R.modifications.push(...mentionDuBilan(d, num(saisie.capital)));
+          void valider(R)
             .then((ok) => {
               if (ok) fermer();
             })
@@ -190,10 +198,11 @@ const TITRES_LIASSE = (
 
 /** Le bilan au 31 décembre, puis la liasse fiscale 2033-A et 2033-B. */
 export function BilanEtLiasse({ plaquette }: { plaquette: () => void }) {
-  const { d, y } = useDossier();
+  const { d, y, societeId } = useDossier();
   const telecharger = useTelechargement();
   const [ouverture, setOuverture] = useState(false);
   const E = useMemo(() => ecranBilan(d, y), [d, y]);
+  const F = useMemo(() => etatFiscal(d, y), [d, y]);
   const exporter = (document: string, format: 'pdf' | 'csv'): void =>
     void telecharger(
       `/exports/${document}?format=${format}&annee=${y}`,
@@ -302,6 +311,13 @@ export function BilanEtLiasse({ plaquette }: { plaquette: () => void }) {
             </Button>
           </div>
         </div>
+        <p className={F.remplis === F.total ? 'aide' : 'aide alerte'} data-testid="etat-fiscal">
+          {F.phrase}
+          {F.remplis < F.total && ' pour le bilan et la liasse'}.{' '}
+          <Link href={adressePage(societeId, 'societe', 'bilan-liasse')}>
+            {F.remplis < F.total ? 'Compléter' : 'Voir'}
+          </Link>
+        </p>
         {E && (
           <>
             <Grille colonnes={2} className="gap-6">

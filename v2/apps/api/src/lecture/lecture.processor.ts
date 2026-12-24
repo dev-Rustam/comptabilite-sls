@@ -4,7 +4,12 @@ import { Processor } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
 import { ErreurApi } from '../commun/erreurs';
 import { ErreurIa, type LectureIa } from './ia';
-import { LectureService, type ModeLecture, type ResultatLecture } from './lecture.service';
+import {
+  type LectureFiscale,
+  LectureService,
+  type ModeLecture,
+  type ResultatLecture,
+} from './lecture.service';
 import { Ouvrier } from '../taches/ouvrier';
 
 /** Une tâche de lecture. */
@@ -12,6 +17,7 @@ export type TacheLecture =
   | { societeId: string; pieceId: string; mode: ModeLecture; bankId: string | null }
   | { societeId: string; pieceIds: string[] }
   | { societeId: string; fileId: string }
+  | { societeId: string; fileId: string; type: 'statuts' | 'liasse' }
   | { societeId: string; fichier: { id: string; nom: string; type: string } };
 
 /**
@@ -62,7 +68,11 @@ export class LectureProcessor extends Ouvrier {
   async process(
     job: Job<TacheLecture>,
   ): Promise<
-    Rendu<ResultatLecture | null> | Rendu<{ text: string }> | Rendu<LectureIa> | Rendu<LecturePiece>
+    | Rendu<ResultatLecture | null>
+    | Rendu<{ text: string }>
+    | Rendu<LectureIa>
+    | Rendu<LecturePiece>
+    | Rendu<LectureFiscale>
   > {
     const d = job.data;
     switch (job.name) {
@@ -96,6 +106,10 @@ export class LectureProcessor extends Ouvrier {
       case 'fichier': {
         const t = d as Extract<TacheLecture, { fichier: object }>;
         return rendre(() => this.lecture.lireFichier(t.societeId, t.fichier));
+      }
+      case 'fiscal': {
+        const t = d as Extract<TacheLecture, { type: string }>;
+        return rendre(() => this.lecture.lireFiscal(t.societeId, t.type, t.fileId));
       }
       default:
         throw new Error(`Tâche de lecture inconnue : ${job.name}`);

@@ -204,6 +204,7 @@ model Societe {
 
   acces        AccesSociete[]
   ouverture    BilanOuverture?
+  fiscal       DossierFiscal?
   social       ConfigSociale?
   taux         TauxPaie?
   qonto        QontoEtat?
@@ -229,28 +230,109 @@ model Societe {
 
 /// Bilan d'ouverture : chiffres au 1er janvier du premier exercice suivi (`config/ouverture`).
 model BilanOuverture {
-  societeId      String   @id
-  annee          Int?
-  capital        Decimal?
-  reserveLegale  Decimal?
-  reserves       Decimal?
-  ran            Decimal?
-  immoBrut       Decimal?
-  immoAmort      Decimal?
-  immoFin        Decimal?
-  banque         Decimal?
-  clients        Decimal?
-  autresCreances Decimal?
-  emprunts       Decimal?
-  fournisseurs   Decimal?
-  cca            Decimal?
-  autresDettes   Decimal?
-  extra          String?
-  modifieLe      DateTime @updatedAt
+  societeId       String   @id
+  annee           Int?
+  capital         Decimal?
+  reserveLegale   Decimal?
+  reserves        Decimal?
+  ran             Decimal?
+  immoBrut        Decimal?
+  immoAmort       Decimal?
+  immoFin         Decimal?
+  banque          Decimal?
+  clients         Decimal?
+  autresCreances  Decimal?
+  emprunts        Decimal?
+  fournisseurs    Decimal?
+  cca             Decimal?
+  autresDettes    Decimal?
+  /// Capital que les associés doivent encore verser au début (456) (v2).
+  capitalNonVerse Decimal?
+  /// `oui` si la société a été créée pendant ce premier exercice (v2).
+  nouvelle        String?
+  extra           String?
+  modifieLe       DateTime @updatedAt
 
-  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  societe Societe      @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  tiers   SoldeTiers[]
 
   @@map("bilans_ouverture")
+}
+
+/// Ce que devait chaque client et ce qui était dû à chaque fournisseur au début (v2).
+model SoldeTiers {
+  societeId String
+  rang      Int
+  /// 411 ou 401.
+  compte    String?
+  /// Numéro du compte auxiliaire dans l’ancien logiciel.
+  code      String?
+  nom       String?
+  montant   Decimal?
+  extra     String?
+
+  ouverture BilanOuverture @relation(fields: [societeId], references: [societeId], onDelete: Cascade)
+
+  @@id([societeId, rang])
+  @@map("soldes_tiers")
+}
+
+/// Ce que la liasse demande et que la comptabilité ne donne pas (`config/fiscal`, v2).
+model DossierFiscal {
+  societeId       String   @id
+  /// parts ou actions.
+  nature          String?
+  /// Nombre total de parts ou d’actions.
+  parts           Decimal?
+  /// Jour de clôture de l’exercice, MM-JJ.
+  cloture         String?
+  /// Fin du premier exercice de la société, AAAA-MM-JJ.
+  premierExercice String?
+  /// D’où vient chaque information : statuts, liasse, fec ou saisie.
+  sourceCapital   String?
+  sourceParts     String?
+  sourceCloture   String?
+  sourceAssocies  String?
+  sourceOuverture String?
+  extra           String?
+  modifieLe       DateTime @updatedAt
+
+  societe  Societe   @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  associes Associe[]
+
+  @@map("dossiers_fiscaux")
+}
+
+/// Un associé ou un actionnaire (tableau 2033-F de la liasse) (v2).
+model Associe {
+  societeId        String
+  rang             Int
+  /// personne ou societe.
+  genre            String?
+  titre            String?
+  /// Nom de famille, ou dénomination de la société associée.
+  nom              String?
+  prenom           String?
+  nomUsage         String?
+  /// AAAA-MM-JJ.
+  naissance        String?
+  naissanceDep     String?
+  naissanceCommune String?
+  naissancePays    String?
+  forme            String?
+  siren            String?
+  parts            Decimal?
+  numero           String?
+  voie             String?
+  cp               String?
+  commune          String?
+  pays             String?
+  extra            String?
+
+  dossier DossierFiscal @relation(fields: [societeId], references: [societeId], onDelete: Cascade)
+
+  @@id([societeId, rang])
+  @@map("associes")
 }
 
 /// Organismes sociaux de la société (`config/social`).

@@ -19,8 +19,8 @@ export type Collection =
   | 'immos'
   | 'odinv';
 
-/** Les réglages d'une société : fiche, taux de paie, bilan d'ouverture, organismes sociaux. */
-export type Reglage = 'societe' | 'taux' | 'ouverture' | 'social';
+/** Les réglages d'une société : fiche, taux de paie, bilan d'ouverture, organismes sociaux, dossier fiscal (v2). */
+export type Reglage = 'societe' | 'taux' | 'ouverture' | 'social' | 'fiscal';
 
 export type Modification =
   /** Nouvelle fiche : son identifiant est créé à l'enregistrement. */

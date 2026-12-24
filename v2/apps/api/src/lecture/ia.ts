@@ -29,6 +29,9 @@ export const ACTIVITE_PRINCIPALE = ', qui importe et revend des sprinklers';
  */
 export const JETONS_MAX = 4096;
 
+/** Des statuts avec une dizaine d'associés demandent une réponse plus longue qu'une facture. */
+export const JETONS_DOCUMENT = 8192;
+
 /** Durée d'attente d'une réponse, comme en v1. */
 export const DELAI_IA_MS = 90_000;
 
@@ -154,11 +157,8 @@ Montants en euros avec un point décimal. Le TTC est le total réellement payé 
 
 const texteOuRien = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
-/**
- * Lit la réponse de l'IA : l'objet JSON qu'elle contient. Un paiement qu'elle
- * cite et qui n'existe pas est écarté.
- */
-export function reponseIa(message: Anthropic.Message, banque: readonly LigneBanque[]): LectureIa {
+/** L'objet JSON que contient la réponse de l'IA. */
+export function objetIa(message: Anthropic.Message): Record<string, unknown> {
   if (message.stop_reason === 'refusal') throw new ErreurIa(MESSAGES_IA.refus);
   const t = message.content
     .filter((c): c is Anthropic.TextBlock => c.type === 'text')
@@ -175,6 +175,15 @@ export function reponseIa(message: Anthropic.Message, banque: readonly LigneBanq
     throw new ErreurIa(
       message.stop_reason === 'max_tokens' ? MESSAGES_IA.coupee : MESSAGES_IA.illisible,
     );
+  return o;
+}
+
+/**
+ * Lit la réponse de l'IA pour une facture. Un paiement qu'elle cite et qui
+ * n'existe pas est écarté.
+ */
+export function reponseIa(message: Anthropic.Message, banque: readonly LigneBanque[]): LectureIa {
+  const o = objetIa(message);
   const paiement = texteOuRien(o.paiement_id);
   return {
     fournisseur: texteOuRien(o.fournisseur),
@@ -232,11 +241,13 @@ export interface ReglageIa {
  *
  * @param bloc le document (`blocIa`)
  * @param consigne la consigne (`consigneIa`)
+ * @param jetons place laissée à la réponse
  */
 export async function demanderIa(
   reglage: ReglageIa,
   bloc: Anthropic.DocumentBlockParam | Anthropic.ImageBlockParam,
   consigne: string,
+  jetons = JETONS_MAX,
 ): Promise<Anthropic.Message> {
   if (!reglage.cle) throw new ErreurIa(MESSAGES_IA.nonConfiguree, 'no_key');
   const client = new Anthropic({
@@ -249,7 +260,7 @@ export async function demanderIa(
   try {
     return await client.messages.create({
       model: reglage.modele,
-      max_tokens: JETONS_MAX,
+      max_tokens: jetons,
       messages: [{ role: 'user', content: [bloc, { type: 'text', text: consigne }] }],
     });
   } catch (e) {

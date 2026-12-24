@@ -103,6 +103,7 @@ const ECRITURE = [
   'POST /societes/:societeId/ia/lire',
   // lire un fichier n'enregistre rien, mais peut appeler l'IA (payante) : réservé à qui peut écrire
   'POST /societes/:societeId/lecture',
+  'POST /societes/:societeId/dossier-fiscal/lire',
   'POST /societes/:societeId/justificatifs',
   'POST /societes/:societeId/justificatifs/relire-anciens',
   'POST /societes/:societeId/justificatifs/:pieceId/relire',
@@ -370,7 +371,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
   it('un compte d’une autre société ne lit et n’écrit rien, sur aucune route d’une société', async () => {
     const avant = await etat();
     const visees = de([...LECTURE, ...ECRITURE]);
-    expect(visees.length).toBe(35);
+    expect(visees.length).toBe(36);
     for (const { nom, visiteur } of voisins) {
       for (const route of visees) {
         const r = await essai(visiteur, route, a);
@@ -447,6 +448,10 @@ describe('contrôle d’accès sur toutes les routes', () => {
       await client.post(`/societes/${b}/lecture`, {
         fichier: { id: fichierA, nom: 'essai.xml', type: 'text/xml' },
       }),
+      await client.post(`/societes/${b}/dossier-fiscal/lire`, {
+        type: 'statuts',
+        fileId: fichierA,
+      }),
       await client.post(`/societes/${b}/justificatifs`, {
         fichier: { id: fichierA, nom: 'essai.xml', type: 'text/xml' },
       }),
@@ -457,6 +462,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
     expect(tentatives.map((r) => ({ statut: r.status, corps: r.body as unknown }))).toEqual([
       { statut: 404, corps: { error: 'not_found', message: 'Fichier introuvable' } },
       { statut: 501, corps: { error: 'no_key', message: 'IA non configurée' } },
+      { statut: 404, corps: { error: 'not_found', message: 'Fichier introuvable' } },
       { statut: 404, corps: { error: 'not_found', message: 'Fichier introuvable' } },
       { statut: 404, corps: { error: 'not_found', message: 'Fichier introuvable' } },
       // la fiche est celle de B ; le fichier, lui, reste illisible : rien n'est lu (c'est le message de tout XML illisible)

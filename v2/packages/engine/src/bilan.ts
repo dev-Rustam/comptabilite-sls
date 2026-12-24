@@ -9,7 +9,7 @@ import { num, r2 } from './nombres';
 import { resultat, type Resultat } from './resultat';
 import { stockValue } from './stock';
 import { eur } from './texte';
-import type { Dossier } from './types';
+import type { Dossier, Ouverture } from './types';
 
 /** Champs du bilan d'ouverture : clé, libellé, type de saisie. */
 export const OUV_F: readonly (readonly [cle: string, libelle: string, type: 'int' | 'dec'])[] = [
@@ -69,7 +69,8 @@ export function ouvTotals(d: Dossier, annee: number): TotauxOuverture {
       st +
       num(O.banque) +
       num(O.clients) +
-      num(O.autresCreances),
+      num(O.autresCreances) +
+      num(O.capitalNonVerse),
   );
   const passif = r2(
     num(O.capital) +
@@ -157,6 +158,8 @@ export function bilanData(d: Dossier, y: number, annee: number = y): Bilan | nul
   const G = grp.map(([l, re]) => {
     let v = sum(re);
     if (l.startsWith('État')) v = r2(v - isCum);
+    // le capital que les associés devaient encore verser au début se solde quand il arrive en banque (456)
+    if (l === 'Associés') v = r2(v + num(O.capitalNonVerse));
     return { l, v };
   });
   const banque = r2(num(O.banque) + sum(/^51/));
@@ -543,7 +546,8 @@ export function controleOuverture(
       st +
       v('banque') +
       v('clients') +
-      v('autresCreances'),
+      v('autresCreances') +
+      num(d.ouv.capitalNonVerse),
   );
   const p = r2(
     v('capital') +
@@ -569,9 +573,19 @@ export function controleOuverture(
   };
 }
 
-/** Enregistre le bilan d'ouverture tapé (par clé). Un champ vide reste vide. */
-export function enregistrerOuverture(saisie: Readonly<Record<string, string>>): ResultatSaisie {
-  const b: Record<string, string | number> = {};
+/**
+ * Enregistre le bilan d'ouverture tapé (par clé). Un champ vide reste vide.
+ *
+ * @param avant le bilan d'ouverture déjà enregistré : ce que ce formulaire ne montre pas est gardé
+ */
+export function enregistrerOuverture(
+  saisie: Readonly<Record<string, string>>,
+  avant: Readonly<Ouverture> = {},
+): ResultatSaisie {
+  const b: Record<string, unknown> = {};
+  for (const k of ['capitalNonVerse', 'nouvelle', 'tiers'] as const) {
+    if (avant[k] !== undefined) b[k] = avant[k];
+  }
   OUV_F.forEach(([k, , t]) => {
     const v = String(saisie[k] ?? '').trim();
     b[k] = t === 'int' ? parseInt(v) || '' : v === '' ? '' : num(v);

@@ -4,6 +4,7 @@ import {
   type ChampSociete,
   type ConfigSociete,
   type SaisieSociete,
+  capitalDeLaFiche,
   ccnAppliquer,
   ccnInfos,
   enregistrerSociete,
@@ -48,7 +49,10 @@ function useFicheSociete() {
     setEnvoi(true);
     try {
       // le nom de la société change aussi dans la liste des sociétés, en haut de l'écran
-      if (await valider(enregistrerSociete(cfg, saisie))) router.refresh();
+      const R = enregistrerSociete(cfg, saisie);
+      // un nouveau capital est aussi changé dans le bilan de départ : il ne se tape qu'une fois
+      if (R.ok) R.modifications.push(...capitalDeLaFiche(d, saisie.forme));
+      if (await valider(R)) router.refresh();
     } finally {
       setEnvoi(false);
     }

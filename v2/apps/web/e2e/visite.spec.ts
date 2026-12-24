@@ -55,6 +55,7 @@ const PAGES: Readonly<Record<string, readonly string[]>> = {
   Justificatifs: ['Factures déposées', 'Dépenses sans facture', 'À vérifier', 'Ventes encaissées'],
   Société: [
     'Infos',
+    'Bilan et liasse',
     'Comptes bancaires',
     'Connexions',
     'Paie',
@@ -94,6 +95,7 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
   Résultat: ['resultat-montant', 'compte-resultat', 'tresorerie'],
   Comptabilité: ['telecharger', 'bilan-actif', 'liasse-a', 'liasse-b', 'liste-balance'],
   'Société · Infos': ['convention-trouvee'],
+  'Société · Bilan et liasse': ['avancement', 'depot-statuts', 'depot-depart'],
   'Société · Comptes bancaires': [],
   'Société · Connexions': ['etat-qonto'],
   'Société · Paie': ['convention', 'exemple-matricule'],
@@ -133,6 +135,11 @@ const FENETRES: readonly (readonly [
   // (la double authentification de l'administrateur n'est pas touchée)
   ['Société', 'Utilisateurs et sécurité', ['Changer mon mot de passe', 'Journal des connexions']],
   ['Société', 'Infos', ['Ajouter une autre société']],
+  [
+    'Société',
+    'Bilan et liasse',
+    ['Ajouter un associé', "Ma société vient d'être créée", 'Taper les montants'],
+  ],
 ];
 
 /** Nom de fichier d'une capture : « 02-ventes-devis ». */

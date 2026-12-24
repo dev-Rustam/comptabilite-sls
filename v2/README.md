@@ -291,7 +291,7 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
 
 ### Société, page par page, et un Qonto par société (nouveau, absent de la v1)
 
-- **Six pages** : Infos, Comptes bancaires, Connexions, Paie, Facturation, Utilisateurs et
+- **Sept pages** : Infos, Bilan et liasse, Comptes bancaires, Connexions, Paie, Facturation, Utilisateurs et
   sécurité. Chacune n'enregistre que ses champs. Un relevé s'importe aussi depuis Comptes
   bancaires.
 - **Connexions** : chaque société saisit sa propre clé API Qonto. Elle est essayée auprès de Qonto
@@ -305,6 +305,32 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
   journal de sécurité.
 - **La société principale** peut garder `QONTO_LOGIN` et `QONTO_SECRET_KEY` dans les variables
   d'environnement ; une clé saisie dans l'écran passe devant.
+
+### Société › Bilan et liasse (nouveau, absent de la v1)
+
+Une seule page pour tout ce que la liasse demande et que la comptabilité ne donne pas toute seule.
+Elle dit ce qui est rempli, d'où ça vient (lu, calculé, tapé) et ce qui manque ; chaque point ouvre
+la fenêtre qui le complète.
+
+- **Les statuts** (PDF, photo ou scan) : forme, capital, nombre de parts, associés, date de clôture
+  (`packages/engine/src/statuts.ts`). Le texte du PDF d'abord ; puis l'IA si elle est réglée et
+  qu'il manque quelque chose ; puis l'OCR pour un scan (20 pages au plus, une lecture par page).
+- **Le bilan de départ** (`packages/engine/src/depart.ts`), au choix : le **FEC** (lu dans le
+  navigateur, jamais envoyé au serveur ; il donne aussi ce que devait chaque client et ce qui était
+  dû à chaque fournisseur), la **liasse** en PDF (tableau 2033-A, ancien formulaire ou millésime
+  2026), « Ma société vient d'être créée », ou les montants à la main.
+- **Rien n'est enregistré sans accord** : `POST /societes/:id/dossier-fiscal/lire` rend ce qui a été
+  lu, l'écran le montre avec l'ancienne valeur, et c'est la personne qui enregistre. Le document est
+  alors aussi rangé dans Documents (sauf le FEC).
+- **Le capital ne se tape qu'une fois** : il est repris sur les factures (« SAS au capital de… ») et
+  dans le bilan de départ, dans les deux sens.
+- **Société créée dans l'année** : le capital attendu sur le compte est « à verser » (456) au départ
+  et se solde avec l'opération de banque ; il n'est donc pas compté deux fois.
+- **Limites** : régime simplifié seulement (une liasse au réel normal est refusée, avec le conseil
+  de déposer le FEC) ; les exercices vont du 1er janvier au 31 décembre, et la page prévient si les
+  statuts disent autre chose.
+- **Les calculs de la v1 ne changent pas** : les nouveaux champs (`capitalNonVerse`, `nouvelle`,
+  `tiers`, et le réglage `fiscal`) sont vides pour un dossier repris de la v1.
 
 ### Ce qui ne concorde pas, élément par élément (nouveau, absent de la v1)
 

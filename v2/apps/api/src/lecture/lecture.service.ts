@@ -1,19 +1,31 @@
 import { randomInt } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import {
+  CONSIGNE_LIASSE,
+  CONSIGNE_STATUTS,
   type Dossier,
+  type LectureDepart,
   type LecturePiece,
+  type LectureStatuts,
   type Modification,
+  type MoyenLecture,
   type OutilsLecture,
   type Piece,
   apresDepot,
   apresRelecture,
+  completerStatuts,
+  departDepuisIa,
+  estRefus,
+  lireLiasse,
+  lireStatuts,
   matchBank,
   messageRelues,
   nouvellePiece,
   piecesARelire,
   rattachementApresLecture,
   readPiece,
+  statutsDepuisIa,
+  statutsIncomplets,
 } from '@compta/engine';
 import { Injectable, Logger } from '@nestjs/common';
 import { ErreurApi, introuvable } from '../commun/erreurs';
@@ -26,16 +38,24 @@ import { SOCIETE_PRINCIPALE } from '../societes/societes.service';
 import {
   ACTIVITE_PRINCIPALE,
   ErreurIa,
+  JETONS_DOCUMENT,
   type LectureIa,
   MESSAGES_IA,
   blocIa,
   consigneIa,
   demanderIa,
+  objetIa,
   paiementsIa,
   reponseIa,
 } from './ia';
-import { type Lancer, MESSAGES_OCR, lancer, ocrFile, programmeAbsent } from './ocr';
-import { type AnalysePdf, analyserJustificatif, texteDesPages } from './pdf';
+import { type Lancer, MESSAGES_OCR, lancer, ocrDocument, ocrFile, programmeAbsent } from './ocr';
+import {
+  type AnalysePdf,
+  type MorceauPage,
+  analyserJustificatif,
+  pagesPdf,
+  texteDesPages,
+} from './pdf';
 
 /** Comment un justificatif est lu : au dépôt, à la demande (« Relire »), ou en rattrapage des anciens. */
 export type ModeLecture = 'depot' | 'relecture' | 'ancien';
@@ -47,6 +67,15 @@ export interface ResultatLecture {
   /** Le message à afficher après « Relire » (vide au dépôt). */
   message: string;
 }
+
+/** Ce qui a été lu dans les statuts ou la dernière liasse ; rien n'est encore enregistré. */
+export type LectureFiscale =
+  | { type: 'statuts'; lecture: LectureStatuts; moyen: MoyenLecture }
+  | { type: 'liasse'; lecture: LectureDepart; moyen: MoyenLecture };
+
+/** Pages lues au plus : une plaquette de comptes annuels contient la liasse vers la fin. */
+const PAGES_STATUTS = 60;
+const PAGES_LIASSE = 120;
 
 /**
  * Lecture des justificatifs sur le serveur : texte des PDF, factures
@@ -83,8 +112,12 @@ export class LectureService {
   /** Le texte d'une photo ou d'un PDF scanné, lu par OCR. */
   async ocr(societeId: string, fileId: string): Promise<string> {
     const f = await this.chemin(societeId, fileId);
+    return this.parOcr(fileId, () => ocrFile(this.lancer, f));
+  }
+
+  private async parOcr(fileId: string, lire: () => Promise<string>): Promise<string> {
     try {
-      return await ocrFile(this.lancer, f);
+      return await lire();
     } catch (erreur) {
       if (programmeAbsent(erreur)) throw new ErreurApi(501, 'no_ocr', MESSAGES_OCR.absent);
       this.journal.warn(
@@ -100,17 +133,31 @@ export class LectureService {
    * @param d le dossier déjà lu, pour ne pas le relire
    */
   async ia(societeId: string, fileId: string, d?: Dossier): Promise<LectureIa> {
+    let dossier = d;
+    const message = await this.parIa(societeId, fileId, async () => {
+      dossier ??= (await this.dossiers.lire(societeId)).dossier;
+      return consigneIa(
+        dossier.cfg,
+        paiementsIa(dossier.banque),
+        societeId === SOCIETE_PRINCIPALE ? ACTIVITE_PRINCIPALE : '',
+      );
+    });
+    return reponseIa(message, dossier?.banque ?? []);
+  }
+
+  /** Envoie un fichier de la société à l'IA, avec sa consigne. */
+  private async parIa(
+    societeId: string,
+    fileId: string,
+    consigne: () => Promise<string>,
+    jetons?: number,
+  ): ReturnType<typeof demanderIa> {
     if (!this.iaConfiguree) throw new ErreurIa(MESSAGES_IA.nonConfiguree, 'no_key');
     const f = await this.chemin(societeId, fileId).catch(() => {
       throw new ErreurIa(MESSAGES_IA.introuvable);
     });
-    const dossier = d ?? (await this.dossiers.lire(societeId)).dossier;
+    const texte = await consigne();
     const bloc = await blocIa(this.lancer, f);
-    const consigne = consigneIa(
-      dossier.cfg,
-      paiementsIa(dossier.banque),
-      societeId === SOCIETE_PRINCIPALE ? ACTIVITE_PRINCIPALE : '',
-    );
     const message = await demanderIa(
       {
         cle: this.configuration.iaCle,
@@ -118,12 +165,107 @@ export class LectureService {
         recuperer: (adresse, options) => this.reseau.recuperer(adresse, options),
       },
       bloc,
-      consigne,
+      texte,
+      jetons,
     );
     this.journal.log(
       `IA : ${fileId} lu (${message.usage.input_tokens} jetons en entrée, ${message.usage.output_tokens} en sortie)`,
     );
-    return reponseIa(message, dossier.banque);
+    return message;
+  }
+
+  /**
+   * Lit les statuts ou la dernière liasse d'une société et rend ce qui a été
+   * trouvé, sans rien enregistrer : c'est l'utilisateur qui vérifie et valide.
+   *
+   * Dans l'ordre : le texte du PDF, puis l'IA si elle est réglée et qu'il
+   * manque quelque chose, puis l'OCR pour des statuts scannés.
+   */
+  async lireFiscal(
+    societeId: string,
+    type: 'statuts' | 'liasse',
+    fileId: string,
+  ): Promise<LectureFiscale> {
+    const f = await this.chemin(societeId, fileId);
+    let pages: MorceauPage[][] = [];
+    if (/\.pdf$/i.test(f)) {
+      pages = await pagesPdf(
+        await this.fichiers.contenu(societeId, fileId),
+        type === 'statuts' ? PAGES_STATUTS : PAGES_LIASSE,
+      ).catch((erreur: unknown) => {
+        this.journal.warn(
+          `Lecture de ${fileId} : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+        );
+        return [];
+      });
+    }
+    return type === 'statuts'
+      ? this.lireLesStatuts(societeId, fileId, f, pages)
+      : this.lireLaLiasse(societeId, fileId, pages);
+  }
+
+  private async lireLesStatuts(
+    societeId: string,
+    fileId: string,
+    f: string,
+    pages: readonly MorceauPage[][],
+  ): Promise<LectureFiscale> {
+    const { dossier } = await this.dossiers.lire(societeId);
+    const siren = String(dossier.cfg.siret ?? '')
+      .replace(/\D/g, '')
+      .slice(0, 9);
+    const texte = texteDesPages(pages);
+    const lue = lireStatuts(texte, siren);
+    if (!statutsIncomplets(lue)) return { type: 'statuts', lecture: lue, moyen: 'texte' };
+    if (this.iaConfiguree) {
+      try {
+        const message = await this.parIa(
+          societeId,
+          fileId,
+          () => Promise.resolve(CONSIGNE_STATUTS),
+          JETONS_DOCUMENT,
+        );
+        const lecture = completerStatuts(lue, statutsDepuisIa(objetIa(message)));
+        return { type: 'statuts', lecture, moyen: 'ia' };
+      } catch (erreur) {
+        if (!(erreur instanceof ErreurIa)) throw erreur;
+        // l'IA n'est qu'un secours : sans elle, on garde ce qui a été lu
+        this.journal.warn(`IA sur ${fileId} : ${erreur.message}`);
+      }
+    }
+    // un PDF qui a du texte n'est pas un scan : l'OCR n'y trouverait rien de plus
+    if (texte.trim().length > 200) return { type: 'statuts', lecture: lue, moyen: 'texte' };
+    const scan = await this.parOcr(fileId, () =>
+      ocrDocument(this.lancer, f, (t) => !statutsIncomplets(lireStatuts(t, siren))),
+    );
+    return { type: 'statuts', lecture: lireStatuts(scan, siren), moyen: 'ocr' };
+  }
+
+  private async lireLaLiasse(
+    societeId: string,
+    fileId: string,
+    pages: readonly MorceauPage[][],
+  ): Promise<LectureFiscale> {
+    const lue = lireLiasse(pages);
+    if (!estRefus(lue)) return { type: 'liasse', lecture: lue, moyen: 'texte' };
+    let refus = lue.refus;
+    if (this.iaConfiguree) {
+      try {
+        const message = await this.parIa(
+          societeId,
+          fileId,
+          () => Promise.resolve(CONSIGNE_LIASSE),
+          JETONS_DOCUMENT,
+        );
+        const lecture = departDepuisIa(objetIa(message));
+        if (!estRefus(lecture)) return { type: 'liasse', lecture, moyen: 'ia' };
+        refus = lecture.refus;
+      } catch (erreur) {
+        if (!(erreur instanceof ErreurIa)) throw erreur;
+        this.journal.warn(`IA sur ${fileId} : ${erreur.message}`);
+      }
+    }
+    throw new ErreurApi(422, 'illisible', refus);
   }
 
   /** Ce dont le moteur a besoin pour lire un fichier rangé chez la société. */
