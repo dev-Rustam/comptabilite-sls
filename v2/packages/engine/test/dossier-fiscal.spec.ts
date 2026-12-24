@@ -157,6 +157,7 @@ describe('associés', () => {
     d = appliquer(d, ok(enregistrerAssocie(d, null, holding, '2026-06-01')).modifications);
     // les champs d'une personne ne restent pas sur une société
     expect(d.fiscal.associes?.[1]).toEqual({
+      cle: 'a2',
       genre: 'societe',
       nom: 'Holding',
       forme: 'SARL',
@@ -164,7 +165,7 @@ describe('associés', () => {
       parts: 100,
       pays: 'France',
     });
-    d = appliquer(d, [retirerAssocie(d, 0)]);
+    d = appliquer(d, ok(retirerAssocie(d, 0)).modifications);
     expect(d.fiscal.associes?.map((a) => a.nom)).toEqual(['Holding']);
   });
 

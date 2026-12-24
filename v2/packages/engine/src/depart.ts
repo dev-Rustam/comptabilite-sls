@@ -4,6 +4,7 @@
  * l'exercice d'avant. Rien n'est enregistré ici : chaque montant est proposé
  * avec sa provenance, puis validé par l'utilisateur.
  */
+import { apportsDe } from './apports';
 import { firstDataYear } from './bilan';
 import { frDate, pad } from './dates';
 import type { MorceauPdf } from './lecture';
@@ -11,7 +12,7 @@ import { NATURES_IMMO, natureImmo } from './liasse';
 import { num, r2 } from './nombres';
 import { stockValue } from './stock';
 import { cmp, eur, normTxt } from './texte';
-import type { Dossier, Ouverture, SoldeTiers } from './types';
+import type { Dossier, Ouverture, SoldeTiers, SourceFiscale } from './types';
 
 /** Les montants du bilan de départ. */
 export const CHAMPS_DEPART = [
@@ -691,23 +692,55 @@ export function proposerDepart(d: Dossier, L: LectureDepart, annee: number): Pro
   };
 }
 
+/**
+ * Une société créée pendant l'exercice le reste quand on corrige ses montants à
+ * la main, tant que rien ne montre qu'elle avait déjà une histoire (réserves,
+ * bénéfices ou pertes passés, amortissements).
+ */
+export const resteNouvelle = (
+  d: Dossier,
+  origine: SourceFiscale,
+  saisie: Readonly<Partial<Record<ChampDepart, string>>>,
+): boolean =>
+  d.ouv.nouvelle === 'oui' &&
+  origine === 'saisie' &&
+  !(['reserveLegale', 'reserves', 'ran', 'immoAmort'] as const).some((k) => num(saisie[k]));
+
+/**
+ * Les biens durables apportés à une société qui vient d'être créée : ils
+ * s'ajoutent tout seuls à l'actif, on ne les retape pas dans les immobilisations.
+ */
+export const biensAuDepart = (
+  d: Dossier,
+  origine: SourceFiscale,
+  saisie: Readonly<Partial<Record<ChampDepart, string>>>,
+): number => (resteNouvelle(d, origine, saisie) ? apportsDe(d).biens : 0);
+
 /** L'écart entre l'actif et le passif pendant la vérification, stock des fiches produits compris. */
 export function controleDepart(
   d: Dossier,
   annee: number,
   saisie: Readonly<Partial<Record<ChampDepart, string>>>,
+  origine: SourceFiscale = 'saisie',
 ): { equilibre: boolean; texte: string } {
   const champs = Object.fromEntries(
     CHAMPS_DEPART.map((k) => [k, { montant: num(saisie[k]), detail: '' }]),
   );
-  const { actif, passif } = totaux(champs, stockValue(d, `${annee - 1}-12-31`));
+  const T = totaux(champs, stockValue(d, `${annee - 1}-12-31`));
+  const biens = biensAuDepart(d, origine, saisie);
+  const actif = r2(T.actif + biens);
+  const passif = T.passif;
   const e = r2(actif - passif);
   const equilibre = Math.abs(e) < 0.01;
+  const texte = equilibre
+    ? `Ça tombe juste : ${eur(actif)} de chaque côté.`
+    : `Actif ${eur(actif)}, passif ${eur(passif)} : il reste un écart de ${eur(Math.abs(e))}.`;
   return {
     equilibre,
-    texte: equilibre
-      ? `Ça tombe juste : ${eur(actif)} de chaque côté.`
-      : `Actif ${eur(actif)}, passif ${eur(passif)} : il reste un écart de ${eur(Math.abs(e))}.`,
+    texte:
+      biens && !equilibre && num(saisie.immoBrut)
+        ? `${texte} Les biens apportés (${eur(biens)}) sont déjà comptés : ne les remets pas dans « ${libelleDepart('immoBrut')} ».`
+        : texte,
   };
 }
 

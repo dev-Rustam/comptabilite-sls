@@ -4,6 +4,7 @@
  * Chaque fonction reprend un calcul de la v1 et donne le même résultat au
  * centime près sur les mêmes données (voir les tests de non-régression).
  */
+export * from './apports';
 export * from './accueil';
 export * from './achats';
 export * from './banque';

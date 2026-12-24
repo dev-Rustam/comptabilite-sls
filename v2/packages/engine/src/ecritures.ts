@@ -120,6 +120,13 @@ function odEntries(d: Dossier, f: FiltreDate, P: Passer): void {
         r2(num(im.valeur) + tv),
       );
     }
+    // apport en nature à la création : le bien entre en face de ce que devait l'associé (compte 4561).
+    // Dans une société qui existait déjà, il est compris dans le bilan de départ.
+    if (im.apporteur && d.ouv.nouvelle === 'oui' && im.dateAcq && f(im.dateAcq)) {
+      const valeur = num(im.valeur);
+      P('OD', im.dateAcq, pc, compte, 'Apport en nature ' + lib, valeur, 0);
+      P('OD', im.dateAcq, pc, '45611', 'Apport en nature ' + lib, 0, valeur);
+    }
     plan(im).forEach((r) => {
       const fin = r.y + '-12-31';
       const dd =

@@ -34,6 +34,7 @@ import { ErreurApi, appel, cheminSociete, envoyerFichier } from '@/lib/client/ap
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { QuiAApporte } from './apports';
 import {
   FenetreAssocie,
   FenetreCapital,
@@ -41,7 +42,6 @@ import {
   FenetreDepart,
   FenetreNouvelle,
   FenetreStatuts,
-  TableAssocies,
 } from './bilan-liasse-fenetres';
 import { FenetreFiliale, FenetreQuestion, TableFiliales, TableauxLiasse } from './liasse';
 
@@ -56,6 +56,8 @@ const MESSAGES = {
   verifier: 'Voici ce qui a été lu. Vérifie, corrige si besoin, puis enregistre.',
   verifierIa: "Voici ce que l'IA a lu dans ta liasse : compare chaque montant avant d'enregistrer.",
   main: "Recopie les montants du dernier bilan. Laisse vide ce qui n'y est pas.",
+  mainNouvelle:
+    "Ce que ta société avait le jour de sa création : son capital, et l'argent déjà en banque ou encore attendu.",
 } as const;
 
 /** Ce que rend `POST …/dossier-fiscal/lire`. */
@@ -239,7 +241,7 @@ export function DossierFiscal({ liasse }: { liasse: boolean }) {
       tiers: d.ouv.tiers ?? [],
       reponses: [],
       doc: null,
-      conseil: MESSAGES.main,
+      conseil: d.ouv.nouvelle === 'oui' ? MESSAGES.mainNouvelle : MESSAGES.main,
     });
   const ouvrirDepart = (): void => {
     if (d.ouv.nouvelle === 'oui') setOuverte({ nom: 'nouvelle' });
@@ -252,7 +254,7 @@ export function DossierFiscal({ liasse }: { liasse: boolean }) {
 
   const lien = (
     texte: string,
-    onglet: 'societe' | 'banque' | 'comptabilite' | 'ventes' | 'achats',
+    onglet: 'societe' | 'banque' | 'comptabilite' | 'ventes' | 'achats' | 'stock',
     ...suite: string[]
   ): ReactNode => (
     <Button asChild size="sm" variant="outline">
@@ -262,6 +264,7 @@ export function DossierFiscal({ liasse }: { liasse: boolean }) {
   const faire = (p: PointFiscal): ReactNode => {
     if (p.action === 'infos') return lien(p.rempli ? 'Voir' : 'Compléter', 'societe');
     if (p.action === 'banque') return p.rempli ? null : lien('Ouvrir la banque', 'banque');
+    if (p.action === 'stock') return p.rempli ? null : lien('Ouvrir le stock', 'stock');
     if (p.action === 'bilan') return lien('Voir le bilan', 'comptabilite');
     if (p.action === 'clients') return lien(p.rempli ? 'Voir' : 'Compléter', 'ventes', 'comptes');
     if (p.action === 'fournisseurs')
@@ -459,11 +462,10 @@ export function DossierFiscal({ liasse }: { liasse: boolean }) {
             )}
           </div>
           {associes.length ? (
-            <TableAssocies
-              associes={associes}
-              parts={num(d.fiscal.parts)}
+            <QuiAApporte
               ouvrir={peut ? (rang) => setOuverte({ nom: 'associe', rang }) : undefined}
               nom="liste-associes"
+              liasse
             />
           ) : (
             <p className="aide m-0">

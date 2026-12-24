@@ -22,6 +22,10 @@ export function appliquer(d: Dossier, M: readonly Modification[]): Dossier {
       (n as unknown as Record<string, unknown[]>)[m.collection] = n[m.collection].map((x) =>
         x.id === m.id ? { ...x, ...m.donnees } : x,
       );
+    } else {
+      (n as unknown as Record<string, unknown[]>)[m.collection] = n[m.collection].filter(
+        (x) => x.id !== m.id,
+      );
     }
   }
   return n;

@@ -23,6 +23,8 @@ export interface LectureStatuts {
   /** Fin du premier exercice, AAAA-MM-JJ. */
   premierExercice: string;
   associes: Associe[];
+  /** Un associé a apporté un bien (apport en nature), et pas seulement de l'argent. */
+  apportNature?: true;
 }
 
 const statutsVides = (): LectureStatuts => ({
@@ -321,6 +323,20 @@ function repartir(t: string, associes: Associe[], total: number | null): void {
   });
 }
 
+/** Les statuts chiffrent un apport en nature (« Apports en nature : néant » ne compte pas). */
+function parleApportNature(n: string): boolean {
+  const montant = new RegExp(`(?:${NOMBRE})\\)?\\s*(?:€|euros?\\b|eur\\b)`);
+  return [...n.matchAll(/\bapports?(?: \w+){0,3} en nature\b/g)].some((m) => {
+    const avant = n.slice(Math.max(0, m.index - 30), m.index);
+    const apres = n.slice(m.index + m[0].length, m.index + m[0].length + 250);
+    return (
+      !/\b(?:aucun|pas d'|sans|neant)\s*$/.test(avant) &&
+      !/^\W*(?:neant|aucun|il n'(?:est|a ete) )/.test(apres) &&
+      montant.test(apres)
+    );
+  });
+}
+
 /**
  * Lit des statuts à partir de leur texte.
  *
@@ -337,6 +353,7 @@ export function lireStatuts(texte: string, sirenPropre = ''): LectureStatuts {
   Object.assign(S, lireParts(t), lireCloture(t));
   S.associes = [...lireSocietes(t, sirenPropre), ...lirePersonnes(t)];
   repartir(t, S.associes, S.parts);
+  if (parleApportNature(n)) S.apportNature = true;
   return S;
 }
 
@@ -344,7 +361,7 @@ export function lireStatuts(texte: string, sirenPropre = ''): LectureStatuts {
 
 /** Ce qu'on demande à l'IA de sortir de statuts. */
 export const CONSIGNE_STATUTS = `Tu lis les statuts d'une société française. Réponds UNIQUEMENT par un objet JSON, sans texte autour :
-{"forme":"SAS, SASU, SARL, EURL, SCI, SNC ou SA, sinon ''","capital":nombre en euros ou null,"nature":"parts" ou "actions","parts":nombre total de parts ou d'actions ou null,"cloture":"jour de clôture de l'exercice au format MM-JJ, sinon ''","premier_exercice":"date de fin du premier exercice au format AAAA-MM-JJ, sinon ''","associes":[{"genre":"personne" ou "societe","titre":"M" ou "MME" ou "","nom":"nom de famille, ou dénomination de la société associée","prenom":"","nom_usage":"","naissance":"AAAA-MM-JJ ou ''","naissance_dep":"numéro du département de naissance ou ''","naissance_commune":"","naissance_pays":"","forme":"forme juridique de la société associée ou ''","siren":"9 chiffres ou ''","parts":nombre de parts ou d'actions de cet associé ou null,"numero":"numéro dans la rue ou ''","voie":"rue sans le numéro ou ''","cp":"","commune":"","pays":""}]}
+{"forme":"SAS, SASU, SARL, EURL, SCI, SNC ou SA, sinon ''","capital":nombre en euros ou null,"nature":"parts" ou "actions","parts":nombre total de parts ou d'actions ou null,"cloture":"jour de clôture de l'exercice au format MM-JJ, sinon ''","premier_exercice":"date de fin du premier exercice au format AAAA-MM-JJ, sinon ''","apport_en_nature":true si un associé apporte un bien (véhicule, matériel, stock, fonds…) et pas seulement de l'argent, sinon false,"associes":[{"genre":"personne" ou "societe","titre":"M" ou "MME" ou "","nom":"nom de famille, ou dénomination de la société associée","prenom":"","nom_usage":"","naissance":"AAAA-MM-JJ ou ''","naissance_dep":"numéro du département de naissance ou ''","naissance_commune":"","naissance_pays":"","forme":"forme juridique de la société associée ou ''","siren":"9 chiffres ou ''","parts":nombre de parts ou d'actions de cet associé ou null,"numero":"numéro dans la rue ou ''","voie":"rue sans le numéro ou ''","cp":"","commune":"","pays":""}]}
 Ne mets dans "associes" que les associés ou actionnaires, pas les dirigeants qui n'ont pas de parts. Recopie seulement ce qui est écrit : si une information n'est pas dans le document, laisse '' ou null, n'invente rien.`;
 
 const chaine = (v: unknown, max = 200): string =>
@@ -373,6 +390,7 @@ export function statutsDepuisIa(o: Readonly<Record<string, unknown>>): LectureSt
     parts: positif(o.parts),
     cloture: enJourMois(o.cloture),
     premierExercice: enDate(o.premier_exercice),
+    ...(o.apport_en_nature === true ? { apportNature: true as const } : {}),
     associes: A.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
       .slice(0, 100)
       .map((x) => {
@@ -427,5 +445,6 @@ export function completerStatuts(a: LectureStatuts, b: LectureStatuts): LectureS
     cloture: a.cloture || b.cloture,
     premierExercice: a.premierExercice || b.premierExercice,
     associes,
+    ...(a.apportNature || b.apportNature ? { apportNature: true as const } : {}),
   };
 }
