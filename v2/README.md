@@ -233,6 +233,9 @@ données inventées :
     saisie.
 13. **Journal de sécurité** : effacé au bout de 12 mois (recommandation de la CNIL sur la
     journalisation : entre six mois et un an).
+14. **Facture UBL avec la TVA dans deux monnaies** : le montant lu est celui de la monnaie de la
+    facture. La v1 lisait toujours le premier écrit, parfois dans la mauvaise monnaie. Si aucun
+    n'est dans la monnaie de la facture, le premier est gardé, comme en v1.
 
 ## Le site (`apps/web`)
 
@@ -354,8 +357,8 @@ vraie facture à côté de sa ventilation : vendeur, client, lignes, TVA, totaux
 - Le moteur lit le fichier en entier (`facture-lisible.ts`) et le dessine en PDF
   (`pdf/facture-lisible.ts`) ; rien n'est recalculé, on montre ce qui est écrit. Les montants de la
   comptabilité viennent toujours de la lecture de la v1, et un test compare les deux.
-- Écart connu, repris de la v1 : si une facture UBL donne sa TVA dans deux monnaies, la comptabilité
-  retient la première écrite, alors que la version lisible montre celle de la monnaie de la facture.
+- Si une facture donne sa TVA dans deux monnaies, la comptabilité et la version lisible prennent
+  toutes les deux celle de la monnaie de la facture.
 - L'API le sert à la demande : `GET /fichiers/:id/lisible`, avec les mêmes droits que le fichier. Un
   XML qui n'est pas une facture est servi tel quel, en texte.
 - Le fichier d'origine n'est jamais modifié : « Télécharger le fichier d'origine (XML) » rend celui
