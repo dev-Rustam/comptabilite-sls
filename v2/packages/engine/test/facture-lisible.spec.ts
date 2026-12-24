@@ -9,7 +9,7 @@ import {
   r2,
 } from '../src';
 import { CII_COMPLETE, UBL_COMPLETE } from './factures-completes';
-import { FACTURES_XML } from './v1/factures-xml';
+import { FACTURES_UBL_TVA_AUTRE_MONNAIE, FACTURES_XML } from './v1/factures-xml';
 
 /** Une feuille d'essai : elle note les textes écrits, page par page. */
 function feuille(): { nouveau: FabriquePdf; pages: string[][]; positions: number[] } {
@@ -88,6 +88,7 @@ describe('lire une facture électronique en entier', () => {
     let avecHt = 0;
     for (const { nom, xml } of [
       ...FACTURES_XML,
+      ...FACTURES_UBL_TVA_AUTRE_MONNAIE,
       { nom: 'UBL complète', xml: UBL_COMPLETE },
       { nom: 'CII complète', xml: CII_COMPLETE },
     ]) {
@@ -111,13 +112,9 @@ describe('lire une facture électronique en entier', () => {
         avecHt++;
       }
       expect(lu('Total TTC'), nom).toBe(compta.ttc);
-      if (nom === 'UBL complète') {
-        // Écart connu, repris de la v1 : quand une facture UBL donne sa TVA dans deux
-        // monnaies, la comptabilité retient la première, ici en dollars. La version
-        // lisible montre celle de la facture (la v1 fait ce choix, mais en CII seulement).
-        expect(compta.tva).toBe(99.99);
-        expect(lu('Total TVA')).toBe(41);
-      } else if (lu('Total TVA') != null) expect(lu('Total TVA'), nom).toBe(compta.tva);
+      if (lu('Total TVA') != null) expect(lu('Total TVA'), nom).toBe(compta.tva);
+      // sa TVA est d'abord donnée en dollars (99,99) : les deux lisent celle en euros
+      if (nom === 'UBL complète') expect(compta.tva).toBe(41);
       vues++;
     }
     expect(vues).toBeGreaterThan(6);
