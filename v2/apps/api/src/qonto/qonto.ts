@@ -1,5 +1,13 @@
 import { posix } from 'node:path';
-import { type Dossier, type Modification, modifier, regler, remplacer } from '@compta/engine';
+import {
+  type Dossier,
+  ERREUR_LECTURE,
+  type Modification,
+  autreMonnaie,
+  modifier,
+  regler,
+  remplacer,
+} from '@compta/engine';
 
 /**
  * Synchronisation Qonto : le calcul, repris ligne à ligne de la v1
@@ -7,7 +15,8 @@ import { type Dossier, type Modification, modifier, regler, remplacer } from '@c
  *
  * La v1 lisait Qonto et changeait ses données au fil de l'eau. Ici, tout ce
  * que Qonto a répondu est lu d'abord ; ce fichier dit ensuite ce qu'il faut
- * changer dans le dossier. Même ordre, mêmes règles, mêmes messages.
+ * changer dans le dossier. Même ordre, mêmes règles, mêmes messages, sauf pour
+ * une facture qui n'est pas en euros : la v1 prenait ses montants pour des euros.
  */
 
 // ───────────── ce que Qonto envoie (seuls les champs utilisés) ─────────────
@@ -37,8 +46,14 @@ export interface OperationQonto {
   attachment_ids?: string[] | null;
 }
 
-/** Un montant Qonto : un nombre, ou `{ value, currency }`. */
-type MontantQonto = number | string | { value?: number | string } | null | undefined;
+/**
+ * Un montant de facture. D'après la documentation de Qonto (« List supplier
+ * invoices ») : `{ value: "22.10", currency: "EUR" }`, ou `null` si Qonto ne le
+ * connaît pas. La v1 acceptait aussi un nombre seul ; sans monnaie, il est pris
+ * pour des euros.
+ */
+type MontantQonto =
+  number | string | { value?: number | string; currency?: string | null } | null | undefined;
 
 export interface FactureQonto {
   id: string;
@@ -169,6 +184,10 @@ export function parisDate(iso: string | null | undefined): string {
 const amt = (v: MontantQonto): number | null =>
   v == null ? null : r2(typeof v === 'object' ? v.value : v);
 
+/** La monnaie d'un montant, si ce n'est pas l'euro (vide : il est en euros). */
+const monnaieDe = (v: MontantQonto): string =>
+  v != null && typeof v === 'object' ? autreMonnaie(v.currency) : '';
+
 /** Type annoncé par Qonto → extension du fichier gardé. */
 const EXT: Readonly<Record<string, string>> = {
   'application/xml': '.xml',
@@ -266,6 +285,102 @@ function ecarts(
     if (Object.keys(change).length) liste.push(modifier(collection, id, change));
   }
   return liste;
+}
+
+// ───────────── une facture dans une autre monnaie (écart voulu avec la v1) ─────────────
+
+/** La monnaie d'une facture, si un de ses montants n'est pas en euros (vide : elle est en euros). */
+const monnaieFacture = (s: FactureQonto): string =>
+  [s.total_amount, s.total_tax_amount, s.total_amount_excluding_taxes]
+    .map(monnaieDe)
+    .find(Boolean) ?? '';
+
+/**
+ * Vrai si la fiche a déjà des montants en euros, à ne pas effacer : tapés à la
+ * main, ou repris du paiement. Faux si ce sont encore ceux de Qonto, dans
+ * l'autre monnaie (fiche enregistrée avant cette correction, ou relue).
+ */
+const dejaEnEuros = (p: Fiche, s: FactureQonto): boolean =>
+  p.status === 'lue' &&
+  // une fiche pas encore reliée à cette facture vient d'une opération, toujours en euros
+  (p.qontoInvoiceId !== s.id ||
+    r2(p.ttc) !== amt(s.total_amount) ||
+    (!!p.devise && p.fiable === true));
+
+/**
+ * Ce qui change dans la fiche d'une facture qui n'est pas en euros : ses
+ * montants restent vides, à taper en euros. Aucun taux de change n'est deviné.
+ */
+function champsEnMonnaie(
+  s: FactureQonto,
+  monnaie: string,
+  p: Fiche | undefined,
+): Record<string, unknown> {
+  // un paiement de 1 200 € n'est pas celui d'une facture de 1 200 USD
+  const commun = { devise: monnaie, montants: [] };
+  if (p && dejaEnEuros(p, s)) {
+    const { ht, tva, ttc, status, fiable } = p;
+    // si la monnaie n'était pas encore connue, la fiche est à vérifier une fois
+    return { ...commun, ht, tva, ttc, status, err: '', fiable: p.devise ? fiable : false };
+  }
+  // (un total absent vaut 0, comme en v1 : il n'est pas montré)
+  const total = (monnaieDe(s.total_amount) === monnaie && amt(s.total_amount)) || null;
+  return {
+    ...commun,
+    ht: null,
+    tva: null,
+    ttc: null,
+    status: 'a_saisir',
+    err: ERREUR_LECTURE.monnaie(monnaie, total),
+    fiable: false,
+  };
+}
+
+/** Une facture que la synchronisation ne prend pas. */
+const ecartee = (s: FactureQonto): boolean =>
+  ['discarded', 'rejected'].includes(s.status as string) || !!s.is_attachment_non_financial;
+
+/** Les opérations que Qonto rapproche de plusieurs factures à la fois. */
+function operationsPartagees(factures: readonly FactureQonto[]): Set<string> {
+  const vues = new Set<string>();
+  const partagees = new Set<string>();
+  for (const s of factures) {
+    if (ecartee(s)) continue;
+    for (const id of new Set((s.matched_transactions || []).map((m) => m.transaction_id ?? '')))
+      (vues.has(id) ? partagees : vues).add(id);
+  }
+  return partagees;
+}
+
+/**
+ * Ce qui a été payé, en euros, pour une facture rattachée à ses paiements.
+ * `null` au moindre doute : un paiement inconnu ici, ou qui sert à autre chose.
+ *
+ * @param lignes l'identifiant de chaque ligne de banque, par opération Qonto
+ */
+function payeEnEuros(
+  p: Fiche,
+  s: FactureQonto,
+  banque: ReadonlyMap<string, Fiche>,
+  lignes: ReadonlyMap<string, string>,
+  partagees: ReadonlySet<string>,
+): number | null {
+  if (!p.bankId) return null;
+  const ids = new Set([p.bankId as string]);
+  for (const { transaction_id: t = '' } of s.matched_transactions || []) {
+    if (partagees.has(t)) return null;
+    ids.add(lignes.get(t) ?? '');
+  }
+  let total = 0;
+  for (const id of ids) {
+    const b = banque.get(id);
+    const justif = b?.justif as { pieceId?: string } | null | undefined;
+    if (!b || (justif && justif.pieceId !== p.id)) return null;
+    total += Number(b.montant);
+  }
+  // un achat sort du compte, un avoir y revient
+  const paye = r2(s.is_credit_note ? total : -total);
+  return paye > 0 ? paye : null;
 }
 
 /**
@@ -388,9 +503,9 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
         throw Object.assign(new Error(q.erreurFactures.message), {
           status: q.erreurFactures.status,
         });
+      const partagees = operationsPartagees(q.factures ?? []);
       for (const s of q.factures ?? []) {
-        if (['discarded', 'rejected'].includes(s.status as string) || s.is_attachment_non_financial)
-          continue;
+        if (ecartee(s)) continue;
         const existing = [...pieces.entries()].find(
           ([, p]) =>
             p.qontoInvoiceId === s.id ||
@@ -399,6 +514,7 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
         const ttc = amt(s.total_amount);
         const tva = amt(s.total_tax_amount);
         const ht = amt(s.total_amount_excluding_taxes);
+        const monnaie = monnaieFacture(s);
         const info = {
           qontoInvoiceId: s.id,
           fournisseur: String(s.supplier_name || s.issuer_name || '').slice(0, 80),
@@ -413,6 +529,12 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
           fiable: ttc != null,
           status: ttc != null ? 'lue' : 'a_saisir',
           err: ttc != null ? '' : MESSAGES_QONTO.montantAbsent,
+          ...(monnaie
+            ? champsEnMonnaie(s, monnaie, existing?.[1])
+            : // la monnaie a été corrigée dans Qonto : la facture est en euros
+              existing?.[1].devise
+              ? { devise: '' }
+              : {}),
         };
         let pid: string;
         if (existing) {
@@ -461,6 +583,11 @@ export function passageQonto(d: Dossier, q: DonneesQonto, outils: OutilsQonto): 
             }
           }
         }
+        // les montants manquent encore, mais ce qui a été payé est en euros : repris, à vérifier
+        const f = pieces.get(pid) as Fiche;
+        const paye =
+          monnaie && f.status === 'a_saisir' ? payeEnEuros(f, s, banque, byQ, partagees) : null;
+        if (paye != null) pieces.set(pid, { ...f, ttc: paye, ht: paye, status: 'lue', err: '' });
       }
     } catch (e) {
       const erreur = e as { status?: number; message?: string };
