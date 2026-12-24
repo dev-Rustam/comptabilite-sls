@@ -6,6 +6,7 @@
  * ou à réviser reste compté dans la comptabilité et la TVA.
  */
 import { inYear } from './dates';
+import { autreMonnaie } from './lecture';
 import {
   modifier,
   regler,
@@ -91,7 +92,12 @@ export function suiviPiece(p: Piece): SuiviLu {
   const A: string[] = [];
   if (p.status === 'erreur' || p.status === 'a_saisir') A.push(p.err || 'À compléter');
   else if (p.status === 'lue') {
-    if (p.fiable === false) A.push('Lecture à vérifier');
+    if (p.fiable === false) {
+      const monnaie = autreMonnaie(p.devise);
+      A.push(
+        monnaie ? `Facture en ${monnaie} : vérifie les montants en euros` : 'Lecture à vérifier',
+      );
+    }
     if (p.ttc == null) A.push('Montant manquant');
   }
   return lire(p.suivi, A, p.status === 'a_lire');

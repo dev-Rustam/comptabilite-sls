@@ -6,6 +6,7 @@
 import { num, r2 } from './nombres';
 import { CATS } from './plan-comptable';
 import { decodeur } from './plateforme';
+import { montantEnMonnaie } from './texte';
 import type { Piece } from './types';
 import { parseXml, xmlTexte, xmlTous, type XmlElement } from './xml';
 
@@ -251,6 +252,7 @@ export interface FactureElectronique {
   ht: number;
   tva: number;
   ttc: number;
+  /** Code de la monnaie de la facture (EUR, USD…) : c'est celle des trois montants. */
   devise: string;
   /** vente si le vendeur est la société, sinon achat (ou avoir reçu). */
   sens: 'vente' | 'achat' | 'avoir';
@@ -432,25 +434,58 @@ export async function rawPdfXml(
 /** Ce que la lecture écrit dans la fiche d'un justificatif. */
 export type LecturePiece = Partial<Omit<Piece, 'id'>>;
 
-/** Fiche d'un justificatif lu dans une facture électronique. */
-export const fromEInvoice = (e: FactureElectronique, how: string): LecturePiece => ({
-  status: 'lue',
-  err: '',
-  sens: e.sens,
-  fournisseur: String(e.sens === 'vente' ? e.client : e.fournisseur).slice(0, 80),
-  numero: String(e.numero || '').slice(0, 40),
-  date: e.date,
-  echeance: e.echeance || '',
-  ht: e.ht,
-  tva: e.tva,
-  ttc: e.ttc,
-  description: 'Facture électronique ' + e.format,
-  categorie: '',
-  fiable: true,
-  par: how,
-  texte: (e.fournisseur + ' ' + e.client + ' ' + e.numero).toLowerCase(),
-  montants: [e.ttc, e.ht].filter((v) => v != null),
-});
+/**
+ * La monnaie d'une facture électronique, si ce n'est pas l'euro (vide : elle
+ * est en euros). Ses montants ne doivent alors pas entrer tels quels dans les
+ * comptes. Ajouté par la v2 : la v1 les prenait pour des euros.
+ */
+export const autreMonnaie = (devise: string | null | undefined): string => {
+  const code = String(devise || '')
+    .trim()
+    .toUpperCase()
+    .slice(0, 10);
+  return code === 'EUR' ? '' : code;
+};
+
+/**
+ * Fiche d'un justificatif lu dans une facture électronique. Une facture dans
+ * une autre monnaie que l'euro garde ses montants vides, à taper en euros :
+ * aucun taux de change n'est deviné (écart voulu avec la v1).
+ */
+export const fromEInvoice = (e: FactureElectronique, how: string): LecturePiece => {
+  const monnaie = autreMonnaie(e.devise);
+  return {
+    status: 'lue',
+    err: '',
+    sens: e.sens,
+    fournisseur: String(e.sens === 'vente' ? e.client : e.fournisseur).slice(0, 80),
+    numero: String(e.numero || '').slice(0, 40),
+    date: e.date,
+    echeance: e.echeance || '',
+    ht: e.ht,
+    tva: e.tva,
+    ttc: e.ttc,
+    description: 'Facture électronique ' + e.format,
+    categorie: '',
+    fiable: true,
+    par: how,
+    texte: (e.fournisseur + ' ' + e.client + ' ' + e.numero).toLowerCase(),
+    montants: [e.ttc, e.ht].filter((v) => v != null),
+    ...(monnaie
+      ? {
+          status: 'a_saisir',
+          err: ERREUR_LECTURE.monnaie(monnaie, e.ttc),
+          ht: null,
+          tva: null,
+          ttc: null,
+          fiable: false,
+          // un paiement de 1 200 € n'est pas celui d'une facture de 1 200 USD
+          montants: [],
+          devise: monnaie,
+        }
+      : {}),
+  };
+};
 
 /** Comment un justificatif a été lu. */
 export const LU_PAR = {
@@ -470,6 +505,8 @@ export const ERREUR_LECTURE = {
   sansMontant: 'Montant non trouvé : tape-le',
   ocr: (message: string): string => message + ' : tape le montant',
   ia: "Montant non trouvé par l'IA",
+  monnaie: (monnaie: string, ttc: number): string =>
+    `Facture en ${monnaie} (${montantEnMonnaie(ttc, monnaie)} TTC) : tape HT, TVA et TTC en euros`,
 } as const;
 
 /**

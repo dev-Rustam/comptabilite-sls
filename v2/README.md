@@ -108,6 +108,16 @@ Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
 10. **Numéro d'une facture lue** : un mot ou une date n'est plus pris pour un numéro. La v1 lisait
     souvent « Date » ou « Client » : deux factures du même modèle avaient alors le même numéro, et
     la seconde était refusée à l'import. Sans numéro sûr, il reste vide.
+11. **Facture électronique dans une autre monnaie que l'euro** : ses montants ne sont plus pris
+    pour des euros (la v1 enregistrait 1 200 USD comme 1 200 €, sans rien dire). Aucun taux de
+    change n'est deviné.
+    - **Justificatif** : les montants restent vides, et le document est « À réviser » avec un
+      message qui donne la monnaie, le total écrit sur la facture, et demande les montants en euros.
+      Déposé depuis un paiement, il prend le montant payé en euros et reste à vérifier.
+    - **Import de ventes** : la facture n'est créée qu'une fois son HT et sa TVA tapés en euros,
+      dans un encadré affiché après l'import. Si tu quittes la page avant, il faut refaire l'import.
+    - Un justificatif enregistré par la v1 avec de mauvais montants n'est pas corrigé tout seul :
+      « Relire » vide ses montants et les redemande en euros. Une vente se corrige avec « Modifier ».
 
 ## L'API (`apps/api`)
 
@@ -402,7 +412,8 @@ vraie facture à côté de sa ventilation : vendeur, client, lignes, TVA, totaux
 
 - Le moteur lit le fichier en entier (`facture-lisible.ts`) et le dessine en PDF
   (`pdf/facture-lisible.ts`) ; rien n'est recalculé, on montre ce qui est écrit. Les montants de la
-  comptabilité viennent toujours de la lecture de la v1, et un test compare les deux.
+  comptabilité viennent toujours de la lecture de la v1, et un test compare les deux. Si la facture
+  n'est pas en euros, la version lisible montre sa monnaie, et la comptabilité demande les euros.
 - Si une facture donne sa TVA dans deux monnaies, la comptabilité et la version lisible prennent
   toutes les deux celle de la monnaie de la facture.
 - L'API le sert à la demande : `GET /fichiers/:id/lisible`, avec les mêmes droits que le fichier. Un
@@ -546,7 +557,8 @@ schéma PostgreSQL `parcours` et la base Redis n° 13 sont remis à zéro
 10. **Classement des opérations bancaires** : il se fait dans Banque, sur la ligne même (la v1
     renvoyait à Justificatifs).
 11. **Import de ventes** : quand un numéro est déjà pris, l'écran montre la facture qui le porte
-    (même sur une autre période) et propose d'importer quand même, avec un numéro provisoire.
+    (même sur une autre période) et propose d'importer quand même, avec un numéro provisoire. Quand
+    une facture électronique n'est pas en euros, l'écran demande son HT et sa TVA en euros.
 12. **Détails d'affichage** : les mois se trient dans l'ordre du calendrier ; les lignes de
     total gardent une marge sur téléphone ; les cookies de session sont `Secure`, donc le site
     s'ouvre en HTTPS, ou sur `http://localhost` avec Chrome, Edge ou Firefox.

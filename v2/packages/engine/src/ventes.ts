@@ -5,6 +5,7 @@
 import { addDays, frDate, inQ, inYear, pad } from './dates';
 import type { Entreprise } from './entreprise';
 import {
+  autreMonnaie,
   numeroVraisemblable,
   parseEInvoice,
   type FactureElectronique,
@@ -21,7 +22,7 @@ import {
 import { num, r2, type Nombre } from './nombres';
 import type { Etiquette } from './social';
 import { stockAt } from './stock';
-import { eur, normTxt } from './texte';
+import { eur, montantEnMonnaie, normTxt } from './texte';
 import { sansVentilation } from './plan-comptable';
 import { invT, type TotauxVente } from './totaux';
 import { champsGardes, messagesVentilation } from './ventilation';
@@ -812,26 +813,23 @@ export function ventesDuCsv(texte: string, aujourdhui: string): FactureImportee[
 export const estCsvVentes = (nom: string, type: string): boolean =>
   /\.csv$/i.test(nom) || type === 'text/csv';
 
-/** La facture de vente tirée d'une facture électronique (XML, ou XML dans un PDF). */
+/** Ce qu'une facture électronique dit d'une vente, sans ses montants. */
+const venteSansMontants = (e: FactureElectronique, fichier: FichierJoint): VenteLue => ({
+  numero: e.numero,
+  date: e.date,
+  echeance: e.echeance,
+  client: e.client,
+  clientSiret: String(e.clientSiren || '').replace(/\D/g, ''),
+  fichier,
+});
+
+/** La facture de vente tirée d'une facture électronique en euros (XML, ou XML dans un PDF). */
 export const venteDeFactureElectronique = (
   e: FactureElectronique,
   fichier: FichierJoint,
   aujourdhui: string,
 ): FactureImportee =>
-  saleDoc(
-    {
-      numero: e.numero,
-      date: e.date,
-      echeance: e.echeance,
-      client: e.client,
-      clientSiret: String(e.clientSiren || '').replace(/\D/g, ''),
-      ht: e.ht,
-      tva: e.tva,
-      ttc: e.ttc,
-      fichier,
-    },
-    aujourdhui,
-  );
+  saleDoc({ ...venteSansMontants(e, fichier), ht: e.ht, tva: e.tva, ttc: e.ttc }, aujourdhui);
 
 /**
  * La facture de vente tirée de la lecture d'un PDF ou d'une photo. Si le
@@ -868,6 +866,41 @@ export const venteDeLecture = (
         aujourdhui,
       );
 
+/**
+ * Une facture de vente dans une autre monnaie que l'euro (v2). Elle n'est pas
+ * enregistrée tant que ses montants en euros ne sont pas tapés : aucun taux de
+ * change n'est deviné. La v1 prenait ses montants pour des euros.
+ */
+export interface VenteEnMonnaie {
+  /** Ce qui est lu sur la facture, sans ses montants. */
+  lue: VenteLue;
+  /** Le code de sa monnaie (USD, CHF…). */
+  monnaie: string;
+  /** Ses montants dans cette monnaie (`null` : lue par le serveur, qui ne les garde pas). */
+  montants: TotauxVente | null;
+}
+
+/** La facture à compléter en euros, si une lecture en a trouvé une dans une autre monnaie. */
+function venteEnMonnaie(
+  e: FactureElectronique | null,
+  r: LecturePiece | null,
+  fichier: FichierJoint,
+): VenteEnMonnaie | null {
+  const monnaie = autreMonnaie(e ? e.devise : r?.devise);
+  if (!monnaie) return null;
+  return e
+    ? {
+        lue: venteSansMontants(e, fichier),
+        monnaie,
+        montants: { ht: e.ht, tva: e.tva, ttc: e.ttc },
+      }
+    : {
+        lue: { numero: r?.numero, date: r?.date, echeance: r?.echeance, fichier },
+        monnaie,
+        montants: null,
+      };
+}
+
 /** Un fichier choisi pour l'import des ventes. */
 export interface FichierVente {
   nom: string;
@@ -891,15 +924,17 @@ export interface OutilsVentes<F extends FichierVente> {
  * Lit les fichiers choisis pour l'import des ventes, dans l'ordre : un CSV
  * donne une facture par ligne ; un XML ou un PDF contenant une facture
  * électronique donne ses montants exacts ; tout autre PDF ou photo est lu
- * comme un justificatif.
+ * comme un justificatif. Une facture dans une autre monnaie que l'euro est mise
+ * à part (`enMonnaie`), en attendant ses montants en euros.
  */
 export async function lireVentes<F extends FichierVente>(
   d: Dossier,
   fichiers: readonly F[],
   outils: OutilsVentes<F>,
   aujourdhui: string,
-): Promise<{ docs: FactureImportee[]; bad: number }> {
+): Promise<{ docs: FactureImportee[]; bad: number; enMonnaie: VenteEnMonnaie[] }> {
   const docs: FactureImportee[] = [];
+  const enMonnaie: VenteEnMonnaie[] = [];
   let bad = 0;
   for (const f of fichiers) {
     if (estCsvVentes(f.nom, f.type)) {
@@ -923,13 +958,13 @@ export async function lireVentes<F extends FichierVente>(
       const x = await outils.xmlDuPdf(f);
       if (x) e = parseEInvoice(x, d.cfg.siret);
     }
-    docs.push(
-      e
-        ? venteDeFactureElectronique(e, fichier, aujourdhui)
-        : venteDeLecture(await outils.lire(f, fichier), fichier, aujourdhui),
-    );
+    const r = e ? null : await outils.lire(f, fichier);
+    const attente = venteEnMonnaie(e, r, fichier);
+    if (attente) enMonnaie.push(attente);
+    else if (e) docs.push(venteDeFactureElectronique(e, fichier, aujourdhui));
+    else if (r) docs.push(venteDeLecture(r, fichier, aujourdhui));
   }
-  return { docs, bad };
+  return { docs, bad, enMonnaie };
 }
 
 /** Ce que l'import des ventes ajoute. */
@@ -993,7 +1028,11 @@ export function importVentes(
 }
 
 /** Pourquoi une facture n'a pas été importée, en clair. */
-export function raisonRefus({ lue, existante }: VenteRefusee, y: number, q: number): string {
+export function raisonRefus(
+  { lue, existante }: { lue: Pick<VenteLue, 'numero'>; existante?: Facture },
+  y: number,
+  q: number,
+): string {
   const n = `n° ${lue.numero}`;
   if (!existante) return `Le ${n} est en double dans les fichiers choisis.`;
   const ou = !inQ(existante.date, y, q)
@@ -1012,6 +1051,52 @@ export const importerQuandMeme = (
   hasard: () => number = Math.random,
 ): ImportVentes => importVentes(d, [{ ...r.lue, numero: '' }], aujourdhui, hasard);
 
-/** Message de fin de l'import des ventes. */
-export const messageImportVentes = (ok: number, skip: number, bad: number): string =>
-  `${ok} facture${ok > 1 ? 's' : ''} importée${ok > 1 ? 's' : ''}${skip ? ' · ' + skip + ' déjà présente' + (skip > 1 ? 's' : '') : ''}${bad ? ' · ' + bad + ' fichier' + (bad > 1 ? 's' : '') + ' non reconnu' + (bad > 1 ? 's' : '') : ''}. Vérifie le client et les montants.`;
+/**
+ * Importe une facture dans une autre monnaie, une fois ses montants tapés en
+ * euros. Si son numéro est déjà pris, elle est rendue dans `refusees`, comme
+ * les autres, avec ses montants en euros.
+ */
+export function importerEnEuros(
+  d: Dossier,
+  v: VenteEnMonnaie,
+  saisie: { ht: string; tva: string },
+  aujourdhui: string,
+  hasard: () => number = Math.random,
+): { ok: true; import: ImportVentes } | { ok: false; message: string } {
+  if (!/\d/.test(saisie.ht)) return { ok: false, message: 'Tape le montant HT en euros' };
+  if (!/\d/.test(saisie.tva))
+    return { ok: false, message: "Tape la TVA en euros (0 s'il n'y en a pas)" };
+  const { ht, tva, ttc } = totalEnEuros(saisie);
+  const doc = saleDoc({ ...v.lue, ht, tva, ttc }, aujourdhui);
+  return { ok: true, import: importVentes(d, [doc], aujourdhui, hasard) };
+}
+
+/** Les montants tapés en euros, au centime, et leur total. */
+export function totalEnEuros(saisie: { ht: string; tva: string }): TotauxVente {
+  const ht = r2(num(saisie.ht));
+  const tva = r2(num(saisie.tva));
+  return { ht, tva, ttc: r2(ht + tva) };
+}
+
+/** Ce que montre l'écran pour une facture qui attend ses montants en euros. */
+export function decrireVenteEnMonnaie({ lue, monnaie, montants }: VenteEnMonnaie): string {
+  const m = (n: number): string => montantEnMonnaie(n, monnaie);
+  return [
+    lue.numero ? 'Facture n° ' + lue.numero : 'Facture sans numéro',
+    lue.client,
+    frDate(lue.date),
+    montants
+      ? `HT ${m(montants.ht)} + TVA ${m(montants.tva)} = TTC ${m(montants.ttc)}`
+      : 'montants en ' + monnaie,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/**
+ * Message de fin de l'import des ventes.
+ *
+ * @param enMonnaie factures qui attendent leurs montants en euros
+ */
+export const messageImportVentes = (ok: number, skip: number, bad: number, enMonnaie = 0): string =>
+  `${ok} facture${ok > 1 ? 's' : ''} importée${ok > 1 ? 's' : ''}${skip ? ' · ' + skip + ' déjà présente' + (skip > 1 ? 's' : '') : ''}${bad ? ' · ' + bad + ' fichier' + (bad > 1 ? 's' : '') + ' non reconnu' + (bad > 1 ? 's' : '') : ''}${enMonnaie ? ' · ' + enMonnaie + ' pas en euros : tape ' + (enMonnaie > 1 ? 'leurs' : 'ses') + ' montants' : ''}. Vérifie le client et les montants.`;

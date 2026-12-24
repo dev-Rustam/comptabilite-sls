@@ -1,8 +1,10 @@
+import { ubl } from '../../../packages/engine/test/v1/factures-xml';
 import {
   annee,
   aujourdhuiFr,
   connecter,
   creerFacture,
+  debordement,
   deposer,
   dit,
   estPdf,
@@ -202,4 +204,78 @@ test('import de factures : un numéro déjà pris est expliqué, une facture sup
   await expect(refus).toHaveCount(0);
   await expect(lignes).toHaveCount(4);
   await expect(lignes.filter({ hasText: '480,00 €' })).toContainText('IMP-');
+});
+
+test('import d’une facture en dollars : rien n’est enregistré tant que les euros ne sont pas tapés', async ({
+  page,
+}) => {
+  const CAPTURES = process.env.CAPTURES;
+  const capture = async (nom: string): Promise<void> => {
+    if (CAPTURES) await page.screenshot({ path: `${CAPTURES}/${nom}.png`, fullPage: true });
+  };
+  await connecter(page);
+  await nouvelleSociete(page, 'Parcours Autre Monnaie');
+  await ouvrirOnglet(page, 'Ventes');
+  // toute l'année : la facture est datée de mars
+  await page.getByLabel('Trimestre').selectOption({ label: 'Année complète' });
+  const lignes = page.getByTestId('liste-factures').locator('tbody tr');
+  const attente = page.getByTestId('ventes-en-monnaie');
+  const importer = async (numero: string): Promise<void> => {
+    await silence(page);
+    await deposer(
+      page.getByTestId('import-ventes'),
+      `${numero}.xml`,
+      'text/xml',
+      Buffer.from(
+        ubl({
+          numero,
+          type: '380',
+          date: `${annee()}-03-12`,
+          vendeur: 'Parcours Autre Monnaie',
+          acheteur: 'Client Inventé Inc.',
+          ht: '1000.00',
+          tva: '200.00',
+          ttc: '1200.00',
+          devise: 'USD',
+        }),
+      ),
+    );
+    await dit(page, /^0 facture importée · 1 pas en euros : tape ses montants\. /);
+  };
+
+  await importer('USD-1');
+  await expect(attente).toContainText("1 facture dans une autre monnaie que l'euro");
+  await expect(attente).toContainText(/HT 1\s000,00\sUSD \+ TVA 200,00\sUSD = TTC 1\s200,00\sUSD/);
+  await expect(lignes).toHaveCount(0);
+  await capture('vente-en-dollars');
+
+  // sans montant, elle n'entre pas
+  const bouton = attente.getByRole('button', { name: 'Importer en euros' });
+  await bouton.click();
+  await dit(page, 'Tape le montant HT en euros');
+  await attente.getByLabel('HT en euros').fill('920');
+  await bouton.click();
+  await dit(page, /^Tape la TVA en euros/);
+  await attente.getByLabel('TVA en euros').fill('184');
+  await expect(attente).toContainText(/Total TTC : 1\s104,00\s€/);
+
+  // sur téléphone, rien ne dépasse
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await debordement(page)).toBeLessThanOrEqual(0);
+  await capture('vente-en-dollars-telephone');
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await bouton.click();
+  await dit(page, /^1 facture importée\. /);
+  await expect(attente).toHaveCount(0);
+  await expect(lignes).toHaveCount(1);
+  await expect(lignes).toContainText('USD-1');
+  await expect(lignes).toContainText(/1\s104,00\s€/);
+
+  // la même encore une fois : l'écran dit que son numéro est déjà pris, et on peut la laisser
+  await importer('USD-1');
+  await expect(attente).toContainText("Le n° USD-1 est déjà celui d'une facture enregistrée");
+  await attente.getByRole('button', { name: 'Ne pas importer' }).click();
+  await expect(attente).toHaveCount(0);
+  await expect(lignes).toHaveCount(1);
 });
