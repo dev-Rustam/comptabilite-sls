@@ -92,7 +92,7 @@ const GROUPES: readonly { titre: string; aide?: string; cles: readonly (keyof Sa
 ];
 
 export interface ChampFiche extends ChampRempli {
-  /** Définitif et déjà rempli : seul un super administrateur peut le changer. */
+  /** Définitif et déjà rempli : seul un administrateur peut le changer. */
   verrouille: boolean;
 }
 
@@ -136,7 +136,7 @@ export function ficheComplete(
 /**
  * Enregistre la fiche. Un matricule ne sert qu'une fois ; laissé vide à la
  * création, le suivant est donné. Les champs définitifs ne changent plus, sauf
- * par un super administrateur (l'API le vérifie aussi).
+ * par un administrateur (l'API le vérifie aussi).
  */
 export function enregistrerFiche(
   d: Dossier,
@@ -174,7 +174,7 @@ export function enregistrerFiche(
 /**
  * Ce qu'il faut enregistrer pour une DSN importée. En plus de la v1 : un
  * matricule pour chaque nouveau salarié, les champs définitifs gardés tels
- * quels (sauf pour un super administrateur), et, sur un bulletin déjà fait,
+ * quels (sauf pour un administrateur), et, sur un bulletin déjà fait,
  * les congés du mois et les virements choisis.
  */
 export function enregistrerDsn(

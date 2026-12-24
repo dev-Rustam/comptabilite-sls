@@ -8,7 +8,7 @@ import { Champ } from '@/components/ui/label';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, appel } from '@/lib/client/api';
 
-/** « Ajouter une société » (super administrateurs) : elle s'ouvre dans un nouvel onglet du navigateur. */
+/** « Ajouter une société » (administrateurs) : elle s'ouvre dans un nouvel onglet du navigateur. */
 export function NouvelleSociete({ ouverte, fermer }: { ouverte: boolean; fermer: () => void }) {
   const dire = useMessage();
   const [nom, setNom] = useState('');

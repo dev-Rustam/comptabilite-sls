@@ -16,7 +16,15 @@ import { fermerSession } from '@/lib/serveur/session';
 export const dynamic = 'force-dynamic';
 
 /** Ce que le site relaie. Les routes de connexion (`/auth`) ont leurs propres pages. */
-const RELAYEES = new Set(['moi', 'securite', 'comptes', 'societes', 'fichiers', 'entreprise']);
+const RELAYEES = new Set([
+  'moi',
+  'securite',
+  'comptes',
+  'administration',
+  'societes',
+  'fichiers',
+  'entreprise',
+]);
 
 /** Un fichier fait 20 Mo au plus (limite de l'API) ; le reste est bien plus petit. */
 const TAILLE_MAX = 20 * 1024 * 1024 + 65_536;

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { CompteConnecte, Contexte, SuperAdmin } from '../commun/decorateurs';
+import { Administrateur, CompteConnecte, Contexte } from '../commun/decorateurs';
 import type { Compte, ContexteRequete } from '../commun/requete';
 import { valider } from '../commun/validation';
 import { Journal } from '../securite/journal.service';
@@ -22,7 +22,7 @@ export class SocietesController {
   }
 
   /** Ajoute une société vide. */
-  @SuperAdmin('Seul un super administrateur peut ajouter une société')
+  @Administrateur('Seul un super administrateur peut ajouter une société')
   @Post()
   @HttpCode(200)
   async ajouter(
@@ -31,7 +31,7 @@ export class SocietesController {
     @Contexte() origine: ContexteRequete,
   ): Promise<{ id: string }> {
     const { nom } = valider(schemaAjout, corps ?? {});
-    const id = await this.societes.ajouter(nom);
+    const id = await this.societes.ajouter(nom, compte);
     await this.journal.noter(
       {
         type: 'societe',

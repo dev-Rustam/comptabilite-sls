@@ -183,7 +183,7 @@ export class Appli {
   /** Crée un compte (par l'administrateur principal) et rend son visiteur, connecté. */
   async compte(o: {
     identifiant: string;
-    role: 'client' | 'comptable' | 'superadmin';
+    role: 'client' | 'comptable' | 'superadmin' | 'admintest';
     societes?: string[];
     lecture?: boolean;
   }): Promise<Visiteur> {

@@ -48,8 +48,13 @@ const SUPER_ADMIN = [
   'GET /comptes',
   'POST /comptes',
   'DELETE /comptes/:identifiant',
-  'POST /societes',
+  'GET /administration',
+  'POST /administration/recherche',
+  'GET /administration/comptes/:id',
+  'GET /administration/societes/:id',
 ];
+/** Ouvertes aussi à l'administrateur test. */
+const ADMINISTRATEUR = ['POST /societes'];
 /** Son propre compte, et ce qui ne dépend d'aucune société en particulier. */
 const CONNECTE = [
   'POST /auth/deconnexion',
@@ -110,6 +115,7 @@ const ECRITURE = [
   'POST /societes/:societeId/qonto/tester',
 ];
 
+const ADMIN_TEST_B = 'administrateur test de B';
 const REFUS_SOCIETE = { error: 'forbidden', message: "Tu n'as pas accès à cette société" };
 const REFUS_LECTURE_SEULE = { error: 'read_only', message: 'Accès en lecture seule' };
 
@@ -133,7 +139,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
   let proprietaire: Visiteur;
   /** Comptable de la société A, en lecture seule. */
   let lecteur: Visiteur;
-  /** Client, comptable et comptable en lecture seule de la société B. */
+  /** Client, comptable, comptable en lecture seule et administrateur test de la société B. */
   let voisins: { nom: string; visiteur: Visiteur }[];
 
   /** L'adresse d'une route, avec de vraies valeurs de la société visée. */
@@ -237,7 +243,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
 
     const compte = async (
       identifiant: string,
-      role: 'client' | 'comptable',
+      role: 'client' | 'comptable' | 'admintest',
       societes: string[],
       lecture: boolean,
       ip: string,
@@ -261,6 +267,10 @@ describe('contrôle d’accès sur toutes les routes', () => {
         nom: 'lecteur de B',
         visiteur: await compte('lecteur-b@exemple.test', 'comptable', [b], true, '203.0.113.17'),
       },
+      {
+        nom: ADMIN_TEST_B,
+        visiteur: await compte('test-b@exemple.test', 'admintest', [b], false, '203.0.113.19'),
+      },
     ];
 
     // la liste des routes, telle que le serveur la connaît
@@ -281,13 +291,20 @@ describe('contrôle d’accès sur toutes les routes', () => {
     await appli.fermer();
   });
 
-  it('chaque route du serveur est rangée dans une des cinq familles', () => {
-    const rangees = [...PUBLIQUES, ...SUPER_ADMIN, ...CONNECTE, ...LECTURE, ...ECRITURE];
+  it('chaque route du serveur est rangée dans une des six familles', () => {
+    const rangees = [
+      ...PUBLIQUES,
+      ...SUPER_ADMIN,
+      ...ADMINISTRATEUR,
+      ...CONNECTE,
+      ...LECTURE,
+      ...ECRITURE,
+    ];
     expect(new Set(rangees).size).toBe(rangees.length);
     expect(routes.map((r) => r.nom).sort()).toEqual([...rangees].sort());
     // tout ce qui touche une société passe par `/societes/:societeId/…` : c'est là que la garde vérifie l'accès
     for (const nom of [...LECTURE, ...ECRITURE]) expect(nom).toContain('/societes/:societeId/');
-    for (const nom of [...PUBLIQUES, ...SUPER_ADMIN, ...CONNECTE])
+    for (const nom of [...PUBLIQUES, ...SUPER_ADMIN, ...ADMINISTRATEUR, ...CONNECTE])
       expect(nom).not.toContain(':societeId');
     // seules des lectures et le calcul d'un bulletin sont permis en lecture seule
     expect(LECTURE.filter((nom) => !nom.startsWith('GET '))).toEqual([
@@ -389,10 +406,11 @@ describe('contrôle d’accès sur toutes les routes', () => {
           );
         }
       }
-      // sa liste de sociétés ne montre que la sienne
-      expect(
-        ((await visiteur.get('/societes').expect(200)).body as { id: string }[]).map((s) => s.id),
-      ).toEqual([b]);
+      // sa liste de sociétés ne montre que la sienne (et celle que l'administrateur test vient d'ajouter)
+      const vues = (await visiteur.get('/societes').expect(200)).body as { id: string }[];
+      expect(vues).toHaveLength(nom === ADMIN_TEST_B ? 2 : 1);
+      expect(vues.map((s) => s.id)).toContain(b);
+      expect(vues.map((s) => s.id)).not.toContain(a);
     }
     // le fichier de A, demandé par son numéro : introuvable pour B, par toutes les routes qui lisent un fichier
     const client = voisins[0]?.visiteur as Visiteur;
@@ -498,11 +516,16 @@ describe('contrôle d’accès sur toutes les routes', () => {
     });
   });
 
-  it('les routes des super administrateurs sont fermées aux clients et aux comptables', async () => {
+  it('les routes des super administrateurs sont fermées à tous les autres, administrateur test compris', async () => {
     const avant = await etat();
-    for (const v of [proprietaire, lecteur, ...voisins.map((x) => x.visiteur)]) {
-      for (const route of de(SUPER_ADMIN)) {
-        const r = await essai(v, route, a);
+    const tous = [
+      { nom: 'client de A', visiteur: proprietaire },
+      { nom: 'lecteur de A', visiteur: lecteur },
+      ...voisins,
+    ];
+    for (const { nom, visiteur } of tous) {
+      for (const route of de([...SUPER_ADMIN, ...(nom === ADMIN_TEST_B ? [] : ADMINISTRATEUR)])) {
+        const r = await essai(visiteur, route, a);
         expect({
           route: route.nom,
           statut: r.statut,

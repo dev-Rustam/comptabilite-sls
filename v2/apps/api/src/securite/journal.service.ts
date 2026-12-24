@@ -78,9 +78,14 @@ export class Journal {
     }
   }
 
-  /** Les derniers événements, du plus récent au plus ancien (300 comme en v1). */
-  async derniers(nombre = 300): Promise<LigneJournal[]> {
+  /**
+   * Les derniers événements, du plus récent au plus ancien (300 comme en v1).
+   *
+   * @param identifiant seulement ceux de ce compte
+   */
+  async derniers(nombre = 300, identifiant?: string): Promise<LigneJournal[]> {
     const lignes = await this.prisma.journalSecurite.findMany({
+      ...(identifiant ? { where: { identifiant } } : {}),
       orderBy: [{ date: 'desc' }, { id: 'desc' }],
       take: nombre,
     });

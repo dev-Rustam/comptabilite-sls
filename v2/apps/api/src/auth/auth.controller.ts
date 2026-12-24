@@ -6,7 +6,7 @@ import {
   ReglageDuCompte,
   SuperAdmin,
 } from '../commun/decorateurs';
-import { type Compte, type ContexteRequete, roleV1 } from '../commun/requete';
+import { type Compte, type ContexteRequete, type NomRole, nomRole } from '../commun/requete';
 import { valider } from '../commun/validation';
 import { Configuration } from '../config/configuration';
 import { Journal, type LigneJournal } from '../securite/journal.service';
@@ -26,7 +26,7 @@ import {
 export interface Moi {
   login: string;
   nom: string;
-  role: 'superadmin' | 'client' | 'comptable';
+  role: NomRole;
   /** Administrateur principal (identifiant `admin`). */
   principal: boolean;
   lecture: boolean;
@@ -104,7 +104,7 @@ export class CompteController {
     return {
       login: compte.identifiant,
       nom: compte.nom,
-      role: roleV1(compte.role),
+      role: nomRole(compte.role),
       principal: compte.principal,
       lecture: compte.lecture,
       societes: await this.societes.visibles(compte),

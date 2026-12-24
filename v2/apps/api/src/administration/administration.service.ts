@@ -1,0 +1,401 @@
+import { Injectable } from '@nestjs/common';
+import type { Role } from '@prisma/client';
+import { introuvable } from '../commun/erreurs';
+import { type Compte, type NomRole, nomRole } from '../commun/requete';
+import { Configuration } from '../config/configuration';
+import { PrismaService } from '../prisma/prisma.service';
+import { type LigneJournal, Journal } from '../securite/journal.service';
+import { SOCIETE_PRINCIPALE } from '../societes/societes.service';
+import { chercheur } from './recherche';
+
+const JOUR = 86_400_000;
+/** Une société est « active » si elle a servi dans les 90 derniers jours. */
+export const JOURS_ACTIVE = 90;
+/** Ce qui est « nouveau » ou « récent » sur le tableau de bord. */
+export const JOURS_RECENT = 30;
+/** Nombre de comptes, et de sociétés, rendus par une recherche. */
+export const RESULTATS_MAX = 100;
+
+export const MESSAGES_ADMINISTRATION = {
+  compte: 'Compte introuvable',
+  societe: 'Société introuvable',
+} as const;
+
+/** Une société, en bref. */
+export interface SocieteLiee {
+  id: string;
+  nom: string;
+  siret: string;
+}
+
+/** Un compte dans les listes du super administrateur. */
+export interface FicheCompte {
+  id: string;
+  login: string;
+  nom: string;
+  role: NomRole;
+  /** Le compte `admin`, dont le mot de passe est réglé sur le serveur. */
+  principal: boolean;
+  lecture: boolean;
+  /** Compte créé par la personne elle-même. */
+  inscrit: boolean;
+  cree: string;
+  derniere: string;
+  /** Les sociétés qu'il gère. Un super administrateur les voit toutes : la liste est vide. */
+  societes: SocieteLiee[];
+}
+
+/** Une société dans les listes du super administrateur. */
+export interface FicheSociete extends SocieteLiee {
+  ville: string;
+  cree: string;
+  /** Dernier enregistrement dans la société, ou dernière connexion d'un de ses comptes. */
+  activite: string;
+  active: boolean;
+  /** Les comptes qui la gèrent (les super administrateurs, qui voient tout, n'y sont pas). */
+  comptes: { id: string; login: string; nom: string; role: NomRole; lecture: boolean }[];
+}
+
+export interface TableauDeBord {
+  societes: { total: number; actives: number; nouvelles: number; sansCompte: number };
+  comptes: {
+    total: number;
+    parRole: Record<NomRole, number>;
+    connectes: number;
+    nouveaux: number;
+  };
+  /** Les durées qui définissent « active » et « récent », en jours. */
+  jours: { active: number; recent: number };
+  /** De quoi séparer le super administrateur du compte `admin`. */
+  acces: {
+    /** Le compte `admin`, et s'il a encore tous les droits. */
+    principal: { id: string; superAdmin: boolean } | null;
+    /** Les autres super administrateurs. */
+    autres: { id: string; login: string; dejaVenu: boolean }[];
+    /** La double authentification du compte connecté est-elle active ? (`null` : pas proposée sur ce serveur) */
+    doubleAuth: boolean | null;
+  };
+}
+
+export interface ResultatRecherche {
+  comptes: FicheCompte[];
+  societes: FicheSociete[];
+  /** Nombre trouvé en tout, même au-delà de ce qui est rendu. */
+  total: { comptes: number; societes: number };
+}
+
+export interface ProfilCompte extends FicheCompte {
+  doubleAuth: boolean;
+  /** Appareils connectés en ce moment. */
+  appareils: number;
+  /** Ses derniers événements (connexions, changements), du plus récent au plus ancien. */
+  journal: LigneJournal[];
+}
+
+export interface ProfilSociete extends FicheSociete {
+  forme: string;
+  adresse: string;
+  tva: string;
+  rcs: string;
+  ape: string;
+  mail: string;
+  dirigeant: string;
+  creation: string;
+  qonto: boolean;
+  contenu: { ventes: number; achats: number; justificatifs: number; salaries: number };
+}
+
+const CHAMPS_COMPTE = {
+  id: true,
+  identifiant: true,
+  nom: true,
+  role: true,
+  principal: true,
+  lecture: true,
+  inscrit: true,
+  creeLe: true,
+  derniereConnexion: true,
+  acces: { select: { societeId: true } },
+} as const;
+
+const CHAMPS_SOCIETE = {
+  id: true,
+  nom: true,
+  nomProvisoire: true,
+  siret: true,
+  tvai: true,
+  rcs: true,
+  adr: true,
+  ville: true,
+  mail: true,
+  dirigeant: true,
+  creeLe: true,
+  modifieLe: true,
+} as const;
+
+interface LigneUtilisateur {
+  id: string;
+  identifiant: string;
+  nom: string;
+  role: Role;
+  principal: boolean;
+  lecture: boolean;
+  inscrit: boolean;
+  creeLe: Date;
+  derniereConnexion: Date | null;
+  acces: { societeId: string }[];
+}
+
+/** Une société lue dans la base, sa fiche, et les champs où on la cherche. */
+interface SocieteLue {
+  fiche: FicheSociete;
+  creeLe: Date;
+  champs: (string | null)[];
+}
+
+const recents = <T extends { cree: string }>(L: T[]): T[] =>
+  [...L].sort((a, b) => b.cree.localeCompare(a.cree));
+
+/**
+ * L'espace du super administrateur : combien de sociétés et de comptes, qui
+ * gère quoi, et la recherche. Tout est lu au moment de la demande.
+ *
+ * Aucune donnée comptable ne passe par ici : pour voir les comptes d'une
+ * société, il faut l'ouvrir.
+ */
+@Injectable()
+export class AdministrationService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly journal: Journal,
+    private readonly configuration: Configuration,
+  ) {}
+
+  /** Tous les comptes et toutes les sociétés, reliés entre eux. */
+  private async tout(): Promise<{
+    utilisateurs: LigneUtilisateur[];
+    comptes: FicheCompte[];
+    societes: SocieteLue[];
+  }> {
+    const [utilisateurs, lignes] = await Promise.all([
+      this.prisma.utilisateur.findMany({ select: CHAMPS_COMPTE }),
+      this.prisma.societe.findMany({ select: CHAMPS_SOCIETE }),
+    ]);
+    const limite = Date.now() - JOURS_ACTIVE * JOUR;
+    // les comptes de chaque société, sauf les super administrateurs (ils les ouvrent toutes)
+    const parSociete = new Map<string, LigneUtilisateur[]>();
+    for (const u of utilisateurs) {
+      if (u.role === 'SUPERADMIN') continue;
+      for (const { societeId } of u.acces) {
+        const L = parSociete.get(societeId);
+        if (L) L.push(u);
+        else parSociete.set(societeId, [u]);
+      }
+    }
+    const societes = lignes.map((s): SocieteLue => {
+      const gerants = parSociete.get(s.id) ?? [];
+      // l'administrateur test essaie le logiciel : ses connexions ne disent rien de l'activité
+      const connexions = gerants
+        .filter((u) => u.role !== 'ADMIN_TEST')
+        .map((u) => u.derniereConnexion?.getTime() ?? 0);
+      const activite = Math.max(s.modifieLe.getTime(), ...connexions);
+      return {
+        creeLe: s.creeLe,
+        champs: [
+          s.nom,
+          s.nomProvisoire,
+          s.siret,
+          s.tvai,
+          s.rcs,
+          s.adr,
+          s.ville,
+          s.mail,
+          s.dirigeant,
+        ],
+        fiche: {
+          id: s.id,
+          nom: s.nom || s.nomProvisoire || 'Société sans nom',
+          siret: s.siret ?? '',
+          ville: s.ville ?? '',
+          cree: s.creeLe.toISOString(),
+          activite: new Date(activite).toISOString(),
+          active: activite >= limite,
+          comptes: gerants
+            .map((u) => ({
+              id: u.id,
+              login: u.identifiant,
+              nom: u.nom,
+              role: nomRole(u.role),
+              lecture: u.lecture,
+            }))
+            .sort((a, b) => a.login.localeCompare(b.login)),
+        },
+      };
+    });
+    const parId = new Map(societes.map((s) => [s.fiche.id, s.fiche]));
+    const comptes = utilisateurs.map((u): FicheCompte => ({
+      id: u.id,
+      login: u.identifiant,
+      nom: u.nom,
+      role: nomRole(u.role),
+      principal: u.principal,
+      lecture: u.lecture,
+      inscrit: u.inscrit,
+      cree: u.creeLe.toISOString(),
+      derniere: u.derniereConnexion?.toISOString() ?? '',
+      societes:
+        u.role === 'SUPERADMIN'
+          ? []
+          : u.acces
+              .map((a) => parId.get(a.societeId))
+              .filter((s) => s !== undefined)
+              .map(({ id, nom, siret }) => ({ id, nom, siret }))
+              .sort(
+                (a, b) =>
+                  Number(b.id === SOCIETE_PRINCIPALE) - Number(a.id === SOCIETE_PRINCIPALE) ||
+                  a.nom.localeCompare(b.nom, 'fr'),
+              ),
+    }));
+    return { utilisateurs, comptes, societes };
+  }
+
+  async tableau(acteur: Compte): Promise<TableauDeBord> {
+    const [{ utilisateurs, societes }, moi] = await Promise.all([
+      this.tout(),
+      this.prisma.utilisateur.findUnique({
+        where: { id: acteur.id },
+        select: { totpActif: true },
+      }),
+    ]);
+    const recent = Date.now() - JOURS_RECENT * JOUR;
+    const parRole: Record<NomRole, number> = {
+      superadmin: 0,
+      admintest: 0,
+      client: 0,
+      comptable: 0,
+    };
+    for (const u of utilisateurs) parRole[nomRole(u.role)]++;
+    const principal = utilisateurs.find((u) => u.principal);
+    return {
+      societes: {
+        total: societes.length,
+        actives: societes.filter((s) => s.fiche.active).length,
+        nouvelles: societes.filter((s) => s.creeLe.getTime() >= recent).length,
+        sansCompte: societes.filter((s) => !s.fiche.comptes.length).length,
+      },
+      comptes: {
+        total: utilisateurs.length,
+        parRole,
+        connectes: utilisateurs.filter((u) => (u.derniereConnexion?.getTime() ?? 0) >= recent)
+          .length,
+        nouveaux: utilisateurs.filter((u) => u.creeLe.getTime() >= recent).length,
+      },
+      jours: { active: JOURS_ACTIVE, recent: JOURS_RECENT },
+      acces: {
+        principal: principal
+          ? { id: principal.id, superAdmin: principal.role === 'SUPERADMIN' }
+          : null,
+        autres: utilisateurs
+          .filter((u) => u.role === 'SUPERADMIN' && !u.principal)
+          .map((u) => ({ id: u.id, login: u.identifiant, dejaVenu: !!u.derniereConnexion })),
+        doubleAuth: this.configuration.doubleAuth ? (moi?.totpActif ?? false) : null,
+      },
+    };
+  }
+
+  /**
+   * Cherche dans les comptes (nom, e-mail) et les sociétés (nom, SIREN, SIRET,
+   * TVA, adresse, dirigeant). Une société trouvée fait aussi apparaître les
+   * comptes qui la gèrent, et un compte trouvé ses sociétés ; ce qui correspond
+   * directement vient en premier.
+   */
+  async rechercher(q: string): Promise<ResultatRecherche> {
+    const { comptes, societes } = await this.tout();
+    const correspond = chercheur(q);
+    const directs = new Set<string>();
+    for (const c of comptes) if (correspond([c.nom, c.login])) directs.add(c.id);
+    for (const s of societes) if (correspond(s.champs)) directs.add(s.fiche.id);
+    const ranger = <T extends { id: string; cree: string }>(
+      L: T[],
+      lies: (x: T) => { id: string }[],
+    ) => {
+      const trouves = recents(L.filter((x) => directs.has(x.id)));
+      const parLien = recents(
+        L.filter((x) => !directs.has(x.id) && lies(x).some((l) => directs.has(l.id))),
+      );
+      return [...trouves, ...parLien];
+    };
+    const C = ranger(comptes, (c) => c.societes);
+    const S = ranger(
+      societes.map((s) => s.fiche),
+      (s) => s.comptes,
+    );
+    return {
+      comptes: C.slice(0, RESULTATS_MAX),
+      societes: S.slice(0, RESULTATS_MAX),
+      total: { comptes: C.length, societes: S.length },
+    };
+  }
+
+  async compte(id: string): Promise<ProfilCompte> {
+    const [{ comptes }, plus] = await Promise.all([
+      this.tout(),
+      this.prisma.utilisateur.findUnique({
+        where: { id },
+        select: {
+          totpActif: true,
+          _count: { select: { sessions: { where: { expireLe: { gt: new Date() } } } } },
+        },
+      }),
+    ]);
+    const fiche = comptes.find((c) => c.id === id);
+    if (!fiche || !plus) throw introuvable(MESSAGES_ADMINISTRATION.compte);
+    return {
+      ...fiche,
+      doubleAuth: plus.totpActif,
+      appareils: plus._count.sessions,
+      journal: await this.journal.derniers(20, fiche.login),
+    };
+  }
+
+  async societe(id: string): Promise<ProfilSociete> {
+    const [{ societes }, s] = await Promise.all([
+      this.tout(),
+      this.prisma.societe.findUnique({
+        where: { id },
+        select: {
+          forme: true,
+          adr: true,
+          tvai: true,
+          rcs: true,
+          naf: true,
+          mail: true,
+          dirigeant: true,
+          creation: true,
+          qontoCle: { select: { societeId: true } },
+          _count: { select: { factures: true, achats: true, pieces: true, salaries: true } },
+        },
+      }),
+    ]);
+    const fiche = societes.find((x) => x.fiche.id === id)?.fiche;
+    if (!fiche || !s) throw introuvable(MESSAGES_ADMINISTRATION.societe);
+    return {
+      ...fiche,
+      forme: s.forme ?? '',
+      adresse: s.adr ?? '',
+      tva: s.tvai ?? '',
+      rcs: s.rcs ?? '',
+      ape: s.naf ?? '',
+      mail: s.mail ?? '',
+      dirigeant: s.dirigeant ?? '',
+      creation: s.creation ?? '',
+      qonto: !!s.qontoCle,
+      contenu: {
+        ventes: s._count.factures,
+        achats: s._count.achats,
+        justificatifs: s._count.pieces,
+        salaries: s._count.salaries,
+      },
+    };
+  }
+}

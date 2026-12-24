@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { invalide } from '../commun/erreurs';
-import { type Compte, peutVoir } from '../commun/requete';
+import { type Compte, estSuper, peutVoir } from '../commun/requete';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Identifiant de la société principale (celle de `db.json` en v1). */
@@ -45,12 +45,21 @@ export class SocietesService {
     return id;
   }
 
-  /** Ajout par un super administrateur : 50 sociétés au plus (l'inscription publique n'a pas cette limite, comme en v1). */
-  async ajouter(nom: unknown): Promise<string> {
+  /**
+   * Ajout par un administrateur : 50 sociétés au plus (l'inscription publique n'a
+   * pas cette limite, comme en v1). Un administrateur test ne voit que ses
+   * sociétés : celle qu'il crée lui est donnée.
+   */
+  async ajouter(nom: unknown, par: Compte): Promise<string> {
     if ((await this.prisma.societe.count()) >= SOCIETES_MAX) {
       throw invalide(`${SOCIETES_MAX} sociétés au maximum`, 'limit');
     }
-    return this.creer(nom);
+    if (estSuper(par)) return this.creer(nom);
+    return this.prisma.$transaction(async (tx) => {
+      const societeId = await this.creer(nom, undefined, tx);
+      await tx.accesSociete.create({ data: { utilisateurId: par.id, societeId } });
+      return societeId;
+    });
   }
 
   /** Crée la société principale si elle n'existe pas encore (premier démarrage). */

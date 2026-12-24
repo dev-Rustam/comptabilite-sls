@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { Select } from '@/components/ui/input';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, appelSession } from '@/lib/client/api';
 import { useAutomatismes } from '@/lib/client/automatismes';
 import { MESSAGES_DOSSIER, useDossier } from '@/lib/client/dossier';
-import { ONGLETS } from '@/lib/types';
+import { ONGLETS, estAdministrateur } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { NouvelleSociete } from './nouvelle-societe';
 
@@ -35,7 +36,6 @@ export function Cadre({ children }: { children: ReactNode }) {
   const chemin = usePathname();
   const dire = useMessage();
   const [creation, setCreation] = useState(false);
-  const superAdmin = moi.role === 'superadmin';
   const anneeDuJour = Number(aujourdhui.slice(0, 4));
   const annees = [1, 0, -1, -2, -3].map((k) => anneeDuJour + k);
   if (!annees.includes(y)) annees.push(y);
@@ -70,6 +70,12 @@ export function Cadre({ children }: { children: ReactNode }) {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-sm">
+              {moi.role === 'superadmin' && (
+                <Link href="/admin" className="mr-1.5 font-medium">
+                  Super admin
+                </Link>
+              )}
+              {moi.role === 'admintest' && <Badge className="mr-1.5">Administrateur test</Badge>}
               <Select
                 aria-label="Société"
                 className="mr-1.5 w-auto max-w-[220px]"
@@ -81,7 +87,7 @@ export function Cadre({ children }: { children: ReactNode }) {
                     {s.nom}
                   </option>
                 ))}
-                {superAdmin && <option value={NOUVELLE}>+ Ajouter une société</option>}
+                {estAdministrateur(moi) && <option value={NOUVELLE}>+ Ajouter une société</option>}
               </Select>
               <button
                 type="button"

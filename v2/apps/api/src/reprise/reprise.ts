@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Prisma, Role } from '@prisma/client';
 import { ADMIN } from '../comptes/comptes.service';
-import { roleV1 } from '../commun/requete';
+import { nomRole } from '../commun/requete';
 import {
   type Fiche,
   type Json,
@@ -826,7 +826,11 @@ export class Reprise {
 
   private rapportComptes(plan: Plan, comptes: readonly CompteV1[]): RapportComptes {
     const parRole = { superadmin: 0, client: 0, comptable: 0 };
-    for (const c of comptes) parRole[roleV1(c.role)]++;
+    for (const c of comptes) {
+      const role = nomRole(c.role);
+      // (la v1 n'a pas d'administrateur test)
+      if (role !== 'admintest') parRole[role]++;
+    }
     const de = (action: ActionCompte): string[] =>
       plan.comptes.filter((p) => p.action === action).map((p) => p.v1.identifiant);
     return {

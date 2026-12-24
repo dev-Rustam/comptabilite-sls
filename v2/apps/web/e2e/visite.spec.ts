@@ -98,8 +98,7 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
   'Société · Connexions': ['etat-qonto'],
   'Société · Paie': ['convention', 'exemple-matricule'],
   'Société · Facturation': [],
-  // la liste des comptes arrive après le reste de la page
-  'Société · Utilisateurs et sécurité': ['securite', 'bilan-societes'],
+  'Société · Utilisateurs et sécurité': ['securite', 'comptes'],
 };
 
 /** Les fenêtres de saisie à ouvrir : onglet, partie éventuelle, puis les boutons qui les ouvrent. */
@@ -132,11 +131,7 @@ const FENETRES: readonly (readonly [
     ['Ajouter une immobilisation', 'Ajouter une écriture', "Bilan d'ouverture", 'Plaquette banque'],
   ],
   // (la double authentification de l'administrateur n'est pas touchée)
-  [
-    'Société',
-    'Utilisateurs et sécurité',
-    ['Changer mon mot de passe', 'Journal des connexions', 'Créer un compte'],
-  ],
+  ['Société', 'Utilisateurs et sécurité', ['Changer mon mot de passe', 'Journal des connexions']],
   ['Société', 'Infos', ['Ajouter une autre société']],
 ];
 

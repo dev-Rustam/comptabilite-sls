@@ -33,9 +33,12 @@ datasource db {
 // ───────────────────────── Comptes et sécurité ─────────────────────────
 
 enum Role {
+  /// Voit et gère tous les comptes et toutes les sociétés.
   SUPERADMIN
   CLIENT
   COMPTABLE
+  /// Toutes les fonctions du logiciel, dans ses seules sociétés : sert à les essayer (v2).
+  ADMIN_TEST
 }
 
 model Utilisateur {
@@ -44,7 +47,8 @@ model Utilisateur {
   identifiant       String    @unique
   nom               String    @default("")
   role              Role      @default(CLIENT)
-  /// Administrateur principal, créé au premier démarrage : ni supprimé ni rétrogradé.
+  /// Compte `admin`, créé au premier démarrage : jamais supprimé. Il est super administrateur,
+  /// ou administrateur test quand un autre compte est super administrateur.
   principal         Boolean   @default(false)
   /// Lecture seule : aucune écriture n'est acceptée.
   lecture           Boolean   @default(false)

@@ -6,10 +6,10 @@ import type { ReactNode } from 'react';
 import { PageBoite } from '@/components/boite/page-boite';
 import { ImporterReleve } from '@/components/ecrans/banque/transactions';
 import { BarreTitre } from '@/components/outils';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
-import { ComptesEtSocietes } from './comptes';
 import { Connexions } from './connexions';
 import { FicheBancaire, FicheConvention, FicheFacturation, InfosSociete } from './fiche';
 import { Matricules } from './matricules';
@@ -99,8 +99,19 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
       {page === 'utilisateurs' && (
         <>
           <BarreTitre titre="Utilisateurs et sécurité" />
-          <SecuriteCompte />
-          {moi.role === 'superadmin' && <ComptesEtSocietes />}
+          <SecuriteCompte moi={moi} />
+          {moi.role === 'superadmin' && (
+            <Card className="max-w-[980px]" data-testid="comptes">
+              <h3 className="mb-2">Comptes et sociétés</h3>
+              <p className="aide">
+                Tous les comptes et toutes les sociétés se gèrent au même endroit : qui gère quoi,
+                qui a accès, et la recherche par nom, e-mail ou SIREN.
+              </p>
+              <Button asChild>
+                <Link href="/admin">Ouvrir le tableau de bord super admin</Link>
+              </Button>
+            </Card>
+          )}
         </>
       )}
     </PageBoite>

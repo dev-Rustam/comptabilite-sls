@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AdministrationModule } from './administration/administration.module';
 import { AnnuaireModule } from './annuaire/annuaire.module';
 import { AuthModule } from './auth/auth.module';
 import { CalculsModule } from './calculs/calculs.module';
@@ -26,6 +27,7 @@ import { TachesModule } from './taches/taches.module';
     SecuriteModule,
     SanteModule,
     AuthModule,
+    AdministrationModule,
     DossierModule,
     FichiersModule,
     CalculsModule,

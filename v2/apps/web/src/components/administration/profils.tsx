@@ -1,0 +1,279 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { Fragment, useState } from 'react';
+import type { ReactNode } from 'react';
+import { TableJournal } from '@/components/ecrans/societe/securite';
+import { Tuiles } from '@/components/phrase';
+import { Button } from '@/components/ui/button';
+import { Card, Vide } from '@/components/ui/card';
+import { Table, Td, Th } from '@/components/ui/table';
+import { useMessage } from '@/components/ui/toast';
+import {
+  type ProfilCompte,
+  type ProfilSociete,
+  adresseCompte,
+  adresseProfilSociete,
+  jourFr,
+} from '@/lib/administration';
+import { useDonnees } from '@/lib/client/donnees';
+import type { Moi } from '@/lib/types';
+import { FenetreCompte } from './fenetre-compte';
+import { EtiquetteActive, EtiquetteRole, Titre } from './listes';
+
+/** Des informations deux par deux ; celles qui manquent se disent « pas rempli ». */
+function Infos({ lignes }: { lignes: readonly (readonly [string, ReactNode])[] }) {
+  return (
+    <dl className="max-tel:grid-cols-1 max-tel:gap-y-0 grid grid-cols-[max-content_1fr] items-baseline gap-x-6 gap-y-1.5">
+      {lignes.map(([titre, valeur]) => (
+        <Fragment key={titre}>
+          <dt className="text-muted-foreground text-sm">{titre}</dt>
+          <dd className="max-tel:mb-2 m-0 break-words">
+            {valeur || <span className="text-muted-foreground">pas rempli</span>}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+/** Le haut d'un profil : retour, nom, étiquettes et boutons. */
+function Haut({
+  titre,
+  etiquettes,
+  boutons,
+}: {
+  titre: string;
+  etiquettes: ReactNode;
+  boutons: ReactNode;
+}) {
+  return (
+    <>
+      <p className="mb-3 text-sm">
+        <Link href="/admin">← Tableau de bord</Link>
+      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="break-words" data-testid="titre-profil">
+            {titre}
+          </h2>
+          <div className="mt-1.5">{etiquettes}</div>
+        </div>
+        <div className="flex flex-wrap gap-2">{boutons}</div>
+      </div>
+    </>
+  );
+}
+
+/** Tant que le profil n'est pas là : le chargement, ou pourquoi il ne vient pas. */
+function EnAttente({ erreur }: { erreur: string }) {
+  return erreur ? (
+    <Vide titre={erreur}>
+      <Link href="/admin">Revenir au tableau de bord</Link>
+    </Vide>
+  ) : (
+    <p className="text-muted-foreground text-sm">Chargement…</p>
+  );
+}
+
+/** Le profil d'une personne : son accès, les sociétés qu'elle gère, ses dernières connexions. */
+export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
+  const routeur = useRouter();
+  const dire = useMessage();
+  const {
+    donnees: c,
+    erreur,
+    relire,
+  } = useDonnees<ProfilCompte>('/administration/comptes/' + encodeURIComponent(id));
+  const [ouverte, setOuverte] = useState(false);
+  if (!c || erreur) return <EnAttente erreur={erreur} />;
+  const soi = c.login === moi.login;
+
+  return (
+    <>
+      <Haut
+        titre={c.nom || c.login}
+        etiquettes={<EtiquetteRole role={c.role} lecture={c.lecture} />}
+        boutons={
+          soi ? (
+            <Button asChild variant="outline">
+              <Link href="/admin/securite">C&apos;est ton compte : le sécuriser</Link>
+            </Button>
+          ) : (
+            <Button onClick={() => setOuverte(true)}>Modifier l&apos;accès</Button>
+          )
+        }
+      />
+      <Card data-testid="infos">
+        <Infos
+          lignes={[
+            [c.principal ? 'Identifiant' : 'E-mail ou identifiant', c.login],
+            ['Créé le', jourFr(c.cree) + (c.inscrit ? ', par la personne elle-même' : '')],
+            ['Dernière connexion', jourFr(c.derniere) || 'jamais'],
+            ['Appareils connectés', String(c.appareils)],
+            ['Double authentification', c.doubleAuth ? 'active' : 'désactivée'],
+            ...(c.principal ? ([['Mot de passe', 'réglé sur le serveur']] as const) : []),
+          ]}
+        />
+      </Card>
+      <Card data-testid="societes">
+        <h3 className="mb-2">
+          Sociétés qu&apos;il gère{c.role === 'superadmin' ? '' : ` (${c.societes.length})`}
+        </h3>
+        {c.role === 'superadmin' ? (
+          <p>Un super admin ouvre toutes les sociétés.</p>
+        ) : c.societes.length ? (
+          <Table empile>
+            <thead>
+              <tr>
+                <Th>Société</Th>
+                <Th>SIRET</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {c.societes.map((s) => (
+                <tr key={s.id}>
+                  <Td titre="Société">
+                    <Link href={adresseProfilSociete(s.id)} className="font-semibold">
+                      {s.nom}
+                    </Link>
+                  </Td>
+                  <Td titre="SIRET">{s.siret || 'pas encore rempli'}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        ) : (
+          <p>Aucune : ce compte ne peut rien ouvrir pour l&apos;instant.</p>
+        )}
+      </Card>
+      <Card data-testid="journal">
+        <h3 className="mb-2">Derniers événements</h3>
+        {c.journal.length ? (
+          <TableJournal lignes={c.journal} compte={false} />
+        ) : (
+          <p>Aucun pour l&apos;instant.</p>
+        )}
+      </Card>
+      {ouverte && (
+        <FenetreCompte
+          compte={c}
+          fermer={() => setOuverte(false)}
+          fait={(message, retire) => {
+            setOuverte(false);
+            dire(message);
+            if (retire) routeur.push('/admin');
+            else relire();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** Le profil d'une société : son identité, ce qu'elle contient, et qui la gère. */
+export function EcranProfilSociete({ id }: { id: string }) {
+  const dire = useMessage();
+  const {
+    donnees: s,
+    erreur,
+    relire,
+  } = useDonnees<ProfilSociete>('/administration/societes/' + encodeURIComponent(id));
+  const [ouverte, setOuverte] = useState(false);
+  if (!s || erreur) return <EnAttente erreur={erreur} />;
+
+  return (
+    <>
+      <Haut
+        titre={s.nom}
+        etiquettes={<EtiquetteActive active={s.active} />}
+        boutons={
+          <>
+            <Button asChild>
+              <Link href={`/s/${s.id}`}>Ouvrir la comptabilité</Link>
+            </Button>
+            <Button variant="outline" onClick={() => setOuverte(true)}>
+              Créer un compte pour elle
+            </Button>
+          </>
+        }
+      />
+      <div className="border-border mt-5 border-t" data-testid="contenu">
+        <Tuiles
+          tuiles={[
+            { libelle: 'Factures de vente', valeur: s.contenu.ventes },
+            { libelle: 'Achats', valeur: s.contenu.achats },
+            { libelle: 'Justificatifs', valeur: s.contenu.justificatifs },
+            { libelle: 'Salariés', valeur: s.contenu.salaries },
+          ]}
+        />
+      </div>
+      <Card data-testid="infos">
+        <Infos
+          lignes={[
+            ['SIRET', s.siret],
+            ['Forme juridique', s.forme],
+            ['Dirigeant', s.dirigeant],
+            ['Adresse', [s.adresse, s.ville].filter(Boolean).join(', ')],
+            ['E-mail', s.mail],
+            ['N° de TVA', s.tva],
+            ['RCS', s.rcs],
+            ['Code APE', s.ape],
+            ['Entreprise créée le', jourFr(s.creation)],
+            ['Dans Ma compta depuis le', jourFr(s.cree)],
+            ['Dernière activité', jourFr(s.activite)],
+            ['Connexion Qonto', s.qonto ? 'en place' : 'aucune'],
+          ]}
+        />
+      </Card>
+      <Card data-testid="comptes">
+        <h3 className="mb-2">Comptes qui la gèrent ({s.comptes.length})</h3>
+        {s.comptes.length ? (
+          <Table empile>
+            <thead>
+              <tr>
+                <Th>Compte</Th>
+                <Th>Rôle</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.comptes.map((c) => (
+                <tr key={c.id}>
+                  <Td titre="Compte">
+                    <Titre
+                      adresse={adresseCompte(c.id)}
+                      nom={c.nom || c.login}
+                      sous={c.nom ? c.login : ''}
+                    />
+                  </Td>
+                  <Td titre="Rôle">
+                    <EtiquetteRole role={c.role} lecture={c.lecture} />
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        ) : (
+          <p>Aucun : seul un super admin peut l&apos;ouvrir.</p>
+        )}
+        <p className="note">
+          Pour donner cette société à un compte qui existe déjà, ouvre le profil de ce compte, puis
+          clique sur Modifier l&apos;accès.
+        </p>
+      </Card>
+      {ouverte && (
+        <FenetreCompte
+          compte={null}
+          propose={{ societes: [s.id] }}
+          fermer={() => setOuverte(false)}
+          fait={(message) => {
+            setOuverte(false);
+            dire(message);
+            relire();
+          }}
+        />
+      )}
+    </>
+  );
+}

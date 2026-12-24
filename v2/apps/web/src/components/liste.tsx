@@ -80,6 +80,7 @@ export function Liste({
   className,
   selection,
   boutonsFixes = false,
+  nue = false,
 }: {
   /** Nom unique de la liste, pour retrouver son tri et sa recherche. */
   nom: string;
@@ -95,10 +96,12 @@ export function Liste({
   selection?: SelectionListe;
   /** Liste large : les boutons de chaque ligne restent visibles à droite quand elle défile. */
   boutonsFixes?: boolean;
+  /** Sans recherche ni tri : la page a sa propre recherche, et un ordre qui compte. */
+  nue?: boolean;
 }) {
   const [etat, setEtat] = useState<EtatListe>(() => ETATS.get(nom) ?? etatListeVide());
   const titres = useMemo(() => colonnes.map((c) => c.titre), [colonnes]);
-  const outils = lignes.length >= 2;
+  const outils = !nue && lignes.length >= 2;
   const montants = useMemo(
     () => (outils ? colonnesMontant(titres, lignes) : []),
     [outils, titres, lignes],

@@ -2,7 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, type Role } from '@prisma/client';
 import { z } from 'zod';
 import { invalide } from '../commun/erreurs';
-import { type Compte, type ContexteRequete, roleV1 } from '../commun/requete';
+import {
+  type Compte,
+  type ContexteRequete,
+  type NomRole,
+  estAdministrateur,
+  nomRole,
+} from '../commun/requete';
 import { PrismaService } from '../prisma/prisma.service';
 import { Journal } from '../securite/journal.service';
 import { MESSAGES_MOT_DE_PASSE, hacher, robustesse } from '../securite/mots-de-passe';
@@ -19,13 +25,18 @@ export const MESSAGES_COMPTES = {
   motDePasse: 'Mot de passe : 10 caractères au moins',
   soiMeme: 'Tu ne peux pas supprimer ton propre compte.',
   principal: "Le compte de l'administrateur principal ne se supprime pas.",
+  sonRole: 'Tu ne peux pas changer ton propre rôle : demande à un autre super administrateur.',
+  dernier: 'Il doit toujours rester au moins un super administrateur.',
+  rolePrincipal: 'Le compte « admin » est super admin ou administrateur test, rien d’autre.',
+  motDePassePrincipal:
+    'Le mot de passe du compte « admin » se change sur le serveur, avec COMPTA_PASSWORD.',
 } as const;
 
 /** Un compte dans l'écran « Comptes et sociétés » (mêmes noms qu'en v1). */
 export interface LigneCompte {
   login: string;
   nom: string;
-  role: 'superadmin' | 'client' | 'comptable';
+  role: NomRole;
   societes: string[];
   lecture: boolean;
   cree: string;
@@ -49,7 +60,22 @@ export type SaisieCompte = z.infer<typeof schemaCompte>;
 const texte = (v: unknown): string =>
   typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
 
-const ROLES: Record<string, Role> = { comptable: 'COMPTABLE', superadmin: 'SUPERADMIN' };
+const ROLES: Record<string, Role> = {
+  comptable: 'COMPTABLE',
+  superadmin: 'SUPERADMIN',
+  admintest: 'ADMIN_TEST',
+};
+
+/**
+ * Refuse d'enlever le dernier super administrateur : plus personne ne pourrait
+ * gérer les comptes. Les lignes sont verrouillées : deux super administrateurs
+ * qui se retirent l'un l'autre au même instant ne passent pas tous les deux.
+ */
+async function garderUnSuper(tx: Prisma.TransactionClient, sauf: string): Promise<void> {
+  const supers = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "utilisateurs" WHERE "role" = 'SUPERADMIN' ORDER BY "id" FOR UPDATE`;
+  if (!supers.some((s) => s.id !== sauf)) throw invalide(MESSAGES_COMPTES.dernier, 'dernier');
+}
 
 /** Les comptes, vus par les super administrateurs. */
 @Injectable()
@@ -70,7 +96,7 @@ export class ComptesService {
     return comptes.map((u) => ({
       login: u.identifiant,
       nom: u.nom,
-      role: roleV1(u.role),
+      role: nomRole(u.role),
       societes: u.acces.map((a) => a.societeId).sort(),
       lecture: u.lecture,
       cree: u.creeLe.toISOString(),
@@ -84,18 +110,28 @@ export class ComptesService {
    * le compte en entier).
    *
    * Un changement de rôle ou de mot de passe ferme toutes les sessions du compte.
+   * Pour le compte `admin`, seuls le rôle (super admin ou administrateur test)
+   * et les sociétés changent : son mot de passe est réglé sur le serveur.
    */
   async enregistrer(b: SaisieCompte, acteur: Compte, origine: ContexteRequete): Promise<void> {
     const login = texte(b.login).trim().toLowerCase();
-    if (!IDENTIFIANT.test(login) || login === ADMIN) throw invalide(MESSAGES_COMPTES.identifiant);
+    if (!IDENTIFIANT.test(login)) throw invalide(MESSAGES_COMPTES.identifiant);
     const ancien = await this.prisma.utilisateur.findUnique({
       where: { identifiant: login },
       include: { acces: { select: { societeId: true } } },
     });
-    if (ancien?.principal) throw invalide(MESSAGES_COMPTES.identifiant);
+    // `admin` naît au démarrage de l'API, et ne se change pas lui-même (même refus qu'en v1)
+    if (login === ADMIN && (!ancien || ancien.id === acteur.id))
+      throw invalide(MESSAGES_COMPTES.identifiant);
 
     const motDePasse = texte(b.password);
     const role: Role = ROLES[texte(b.role)] ?? 'CLIENT';
+    if (ancien?.id === acteur.id && ancien.role !== role)
+      throw invalide(MESSAGES_COMPTES.sonRole, 'self');
+    if (ancien?.principal) {
+      if (!estAdministrateur({ role })) throw invalide(MESSAGES_COMPTES.rolePrincipal, 'principal');
+      if (motDePasse) throw invalide(MESSAGES_COMPTES.motDePassePrincipal, 'principal');
+    }
     const nom = (b.nom == null ? (ancien?.nom ?? '') : texte(b.nom)).slice(0, 120);
     if ((!ancien || motDePasse) && motDePasse.length < 10)
       throw invalide(MESSAGES_COMPTES.motDePasse);
@@ -110,13 +146,15 @@ export class ComptesService {
     const societes = (
       await this.prisma.societe.findMany({ where: { id: { in: demandees } }, select: { id: true } })
     ).map((s) => s.id);
-    const lecture = role === 'SUPERADMIN' ? false : b.lecture === true;
+    const lecture = estAdministrateur({ role }) ? false : b.lecture === true;
     const hachage = motDePasse ? await hacher(motDePasse) : undefined;
 
     const donnees = { nom, role, lecture, ...(hachage ? { motDePasse: hachage } : {}) };
     let utilisateurId: string;
     try {
       utilisateurId = await this.prisma.$transaction(async (tx) => {
+        if (ancien?.role === 'SUPERADMIN' && role !== 'SUPERADMIN')
+          await garderUnSuper(tx, ancien.id);
         const u = ancien
           ? await tx.utilisateur.update({ where: { id: ancien.id }, data: donnees })
           : await tx.utilisateur.create({
@@ -146,7 +184,7 @@ export class ComptesService {
     const changements = !ancien
       ? ['compte créé par un administrateur']
       : [
-          roleChange ? `rôle : ${roleV1(ancien.role)} → ${roleV1(role)}` : '',
+          roleChange ? `rôle : ${nomRole(ancien.role)} → ${nomRole(role)}` : '',
           hachage ? 'mot de passe changé par un administrateur' : '',
           ancien.lecture !== lecture ? (lecture ? 'lecture seule' : 'lecture seule retirée') : '',
           avant.join() !== [...societes].sort().join() ? 'sociétés autorisées modifiées' : '',
@@ -158,7 +196,7 @@ export class ComptesService {
           motif: changements.join(' ; '),
           identifiant: login,
           utilisateurId,
-          details: { par: acteur.identifiant, role: roleV1(role), lecture, societes },
+          details: { par: acteur.identifiant, role: nomRole(role), lecture, societes },
         },
         origine,
       );
@@ -172,7 +210,11 @@ export class ComptesService {
     // un compte inconnu : rien à faire, et pas d'erreur (comme en v1)
     if (!cible) return;
     if (cible.principal) throw invalide(MESSAGES_COMPTES.principal, 'principal');
-    await this.prisma.utilisateur.delete({ where: { id: cible.id } });
+    await this.prisma.$transaction(async (tx) => {
+      if (cible.role === 'SUPERADMIN') await garderUnSuper(tx, cible.id);
+      // (déjà retiré par quelqu'un d'autre au même instant : rien de plus à faire)
+      await tx.utilisateur.deleteMany({ where: { id: cible.id } });
+    });
     await this.journal.noter(
       {
         type: 'compte',
