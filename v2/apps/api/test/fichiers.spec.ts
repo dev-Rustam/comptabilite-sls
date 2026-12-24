@@ -3,6 +3,8 @@ import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'nod
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CSP_FICHIER, contenuConforme, extension } from '../src/fichiers/signatures';
+import { CII_COMPLETE, UBL_COMPLETE } from '../../../packages/engine/test/factures-completes';
+import { analyserPdf } from '../src/lecture/pdf';
 import { Appli, type Visiteur } from './appli';
 import { chargerV1 } from './v1-serveur';
 
@@ -273,6 +275,53 @@ describe('fichiers déposés', () => {
     ).toBe(0);
   });
 
+  it('une facture électronique s’ouvre en PDF lisible ; le fichier d’origine reste tel quel', async () => {
+    for (const xml of [UBL_COMPLETE, CII_COMPLETE]) {
+      const id = (await clientA.deposer(a, 'facture.xml', Buffer.from(xml), 'text/xml')).body
+        .id as string;
+      const r = await clientA.telecharger(id + '/lisible').expect(200);
+      expect(r.headers).toMatchObject({
+        'content-type': 'application/pdf',
+        'cache-control': 'private, max-age=3600',
+      });
+      expect(r.headers['content-disposition']).toMatch(
+        /^inline; filename="Facture Quincaillerie Dupre _ Fils FA-2026-118\.pdf"/,
+      );
+      expect(r.headers['content-security-policy']).toBeUndefined();
+      const lu = await analyserPdf(r.body as Buffer, 3, false);
+      const texte = (lu.pages ?? [])
+        .flat()
+        .map((x) => x.str)
+        .join(' ');
+      for (const t of ['FA-2026-118', 'Vis 5 × 50', '0,50 €', 'Autoliquidation', '296,00 €'])
+        expect(texte, t).toContain(t);
+
+      const origine = await clientA.telecharger(id).expect(200);
+      expect(origine.headers['content-type']).toBe('text/plain; charset=utf-8');
+      expect((origine.body as Buffer).toString('utf8')).toBe(xml);
+    }
+  });
+
+  it('un autre fichier demandé en version lisible est servi tel quel', async () => {
+    const autres: [string, Buffer][] = [
+      ['autre.xml', Buffer.from('<?xml version="1.0"?><note><script>alert(1)</script></note>')],
+      ['emboite.xml', Buffer.from('<Invoice>' + '<a>'.repeat(100_000))],
+      ['vrai.pdf', EXEMPLES['.pdf'] as Buffer],
+    ];
+    for (const [nom, contenu] of autres) {
+      const id = (await clientA.deposer(a, nom, contenu, 'application/octet-stream')).body
+        .id as string;
+      const [lisible, direct] = await Promise.all([
+        clientA.telecharger(id + '/lisible').expect(200),
+        clientA.telecharger(id).expect(200),
+      ]);
+      expect((lisible.body as Buffer).equals(contenu), nom).toBe(true);
+      expect((direct.body as Buffer).equals(contenu), nom).toBe(true);
+      for (const e of ['content-type', 'content-disposition', 'content-security-policy'])
+        expect(lisible.headers[e], `${nom} ${e}`).toBe(direct.headers[e]);
+    }
+  });
+
   describe('accès', () => {
     let fichierA = '';
     let fichierB = '';
@@ -299,6 +348,18 @@ describe('fichiers déposés', () => {
       // chacun lit les siens
       expect((await clientA.telecharger(fichierA)).status).toBe(200);
       expect((await clientB.telecharger(fichierB)).status).toBe(200);
+    });
+
+    it('la version lisible suit les mêmes droits que le fichier', async () => {
+      const id = (await clientA.deposer(a, 'facture.xml', Buffer.from(UBL_COMPLETE), 'text/xml'))
+        .body.id as string;
+      const refus = await clientB.telecharger(id + '/lisible');
+      expect(refus.status).toBe(404);
+      const inconnu = await clientB.telecharger('0123456789abcdef0123456789abcdef.xml/lisible');
+      expect((refus.body as Buffer).equals(inconnu.body as Buffer)).toBe(true);
+      expect((await appli.visiteur().telecharger(id + '/lisible')).status).toBe(401);
+      // en lecture seule, on lit
+      expect((await comptable.telecharger(id + '/lisible')).status).toBe(200);
     });
 
     it('un client ne dépose pas dans une autre société', async () => {

@@ -187,7 +187,8 @@ export function parseXml(source: string): XmlElement | null {
     passer(false);
     return i >= s.length ? racine : null;
   } catch (e) {
-    if (e instanceof XmlInvalide) return null;
+    // un fichier piégé peut emboîter des milliers d'éléments : la pile déborde, il est refusé
+    if (e instanceof XmlInvalide || e instanceof RangeError) return null;
     throw e;
   }
 }

@@ -64,6 +64,7 @@ const CONNECTE = [
   'GET /entreprise',
   // chaque fichier appartient à une société : vérifié à part, plus bas
   'GET /fichiers/:id',
+  'GET /fichiers/:id/lisible',
 ];
 /** Lecture d'une société (un calcul envoyé en POST n'enregistre rien). */
 const LECTURE = [
@@ -395,17 +396,19 @@ describe('contrôle d’accès sur toutes les routes', () => {
     }
     // le fichier de A, demandé par son numéro : introuvable pour B, par toutes les routes qui lisent un fichier
     const client = voisins[0]?.visiteur as Visiteur;
-    const telecharge = await client.get(`/fichiers/${fichierA}`);
-    expect({ statut: telecharge.status, corps: telecharge.body as unknown }).toEqual({
-      statut: 404,
-      corps: { error: 'not_found', message: 'Fichier introuvable' },
-    });
-    // exactement la réponse faite pour un fichier qui n'existe pas : on ne peut pas deviner qu'il existe ailleurs
-    const inexistant = await client.get(`/fichiers/${'0'.repeat(32)}.xml`);
-    expect({ statut: inexistant.status, corps: inexistant.body as unknown }).toEqual({
-      statut: telecharge.status,
-      corps: telecharge.body as unknown,
-    });
+    for (const suite of ['', '/lisible']) {
+      const telecharge = await client.get(`/fichiers/${fichierA}${suite}`);
+      expect({ statut: telecharge.status, corps: telecharge.body as unknown }).toEqual({
+        statut: 404,
+        corps: { error: 'not_found', message: 'Fichier introuvable' },
+      });
+      // exactement la réponse faite pour un fichier qui n'existe pas : on ne peut pas deviner qu'il existe ailleurs
+      const inexistant = await client.get(`/fichiers/${'0'.repeat(32)}.xml${suite}`);
+      expect({ statut: inexistant.status, corps: inexistant.body as unknown }).toEqual({
+        statut: telecharge.status,
+        corps: telecharge.body as unknown,
+      });
+    }
     // B écrit dans SON dossier des fiches qui désignent le fichier de A, puis demande à le lire par tous les moyens
     const fiche = { fileId: fichierA, name: 'essai.xml', mime: 'text/xml', status: 'a_saisir' };
     await client.put(`/societes/${b}/donnees/pieces/piece-volee`, fiche).expect(200);

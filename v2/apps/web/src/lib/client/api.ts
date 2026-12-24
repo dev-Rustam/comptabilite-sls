@@ -24,8 +24,18 @@ export const MESSAGES_APPEL = {
 
 const base = (chemin: string): string => '/api/compta' + chemin;
 
-/** Adresse d'un fichier déposé (justificatif, document) : il s'ouvre dans un nouvel onglet. */
-export const adresseFichier = (id: string): string => base('/fichiers/' + encodeURIComponent(id));
+const LISIBLE = '/lisible';
+
+/**
+ * Adresse pour regarder un fichier déposé (justificatif, document) : il s'ouvre
+ * dans un nouvel onglet. Une facture électronique (XML) s'ouvre en version lisible.
+ */
+export const adresseFichier = (id: string): string =>
+  base('/fichiers/' + encodeURIComponent(id)) + (/\.xml$/i.test(id) ? LISIBLE : '');
+
+/** L'adresse du fichier XML d'origine quand on montre sa version lisible ; vide sinon. */
+export const adresseOrigine = (adresse: string): string =>
+  adresse.endsWith(LISIBLE) ? adresse.slice(0, -LISIBLE.length) : '';
 
 /** Adresse d'une route de l'API pour une société. */
 export const cheminSociete = (societeId: string, suite: string): string =>
@@ -156,10 +166,4 @@ export async function telecharger(chemin: string, nomParDefaut: string): Promise
   const reponse = await requete(base(chemin), { method: 'GET' });
   const nom = nomAnnonce(reponse.headers.get('content-disposition')) || nomParDefaut;
   enregistrerSous(nom, await reponse.blob());
-}
-
-/** Lit le texte d'un fichier déposé (facture électronique XML, CSV). */
-export async function texteFichier(id: string): Promise<string> {
-  const reponse = await requete(adresseFichier(id), { method: 'GET' });
-  return reponse.text();
 }
