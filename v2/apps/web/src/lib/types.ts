@@ -44,6 +44,12 @@ export const ONGLETS = [
 
 export type Onglet = (typeof ONGLETS)[number][0];
 
+/** Les pages qui ont leur propre adresse mais font partie d'un onglet : le schéma est dans Accueil. */
+const DANS_ONGLET: Readonly<Record<string, Onglet>> = { connexions: '' };
+
+/** L'onglet à allumer pour une adresse (« ventes/facture/… » → « ventes »). */
+export const ongletCourant = (partie: string): string => DANS_ONGLET[partie] ?? partie;
+
 /**
  * Les noms d'onglets que le moteur met dans ses phrases cliquables (ceux de la
  * v1 : `data-go="pieces"`), et la page qui leur correspond.

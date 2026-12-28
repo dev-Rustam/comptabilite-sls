@@ -14,6 +14,7 @@ export * from './banque-import';
 export * from './bilan';
 export * from './comptes-annuels';
 export * from './comptes-tiers';
+export * from './connexions';
 export * from './controles';
 export * from './conventions';
 export * from './dates';

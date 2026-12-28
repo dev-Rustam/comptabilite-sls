@@ -57,6 +57,17 @@ export interface EcranBanque {
 
 const pl = (n: number): string => (n > 1 ? 's' : '');
 
+/** La facture d'une opération : la sienne, celle de son achat ou de la facture de vente reliée. */
+export function fichierBanque(d: Dossier, b: LigneBanque): FichierJoint | null {
+  const { lien } = b;
+  return (
+    b.justif ||
+    (lien && lien.type === 'buy' && (d.achats.find((a) => a.id === lien.id) || {}).justif) ||
+    (lien && lien.type === 'inv' && (d.factures.find((f) => f.id === lien.id) || {}).fichier) ||
+    null
+  );
+}
+
 /** Les opérations bancaires de la période et leur classement. */
 export function ecranBanque(d: Dossier, y: number, q: number): EcranBanque {
   const L = d.banque
@@ -67,11 +78,6 @@ export function ecranBanque(d: Dossier, y: number, q: number): EcranBanque {
   let nS = 0;
   const lignes = L.map((b): LigneEcranBanque => {
     const lien = b.lien;
-    const j =
-      b.justif ||
-      (lien && lien.type === 'buy' && (d.achats.find((a) => a.id === lien.id) || {}).justif) ||
-      (lien && lien.type === 'inv' && (d.factures.find((f) => f.id === lien.id) || {}).fichier) ||
-      null;
     const c = lien ? [] : candidates(d, b);
     const s = lien ? null : suggest(b, c, LR, d.cfg.regles);
     if (s) {
@@ -82,7 +88,7 @@ export function ecranBanque(d: Dossier, y: number, q: number): EcranBanque {
     return {
       b,
       m: num(b.montant),
-      voir: j || null,
+      voir: fichierBanque(d, b),
       classement: lien ? classementBanque(d, b) : null,
       candidats: c,
       suggestion: s,

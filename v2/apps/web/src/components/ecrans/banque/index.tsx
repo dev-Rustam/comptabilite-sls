@@ -21,6 +21,7 @@ import { Actions } from '@/components/ui/table';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { ConnexionQonto } from './import-banque';
+import { DetailOperation } from './operation';
 import { ImporterReleve, Transactions } from './transactions';
 
 const MOIS = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -156,7 +157,7 @@ function Regles() {
 /** Onglet Banque : les transactions, les relevés, les comptes reliés et les règles. */
 export function EcranBanque({ chemin }: { chemin: readonly string[] }) {
   const { societeId, d } = useDossier();
-  const [partie = ''] = chemin;
+  const [partie = '', id = ''] = chemin;
   const page = ['releves', 'comptes', 'regles'].includes(partie) ? partie : '';
   const adresse = (...suite: string[]): string => adressePage(societeId, 'banque', ...suite);
   return (
@@ -175,7 +176,8 @@ export function EcranBanque({ chemin }: { chemin: readonly string[] }) {
         { page: 'regles', nom: 'Règles', adresse: adresse('regles') },
       ]}
     >
-      {page === '' && <Transactions />}
+      {page === '' &&
+        (partie === 'operation' && id ? <DetailOperation key={id} id={id} /> : <Transactions />)}
       {page === 'releves' && <Releves />}
       {page === 'comptes' && (
         <>

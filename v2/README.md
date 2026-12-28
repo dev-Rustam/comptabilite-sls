@@ -563,6 +563,27 @@ virement peut rembourser plusieurs notes.
   ([BOI-TVA-DED-50-20-30-20, § 10](https://bofip.impots.gouv.fr/bofip/1430-PGP.html)).
 - Les indemnités kilométriques ne sont pas calculées.
 
+### Qui est relié à quoi (nouveau, absent de la v1)
+
+Le moteur (`packages/engine/src/connexions.ts`) lit les liens posés par les autres écrans. Il
+n'enregistre rien et ne change aucun calcul.
+
+- **« Relié à »**, en haut de la page de chaque facture, achat, justificatif et opération de banque :
+  la chaîne du document (justificatif → achat → paiement → stock → comptabilité et TVA). Chaque étape
+  s'ouvre d'un clic, et ce qui manque est en rouge. Elle est la même vue de n'importe lequel de ses
+  documents.
+- **La page d'une opération de banque** est nouvelle (`/banque/operation/…`) : sa facture à côté de son
+  compte, sa ventilation, sa note et son historique. On l'ouvre en cliquant sur son libellé.
+- **Accueil › Schéma des connexions** : les parties du logiciel et neuf traits entre elles. Chaque trait
+  dit combien d'éléments restent à relier ; un clic les montre. Sur téléphone, le dessin devient une
+  liste.
+- **Ce qui est compté** : l'année choisie en haut de la page. Un document sans date est toujours montré,
+  et ce qui manque dans les autres années est annoncé. Pour les factures, les dépenses, les achats et
+  les opérations à classer, les règles sont celles de Justificatifs › À vérifier.
+- **Le total en haut** compte chaque lien une seule fois : une facture déposée et son achat attendent le
+  même paiement.
+- « En attente » n'est pas une erreur : un achat de moins de 30 jours, ou une vente pas encore due.
+
 ### Les factures électroniques, lisibles (nouveau, absent de la v1)
 
 Une facture reçue en XML (UBL ou CII, les deux formats de la norme EN 16931) s'affiche comme une
@@ -675,6 +696,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `paiements-ventes`        | paiement choisi depuis la facture, reste à payer, compte client, un virement pour deux factures ; facture supprimée partout puis rajoutée                                                                     |
 | `stock-articles`          | articles d'une facture importée vérifiés puis rangés, achat avec port et outillage, « déjà vendu », page d'un produit, anciennes factures reprises, articles tapés à la main, écran de 390 px                 |
 | `avoirs-frais`            | avoir relié au virement conseillé, avoir qui annule sa facture, lien retiré ; note de frais au nom d'un salarié depuis « À vérifier », une autre tapée à la main, un virement qui rembourse les deux          |
+| `connexions`              | schéma des connexions, un trait ouvert, opération sans facture complétée depuis sa page ; chaîne d'un achat et d'une vente jusqu'à la TVA, sur ordinateur et téléphone                                        |
 | `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                      |
 | `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                            |
 | `super-admin`             | compte super admin séparé, recherche (e-mail, nom, SIREN), profils reliés, `admin` devenu administrateur test et limité à ses sociétés, écran de 390 px                                                       |
