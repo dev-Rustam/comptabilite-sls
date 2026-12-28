@@ -110,6 +110,8 @@ export function noteFraisPdf(
 
   // ── le cadre : qui, pourquoi, quand. Un champ vide n'est pas imprimé
   const E = F.entete;
+  // les lignes sont coupées à la taille où elles seront écrites
+  style(9);
   const champs = (L: readonly (readonly [string, string])[]) =>
     L.filter(([, v]) => v.trim()).map(([n, v]) => [n, couper(v, 52)] as const);
   const gauche = champs([

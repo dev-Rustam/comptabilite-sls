@@ -266,6 +266,30 @@ describe('feuille de note de frais', () => {
     );
   });
 
+  it('sans nom ni SIRET de société, les mots du cadre ne sont pas coupés', () => {
+    const c = compte(dossier(NOTES));
+    const entete = {
+      poste: 'Responsable des ventes',
+      objet: 'Salon professionnel',
+      depart: '2026-05-04T08:30',
+      retour: '',
+      vehicule: 'Citadine 5 CV',
+    };
+    for (const cfg of [{}, { nom: 'Atelier Exemple' }]) {
+      const r = noteFraisPdf(nouveau, { cfg, feuille: feuilleFrais(c, ['taxi'], entete, JOUR) });
+      if (!r.ok) throw new Error(r.erreur);
+      const t = textes(r.pdf);
+      for (const x of [
+        'Camille Essai',
+        'Responsable des ventes',
+        'Salon professionnel',
+        '04/05/2026 à 08:30',
+        'Citadine 5 CV',
+      ])
+        expect(t, x).toContain(x);
+    }
+  });
+
   it('une longue feuille reprend ses titres page après page', () => {
     const L = Array.from({ length: 70 }, (_, i) =>
       note('n' + i, {

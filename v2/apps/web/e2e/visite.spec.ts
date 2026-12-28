@@ -136,7 +136,11 @@ const FENETRES: readonly (readonly [
     'Paie',
     ['Paramètres de paie', 'Nouveau salarié', 'Faire le bulletin', 'Recopier un bulletin du TESE'],
   ],
-  ['Social', 'Notes de frais', ['Nouvelle note de frais', 'Relier un remboursement', 'Modifier']],
+  [
+    'Social',
+    'Notes de frais',
+    ['Nouvelle note de frais', 'Note de frais en PDF', 'Relier un remboursement', 'Modifier'],
+  ],
   ['Social', 'Retraite et prévoyance', ['Organismes']],
   ['Social', 'Visites médicales', ['Ajouter une visite', 'Historique']],
   ['Social', 'Cartes BTP', ['Modifier']],

@@ -11,6 +11,7 @@ import {
   frDate,
   fraisAValider,
   groupePropose,
+  num,
   paye,
   proposerRemboursementsFrais,
   relierRemboursementsFrais,
@@ -31,9 +32,12 @@ import { Card, Vide } from '@/components/ui/card';
 import { Actions, Table, Td, Th } from '@/components/ui/table';
 import { adresseFichier } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
-import { enTexte } from '@/lib/client/saisie';
 import { adressePage } from '@/lib/types';
 import { FenetreFeuille } from './feuille';
+
+/** « 1 250,5 » : une distance ou une indemnité, écrite à la française. */
+const enFrancais = (v: string | number | null | undefined): string =>
+  num(v).toLocaleString('fr-FR', { maximumFractionDigits: 4 });
 
 /** Notes montrées d'un coup pour une personne. */
 const LOT = 20;
@@ -167,7 +171,7 @@ function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) 
                     </a>
                   ) : estTrajet(n.a) ? (
                     <span className="num">
-                      {enTexte(n.a.detailFrais?.km)} km × {enTexte(n.a.detailFrais?.taux)} €
+                      {enFrancais(n.a.detailFrais?.km)} km × {enFrancais(n.a.detailFrais?.taux)} €
                     </span>
                   ) : (
                     <Badge variant="no">Manquant</Badge>
