@@ -57,8 +57,8 @@ export function FenetreCompte({
   const [envoi, setEnvoi] = useState(false);
   const principal = !!compte?.principal;
   const administrateur = estAdministrateur({ role });
-  // c'est son comptable qui règle ses clients et ce qu'il peut faire
-  const collaborateur = role === 'collaborateur';
+  // c'est son comptable qui règle ses clients et ce qu'il peut faire ; l'équipe a sa propre page
+  const collaborateur = role === 'collaborateur' || role === 'aide';
 
   useEffect(() => {
     let actif = true;
@@ -172,7 +172,11 @@ export function FenetreCompte({
             </ChampCase>
           )}
         </Grille>
-        {collaborateur ? (
+        {role === 'aide' ? (
+          <p className="aide">
+            Une personne de ton équipe : ses droits se règlent dans « Mon équipe ».
+          </p>
+        ) : collaborateur ? (
           <p className="aide">
             Collaborateur d’un cabinet : c’est son comptable qui choisit ses clients et ce qu’il
             peut faire.

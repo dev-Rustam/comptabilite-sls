@@ -3,7 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const auth = vi.fn<() => Promise<{ jeton?: string } | null>>();
 const fermerSession = vi.fn<() => Promise<void>>();
 vi.mock('@/auth', () => ({ auth: () => auth() }));
-vi.mock('@/lib/serveur/session', () => ({ fermerSession: () => fermerSession() }));
+const lireVue = vi.fn<() => Promise<{ compte: string; jeton: string } | null>>();
+const oublierVue = vi.fn<() => Promise<void>>();
+vi.mock('@/lib/serveur/session', () => ({
+  fermerSession: () => fermerSession(),
+  lireVue: () => lireVue(),
+  oublierVue: () => oublierVue(),
+}));
 
 const { GET, POST, DELETE } = await import('@/app/api/compta/[...chemin]/route');
 
@@ -31,6 +37,8 @@ describe('relais entre le navigateur et l’API', () => {
     process.env.API_URL = 'http://api.test:3001/';
     auth.mockResolvedValue({ jeton: 'JETON-DE-SESSION' });
     fermerSession.mockResolvedValue();
+    lireVue.mockResolvedValue(null);
+    oublierVue.mockResolvedValue();
     versApi.mockResolvedValue(
       new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }),
     );
@@ -226,6 +234,50 @@ describe('relais entre le navigateur et l’API', () => {
     expect(await r.json()).toEqual({
       error: 'api',
       message: 'Le serveur ne répond pas. Réessaie dans un instant.',
+    });
+  });
+
+  describe('pendant « Voir comme »', () => {
+    const vue = { compte: 'compte-regarde', jeton: 'JETON-DE-LA-VUE' };
+    const pour = (ecran?: string): Promise<Response> =>
+      appeler(GET, 'moi', { headers: ecran ? { 'X-Compta-Vue': ecran } : {} });
+    const REFERME = {
+      error: 'vue',
+      message: 'Cet écran s’est refermé : tu es de retour sur ton propre compte.',
+    };
+
+    it('la page de l’écran regardé part avec le jeton de la vue, les autres avec le sien', async () => {
+      lireVue.mockResolvedValue(vue);
+      await pour('compte-regarde');
+      expect(envoye().entetes.authorization).toBe('Bearer JETON-DE-LA-VUE');
+      versApi.mockClear();
+      await pour('-');
+      expect(envoye().entetes.authorization).toBe('Bearer JETON-DE-SESSION');
+      versApi.mockClear();
+      // un fichier ouvert dans un onglet ne dit rien : il suit la vue en cours
+      await pour();
+      expect(envoye().entetes.authorization).toBe('Bearer JETON-DE-LA-VUE');
+    });
+
+    it('une page restée ouverte sur un écran refermé n’agit pas avec un autre compte', async () => {
+      for (const ouverte of [null, { ...vue, compte: 'un-autre' }]) {
+        lireVue.mockResolvedValue(ouverte);
+        const r = await pour('compte-regarde');
+        expect(r.status).toBe(401);
+        expect(await r.json()).toEqual(REFERME);
+      }
+      expect(versApi).not.toHaveBeenCalled();
+      expect(fermerSession).not.toHaveBeenCalled();
+    });
+
+    it('la vue expirée est oubliée, sans déconnecter la personne', async () => {
+      lireVue.mockResolvedValue(vue);
+      versApi.mockResolvedValue(new Response('{"error":"login"}', { status: 401 }));
+      const r = await pour('compte-regarde');
+      expect(r.status).toBe(401);
+      expect(await r.json()).toEqual(REFERME);
+      expect(oublierVue).toHaveBeenCalledOnce();
+      expect(fermerSession).not.toHaveBeenCalled();
     });
   });
 });

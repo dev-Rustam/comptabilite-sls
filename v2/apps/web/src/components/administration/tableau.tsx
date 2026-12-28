@@ -8,8 +8,10 @@ import { Tuiles } from '@/components/phrase';
 import { Button } from '@/components/ui/button';
 import { Card, Vide } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Segments } from '@/components/ui/segments';
 import { useMessage } from '@/components/ui/toast';
 import {
+  type FiltreComptes,
   type ProfilCompte,
   type ResultatRecherche,
   type TableauDeBord,
@@ -20,7 +22,7 @@ import {
 import type { Invitation } from '@/lib/cabinet';
 import { ErreurApi, appel } from '@/lib/client/api';
 import { useDonnees } from '@/lib/client/donnees';
-import type { Moi, NomRole } from '@/lib/types';
+import { type Moi, type NomRole, peutAider } from '@/lib/types';
 import { type AccesCompte, FenetreCompte } from './fenetre-compte';
 import { ListeComptes, ListeSocietes } from './listes';
 
@@ -80,15 +82,21 @@ function Etapes({
           <Button onClick={convertir}>En faire l&apos;administrateur test</Button>
         </Card>
       )}
-      {acces.doubleAuth === false && !moi.principal && (
+      {acces.doubleAuth === null && moi.role === 'superadmin' && (
         <p className="mb-5" data-testid="conseil-double-auth">
-          Ton compte ouvre toutes les sociétés :{' '}
-          <Link href="/admin/securite">active la double authentification</Link>.
+          Le code à la connexion est éteint sur ce serveur : un mot de passe volé suffit pour
+          entrer. Pour l’allumer, mets COMPTA_2FA à 1 dans les variables du serveur.
         </p>
       )}
     </>
   );
 }
+
+const VIDES: Readonly<Record<FiltreComptes, string>> = {
+  tous: 'Aucun compte trouvé',
+  inactifs: 'Aucun compte inactif',
+  bloques: 'Aucun compte bloqué',
+};
 
 const INVITATIONS = '/administration/invitations';
 
@@ -115,6 +123,7 @@ function Resultats({
   rendus,
   vide,
   nom,
+  avant,
   children,
 }: {
   titre: string;
@@ -122,6 +131,8 @@ function Resultats({
   rendus: number;
   vide: string;
   nom: string;
+  /** Ce qui trie la liste. */
+  avant?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -129,6 +140,7 @@ function Resultats({
       <h3 className="mb-2">
         {titre} <span className="text-muted-foreground font-normal">({total})</span>
       </h3>
+      {avant}
       {total ? children : <Vide titre={vide} />}
       {total > rendus && (
         <p className="note">
@@ -144,6 +156,7 @@ export function EcranTableau({ moi }: { moi: Moi }) {
   const dire = useMessage();
   const { donnees: t, erreur, relire } = useDonnees<TableauDeBord>('/administration');
   const [q, setQ] = useState('');
+  const [filtre, setFiltre] = useState<FiltreComptes>('tous');
   const [trouve, setTrouve] = useState<ResultatRecherche | null>(null);
   const [tour, setTour] = useState(0);
   const [fenetre, setFenetre] = useState<FenetreOuverte | null>(null);
@@ -154,7 +167,7 @@ export function EcranTableau({ moi }: { moi: Moi }) {
     let actif = true;
     const minuteur = setTimeout(
       () => {
-        appel<ResultatRecherche>('/administration/recherche', { corps: { q } })
+        appel<ResultatRecherche>('/administration/recherche', { corps: { q, filtre } })
           .then((r) => {
             if (actif) setTrouve(r);
           })
@@ -169,7 +182,7 @@ export function EcranTableau({ moi }: { moi: Moi }) {
       actif = false;
       clearTimeout(minuteur);
     };
-  }, [q, tour, dire]);
+  }, [q, filtre, tour, dire]);
 
   const convertir = async (): Promise<void> => {
     const principal = t?.acces.principal;
@@ -194,6 +207,7 @@ export function EcranTableau({ moi }: { moi: Moi }) {
         {erreur}
       </p>
     );
+  const chef = moi.role === 'superadmin';
   if (!t || !trouve) return <p className="text-muted-foreground text-sm">Chargement…</p>;
 
   return (
@@ -249,13 +263,17 @@ export function EcranTableau({ moi }: { moi: Moi }) {
             onChange={(e) => setQ(e.target.value)}
           />
         </label>
-        <Button onClick={() => setFenetre({ compte: null })}>Créer un compte</Button>
-        <Button variant="outline" onClick={() => setInvitation(true)}>
-          Inviter un comptable
-        </Button>
-        <Button variant="outline" onClick={() => setSociete(true)}>
-          Ajouter une société
-        </Button>
+        {chef && <Button onClick={() => setFenetre({ compte: null })}>Créer un compte</Button>}
+        {peutAider(moi, 'inviter') && (
+          <Button variant="outline" onClick={() => setInvitation(true)}>
+            Inviter un comptable
+          </Button>
+        )}
+        {chef && (
+          <Button variant="outline" onClick={() => setSociete(true)}>
+            Ajouter une société
+          </Button>
+        )}
       </div>
 
       <Resultats
@@ -263,19 +281,38 @@ export function EcranTableau({ moi }: { moi: Moi }) {
         titre="Comptes"
         total={trouve.total.comptes}
         rendus={trouve.comptes.length}
-        vide="Aucun compte trouvé"
+        vide={VIDES[filtre]}
+        avant={
+          <Segments
+            libelle="Comptes à montrer"
+            choix={[
+              ['tous', 'Tous'],
+              ['inactifs', `Inactifs (${t.comptes.inactifs})`],
+              ['bloques', `Bloqués (${t.comptes.bloques})`],
+            ]}
+            valeur={filtre}
+            choisir={setFiltre}
+          />
+        }
       >
         <ListeComptes comptes={trouve.comptes} />
       </Resultats>
-      <Resultats
-        nom="societes"
-        titre="Sociétés"
-        total={trouve.total.societes}
-        rendus={trouve.societes.length}
-        vide="Aucune société trouvée"
-      >
-        <ListeSocietes societes={trouve.societes} />
-      </Resultats>
+      {filtre === 'inactifs' && (
+        <p className="note">
+          Personne ne s’est connecté avec ces comptes depuis {t.jours.active} jours.
+        </p>
+      )}
+      {filtre === 'tous' && (
+        <Resultats
+          nom="societes"
+          titre="Sociétés"
+          total={trouve.total.societes}
+          rendus={trouve.societes.length}
+          vide="Aucune société trouvée"
+        >
+          <ListeSocietes societes={trouve.societes} />
+        </Resultats>
+      )}
 
       {fenetre && (
         <FenetreCompte

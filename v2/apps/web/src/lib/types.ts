@@ -1,7 +1,15 @@
-import { type Droits, type Rubrique, ecranSimple, permet } from '@compta/engine';
+import {
+  type Droits,
+  type DroitsAide,
+  type GesteAide,
+  type Rubrique,
+  ecranSimple,
+  permet,
+} from '@compta/engine';
 
 /** Le rôle d'un compte. L'administrateur test a toutes les fonctions, dans ses seules sociétés. */
-export type NomRole = 'superadmin' | 'admintest' | 'client' | 'comptable' | 'collaborateur';
+export type NomRole =
+  'superadmin' | 'admintest' | 'client' | 'comptable' | 'collaborateur' | 'aide';
 
 /** Ce que l'API dit du compte connecté (`GET /moi`). */
 export interface Moi {
@@ -13,7 +21,17 @@ export interface Moi {
   lecture: boolean;
   /** Les sociétés que ce compte peut ouvrir. */
   societes: ResumeSociete[];
+  /** Équipe du super administrateur : les gestes qui lui sont confiés. */
+  aide?: DroitsAide;
+  /** Le code à la connexion est obligatoire et reste à installer : rien d'autre ne s'ouvre. */
+  codeAFaire?: true;
+  /** « Voir comme » : l'écran de ce compte, regardé par quelqu'un d'autre (`par`), sans rien modifier. */
+  regarde?: { id: string; par: string };
 }
+
+/** Peut-il faire ce geste dans l'espace du super administrateur ? (l'API le vérifie elle aussi) */
+export const peutAider = (moi: Pick<Moi, 'role' | 'aide'>, geste: GesteAide): boolean =>
+  moi.role === 'superadmin' || moi.aide?.[geste] === true;
 
 export interface ResumeSociete {
   id: string;

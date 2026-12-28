@@ -9,11 +9,18 @@ import {
   verrouillerSocietes,
 } from '../cabinet/rattachement';
 import { introuvable, invalide } from '../commun/erreurs';
-import { type Compte, type ContexteRequete, type NomRole, nomRole } from '../commun/requete';
+import {
+  type Compte,
+  type ContexteRequete,
+  type NomRole,
+  estAide,
+  nomRole,
+} from '../commun/requete';
 import { Configuration } from '../config/configuration';
 import { garderUnSuper } from '../comptes/comptes.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { type LigneJournal, Journal } from '../securite/journal.service';
+import { type LigneJournal, Journal, ROLES_DU_SUPER } from '../securite/journal.service';
+import { Sessions } from '../securite/sessions.service';
 import { SOCIETE_PRINCIPALE } from '../societes/societes.service';
 import { chercheur } from './recherche';
 
@@ -25,12 +32,18 @@ export const JOURS_RECENT = 30;
 /** Nombre de comptes, et de sociétés, rendus par une recherche. */
 export const RESULTATS_MAX = 100;
 
+/** Ce que la liste des comptes peut trier : tous, ceux qu'on ne voit plus, ou les bloqués. */
+export const FILTRES = ['tous', 'inactifs', 'bloques'] as const;
+export type Filtre = (typeof FILTRES)[number];
+
 export const MESSAGES_ADMINISTRATION = {
   compte: 'Compte introuvable',
   societe: 'Société introuvable',
   comptable: 'Choisis un compte comptable.',
   soiMeme: 'Tu ne peux pas bloquer ton propre compte.',
   principal: 'Le compte de l’administrateur principal ne se bloque pas.',
+  sansCode: 'Ce compte n’a pas de code à la connexion.',
+  sonCode: 'Pour ton propre compte, passe par « Sécurité de mon compte ».',
 } as const;
 
 /** Une société, en bref. */
@@ -55,6 +68,8 @@ export interface FicheCompte {
   derniere: string;
   /** Bloqué : il ne se connecte plus, ce qu'il a fait reste. */
   bloque: boolean;
+  /** Personne ne s'y est connecté depuis 90 jours. */
+  inactif: boolean;
   /** Les sociétés qu'il gère. Un super administrateur les voit toutes : la liste est vide. */
   societes: SocieteLiee[];
 }
@@ -91,6 +106,8 @@ export interface TableauDeBord {
     parRole: Record<NomRole, number>;
     connectes: number;
     nouveaux: number;
+    inactifs: number;
+    bloques: number;
   };
   /** Les durées qui définissent « active » et « récent », en jours. */
   jours: { active: number; recent: number };
@@ -116,8 +133,8 @@ export interface ProfilCompte extends FicheCompte {
   doubleAuth: boolean;
   /** Appareils connectés en ce moment. */
   appareils: number;
-  /** Ses derniers événements (connexions, changements), du plus récent au plus ancien. */
-  journal: LigneJournal[];
+  /** Ses derniers événements, du plus récent au plus ancien ; `null` : pas confiés à cette personne. */
+  journal: LigneJournal[] | null;
 }
 
 export interface ProfilSociete extends FicheSociete {
@@ -214,16 +231,23 @@ export class AdministrationService {
     private readonly prisma: PrismaService,
     private readonly journal: Journal,
     private readonly configuration: Configuration,
+    private readonly sessions: Sessions,
   ) {}
 
-  /** Tous les comptes et toutes les sociétés, reliés entre eux. */
-  private async tout(): Promise<{
+  /**
+   * Tous les comptes et toutes les sociétés, reliés entre eux. L'équipe du super administrateur voit
+   * vers le bas seulement : ni lui, ni ses propres comptes.
+   */
+  private async tout(acteur: Compte): Promise<{
     utilisateurs: LigneUtilisateur[];
     comptes: FicheCompte[];
     societes: SocieteLue[];
   }> {
     const [utilisateurs, lignes] = await Promise.all([
-      this.prisma.utilisateur.findMany({ select: CHAMPS_COMPTE }),
+      this.prisma.utilisateur.findMany({
+        ...(acteur.role === 'AIDE' ? { where: { role: { notIn: [...ROLES_DU_SUPER] } } } : {}),
+        select: CHAMPS_COMPTE,
+      }),
       this.prisma.societe.findMany({ select: CHAMPS_SOCIETE }),
     ]);
     const limite = Date.now() - JOURS_ACTIVE * JOUR;
@@ -298,6 +322,7 @@ export class AdministrationService {
       cree: u.creeLe.toISOString(),
       derniere: u.derniereConnexion?.toISOString() ?? '',
       bloque: !!u.bloqueLe,
+      inactif: Math.max(u.creeLe.getTime(), u.derniereConnexion?.getTime() ?? 0) < limite,
       societes:
         u.role === 'SUPERADMIN'
           ? []
@@ -315,8 +340,8 @@ export class AdministrationService {
   }
 
   async tableau(acteur: Compte): Promise<TableauDeBord> {
-    const [{ utilisateurs, societes }, moi] = await Promise.all([
-      this.tout(),
+    const [{ utilisateurs, comptes, societes }, moi] = await Promise.all([
+      this.tout(acteur),
       this.prisma.utilisateur.findUnique({
         where: { id: acteur.id },
         select: { totpActif: true },
@@ -329,6 +354,7 @@ export class AdministrationService {
       client: 0,
       comptable: 0,
       collaborateur: 0,
+      aide: 0,
     };
     for (const u of utilisateurs) parRole[nomRole(u.role)]++;
     const principal = utilisateurs.find((u) => u.principal);
@@ -345,6 +371,8 @@ export class AdministrationService {
         connectes: utilisateurs.filter((u) => (u.derniereConnexion?.getTime() ?? 0) >= recent)
           .length,
         nouveaux: utilisateurs.filter((u) => u.creeLe.getTime() >= recent).length,
+        inactifs: comptes.filter((c) => c.inactif).length,
+        bloques: comptes.filter((c) => c.bloque).length,
       },
       jours: { active: JOURS_ACTIVE, recent: JOURS_RECENT },
       acces: {
@@ -365,8 +393,11 @@ export class AdministrationService {
    * comptes qui la gèrent, et un compte trouvé ses sociétés ; ce qui correspond
    * directement vient en premier.
    */
-  async rechercher(q: string): Promise<ResultatRecherche> {
-    const { comptes, societes } = await this.tout();
+  async rechercher(q: string, filtre: Filtre, acteur: Compte): Promise<ResultatRecherche> {
+    const { comptes: tous, societes } = await this.tout(acteur);
+    const comptes = tous.filter(
+      (c) => filtre === 'tous' || (filtre === 'bloques' ? c.bloque : c.inactif),
+    );
     const correspond = chercheur(q);
     const directs = new Set<string>();
     for (const c of comptes) if (correspond([c.nom, c.login])) directs.add(c.id);
@@ -393,14 +424,17 @@ export class AdministrationService {
     };
   }
 
-  async compte(id: string): Promise<ProfilCompte> {
+  async compte(id: string, acteur: Compte): Promise<ProfilCompte> {
     const [{ comptes }, plus] = await Promise.all([
-      this.tout(),
+      this.tout(acteur),
       this.prisma.utilisateur.findUnique({
         where: { id },
         select: {
           totpActif: true,
-          _count: { select: { sessions: { where: { expireLe: { gt: new Date() } } } } },
+          // (« Voir comme » n'est pas un de ses appareils)
+          _count: {
+            select: { sessions: { where: { expireLe: { gt: new Date() }, parentId: null } } },
+          },
         },
       }),
     ]);
@@ -410,13 +444,16 @@ export class AdministrationService {
       ...fiche,
       doubleAuth: plus.totpActif,
       appareils: plus._count.sessions,
-      journal: await this.journal.derniers(20, fiche.login),
+      journal:
+        acteur.role === 'AIDE' && !estAide(acteur, 'journal')
+          ? null
+          : await this.journal.derniers({ nombre: 20, identifiant: fiche.login }),
     };
   }
 
-  async societe(id: string): Promise<ProfilSociete> {
+  async societe(id: string, acteur: Compte): Promise<ProfilSociete> {
     const [{ societes, comptes }, s] = await Promise.all([
-      this.tout(),
+      this.tout(acteur),
       this.prisma.societe.findUnique({
         where: { id },
         select: {
@@ -523,7 +560,9 @@ export class AdministrationService {
   ): Promise<void> {
     if (id === acteur.id) throw invalide(MESSAGES_ADMINISTRATION.soiMeme, 'self');
     const cible = await this.prisma.utilisateur.findUnique({ where: { id } });
-    if (!cible) throw introuvable(MESSAGES_ADMINISTRATION.compte);
+    // son équipe ne touche ni au super administrateur, ni à ses autres comptes
+    if (!cible || (acteur.role === 'AIDE' && ROLES_DU_SUPER.some((role) => role === cible.role)))
+      throw introuvable(MESSAGES_ADMINISTRATION.compte);
     if (cible.principal) throw invalide(MESSAGES_ADMINISTRATION.principal, 'principal');
     if (!!cible.bloqueLe === bloque) return;
     await this.prisma.$transaction(async (tx) => {
@@ -537,6 +576,35 @@ export class AdministrationService {
       {
         type: 'compte',
         motif: bloque ? 'compte bloqué' : 'compte débloqué',
+        identifiant: cible.identifiant,
+        utilisateurId: id,
+        details: { par: acteur.identifiant },
+      },
+      origine,
+    );
+  }
+
+  /**
+   * Téléphone perdu, sans code de secours : retire le code à la connexion d'un compte. Ses appareils
+   * sont déconnectés ; s'il est obligatoire, il en installe un nouveau à sa prochaine connexion.
+   */
+  async retirerCode(id: string, acteur: Compte, origine: ContexteRequete): Promise<void> {
+    if (id === acteur.id) throw invalide(MESSAGES_ADMINISTRATION.sonCode, 'self');
+    const cible = await this.prisma.utilisateur.findUnique({ where: { id } });
+    if (!cible) throw introuvable(MESSAGES_ADMINISTRATION.compte);
+    if (!cible.totpActif) throw invalide(MESSAGES_ADMINISTRATION.sansCode, 'code');
+    await this.prisma.$transaction([
+      this.prisma.codeSecours.deleteMany({ where: { utilisateurId: id } }),
+      this.prisma.utilisateur.update({
+        where: { id },
+        data: { totpActif: false, totpSecret: null, totpEnAttente: null, totpDernierPas: 0 },
+      }),
+    ]);
+    await this.sessions.revoquer(id);
+    await this.journal.noter(
+      {
+        type: 'double_auth',
+        motif: 'code à la connexion retiré par un administrateur',
         identifiant: cible.identifiant,
         utilisateurId: id,
         details: { par: acteur.identifiant },

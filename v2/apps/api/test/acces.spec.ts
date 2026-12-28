@@ -1,11 +1,14 @@
 import {
   type Dossier,
   type Droits,
+  GESTES_AIDE,
   PROFILS_CABINET,
   type Rubrique,
   lireDroits,
 } from '@compta/engine';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MESSAGES } from '../src/commun/erreurs';
+import { hacher } from '../src/securite/mots-de-passe';
 import { ubl } from '../../../packages/engine/test/v1/factures-xml';
 import { Appli, MOT_DE_PASSE_COMPTE, type Visiteur } from './appli';
 import { ecrireDossier, jeuComplet } from './jeux';
@@ -70,6 +73,7 @@ const PUBLIQUES = [
 /** Réservées aux super administrateurs. */
 const SUPER_ADMIN = [
   'GET /securite/journal',
+  'POST /auth/voir-comme',
   'GET /comptes',
   'POST /comptes',
   'DELETE /comptes/:identifiant',
@@ -80,9 +84,33 @@ const SUPER_ADMIN = [
   'PUT /administration/societes/:id/comptable',
   'PUT /administration/societes/:id/acces/:compteId',
   'PUT /administration/comptes/:id/blocage',
+  'DELETE /administration/comptes/:id/code',
+  'GET /administration/equipe',
+  'PUT /administration/equipe/:id',
+  'POST /administration/equipe/invitations',
+  'DELETE /administration/equipe/invitations/:id',
   'GET /administration/invitations',
   'POST /administration/invitations',
   'DELETE /administration/invitations/:id',
+];
+/** Parmi elles, celles qu'une personne de son équipe ouvre quand tous les gestes lui sont confiés. */
+const EQUIPE_DU_SUPER = [
+  'GET /securite/journal',
+  'POST /auth/voir-comme',
+  'GET /administration',
+  'POST /administration/recherche',
+  'GET /administration/comptes/:id',
+  'GET /administration/societes/:id',
+  'PUT /administration/comptes/:id/blocage',
+  'GET /administration/invitations',
+  'POST /administration/invitations',
+  'DELETE /administration/invitations/:id',
+];
+/** Envoyées en POST mais sans rien enregistrer, et la sortie : seules permises pendant « Voir comme ». */
+const PERMISES_EN_REGARDANT = [
+  'POST /auth/deconnexion',
+  'POST /administration/recherche',
+  'POST /societes/:societeId/calculs/bulletin',
 ];
 /** Ouvertes aussi à l'administrateur test. */
 const ADMINISTRATEUR = ['POST /societes'];
@@ -673,6 +701,85 @@ describe('contrôle d’accès sur toutes les routes', () => {
       }
     }
     expect(await etat()).toEqual(avant);
+  });
+
+  it('l’équipe du super administrateur n’ouvre aucun dossier, et ses seuls gestes confiés', async () => {
+    const avant = await etat();
+    const aide = async (nom: string, geste: boolean, ip: string): Promise<Visiteur> => {
+      const droits = Object.fromEntries(GESTES_AIDE.map((g) => [g, geste]));
+      await appli.prisma.utilisateur.create({
+        data: { identifiant: nom, nom, role: 'AIDE', droits, motDePasse: await hacher('aide') },
+      });
+      return appli.visiteur(ip).connecter(nom, 'aide');
+    };
+    const tout = await aide('aide-complete@exemple.test', true, '203.0.113.20');
+    const rien = await aide('aide-sans-geste@exemple.test', false, '203.0.113.21');
+    for (const { qui, visiteur, ouvertes } of [
+      { qui: 'tout confié', visiteur: tout, ouvertes: EQUIPE_DU_SUPER },
+      {
+        qui: 'rien confié',
+        visiteur: rien,
+        ouvertes: [
+          'GET /administration',
+          'POST /administration/recherche',
+          'GET /administration/comptes/:id',
+          'GET /administration/societes/:id',
+        ],
+      },
+    ]) {
+      const passent: string[] = [];
+      for (const route of de([...SUPER_ADMIN, ...ADMINISTRATEUR])) {
+        const r = await essai(visiteur, route, a);
+        if (r.statut !== 403) passent.push(route.nom);
+      }
+      expect({ qui, passent: passent.sort() }).toEqual({ qui, passent: [...ouvertes].sort() });
+      for (const route of de([...LECTURE, ...ECRITURE, ...SOUS_COMPTES])) {
+        const r = await essai(visiteur, route, a);
+        expect({ qui, route: route.nom, statut: r.statut, corps: r.corps }).toEqual({
+          qui,
+          route: route.nom,
+          statut: 403,
+          corps: REFUS_SOCIETE,
+        });
+      }
+    }
+    expect({ ...((await etat()) as object), comptes: 0 }).toEqual({
+      ...(avant as object),
+      comptes: 0,
+    });
+  });
+
+  it('pendant « Voir comme », aucune route n’écrit, dans aucun rôle', async () => {
+    const avant = await etat();
+    for (const identifiant of ['client-a@exemple.test', 'comptable-b@exemple.test']) {
+      const { id } = await appli.prisma.utilisateur.findUniqueOrThrow({ where: { identifiant } });
+      const vue = appli.visiteur('203.0.113.22');
+      const r = await admin.post('/auth/voir-comme', { compte: id }).expect(200);
+      vue.jeton = (r.body as { jeton: string }).jeton;
+      const societe = identifiant.startsWith('client') ? a : b;
+      for (const route of routes) {
+        if (route.methode === 'get' || PUBLIQUES.includes(route.nom)) continue;
+        if (PERMISES_EN_REGARDANT.includes(route.nom)) continue;
+        const e = await essai(vue, route, societe);
+        expect({ route: route.nom, statut: e.statut, corps: e.corps }).toEqual({
+          route: route.nom,
+          statut: 403,
+          corps: { error: 'regarde', message: MESSAGES.tuRegardes },
+        });
+      }
+      // et il voit ce que voit ce compte, ni plus ni moins
+      const moi = (await vue.get('/moi').expect(200)).body as {
+        login: string;
+        societes: unknown[];
+      };
+      expect(moi).toMatchObject({ login: identifiant, societes: [{ id: societe }] });
+      await vue.get(`/societes/${societe === a ? b : a}/dossier`).expect(403);
+      await vue.get('/administration').expect(403);
+      await vue.post('/auth/deconnexion').expect(200);
+      await vue.get('/moi').expect(401);
+    }
+    expect(await etat()).toEqual(avant);
+    await admin.get('/moi').expect(200);
   });
 
   it('les routes du comptable sont fermées à tous les autres, et ne montrent que ses clients', async () => {

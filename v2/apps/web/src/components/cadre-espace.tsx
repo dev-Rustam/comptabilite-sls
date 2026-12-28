@@ -5,15 +5,18 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, appelSession } from '@/lib/client/api';
+import type { Moi } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /** Le cadre des pages au-dessus des sociétés : celles du super administrateur, celles du comptable. */
 export function CadreEspace({
+  moi,
   sous,
   nom,
   pages,
   children,
 }: {
+  moi: Moi;
   /** Qui est connecté, sous le titre. */
   sous: ReactNode;
   /** Nom du menu, pour les lecteurs d'écran. */
@@ -43,13 +46,15 @@ export function CadreEspace({
                 {sous}
               </div>
             </div>
-            <button
-              type="button"
-              className="text-muted-foreground text-sm underline underline-offset-2"
-              onClick={deconnecter}
-            >
-              Se déconnecter
-            </button>
+            {!moi.regarde && (
+              <button
+                type="button"
+                className="text-muted-foreground text-sm underline underline-offset-2"
+                onClick={deconnecter}
+              >
+                Se déconnecter
+              </button>
+            )}
           </div>
           <nav aria-label={nom} className="sans-barre mt-4 flex gap-1 overflow-x-auto">
             {pages.map(([adresse, titre]) => (

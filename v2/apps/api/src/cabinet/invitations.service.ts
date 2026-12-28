@@ -1,4 +1,4 @@
-import { DROITS_DE_DEPART, type Droits } from '@compta/engine';
+import { DROITS_DE_DEPART, type Droits, type DroitsAide } from '@compta/engine';
 import { Injectable } from '@nestjs/common';
 import type { Invitation, Prisma } from '@prisma/client';
 import type { z } from 'zod';
@@ -26,6 +26,8 @@ export const MESSAGES_INVITATION = {
     'Cette invitation crée un compte comptable. Déconnecte-toi, puis crée-le avec une autre adresse e-mail.',
   pourCollaborateur:
     'Cette invitation crée un compte de collaborateur. Déconnecte-toi, puis crée-le avec une autre adresse e-mail.',
+  pourAide:
+    'Cette invitation crée un compte de l’équipe du super admin. Déconnecte-toi, puis crée-le avec une autre adresse e-mail.',
   choisir: 'Choisis la société à relier à ton comptable.',
   sousCompte: 'Seul le compte principal de la société peut choisir son comptable.',
   dejaOuverte: 'Tu ouvres déjà cette société avec ce compte.',
@@ -73,7 +75,7 @@ export const vueInvitation = (i: Invitation): VueInvitation => ({
 const finie = (): ErreurApi => new ErreurApi(410, 'lien', MESSAGES_INVITATION.finie);
 
 /**
- * Les liens d'invitation. Un super administrateur invite un comptable, un comptable invite ses
+ * Les liens d'invitation. Un super administrateur invite un comptable ou quelqu'un de son équipe, un comptable invite ses
  * clients et ses collaborateurs, un client invite les gens de son entreprise. La personne choisit
  * elle-même son mot de passe : personne d'autre ne le connaît.
  *
@@ -104,7 +106,8 @@ export class InvitationsService {
       | { role: 'CLIENT'; comptableId: string; societeId: string | null }
       | { role: 'CLIENT'; donneParId: string; societeId: string; droits: Droits }
       | { role: 'COLLABORATEUR'; comptableId: string; droits: Droits }
-      | { role: 'COMPTABLE' },
+      | { role: 'COMPTABLE' }
+      | { role: 'AIDE'; droits: DroitsAide },
     nom: string,
     acteur: Compte,
     origine: ContexteRequete,
@@ -201,7 +204,7 @@ export class InvitationsService {
     client: PrismaService | Prisma.TransactionClient,
     i: Invitation,
   ): Promise<boolean> {
-    if (i.role === 'COMPTABLE') return true;
+    if (i.role === 'COMPTABLE' || i.role === 'AIDE') return true;
     if (i.donneParId && i.societeId) {
       // un sous-compte : par le compte principal de la société, tant qu'il l'ouvre
       return (
@@ -275,7 +278,7 @@ export class InvitationsService {
         avecSociete,
         relier: async (tx, u, { societe, siret }) => {
           await this.consommer(tx, i, u.identifiant);
-          if (i.role === 'COLLABORATEUR') {
+          if (i.role === 'COLLABORATEUR' || i.role === 'AIDE') {
             await tx.utilisateur.update({
               where: { id: u.id },
               data: { cabinetId: i.comptableId, droits: i.droits ?? {} },
@@ -335,6 +338,7 @@ export class InvitationsService {
   ): Promise<{ societe: string }> {
     const i = await this.ouverte(jeton, origine.ip);
     if (i.role === 'COLLABORATEUR') throw invalide(MESSAGES_INVITATION.pourCollaborateur, 'role');
+    if (i.role === 'AIDE') throw invalide(MESSAGES_INVITATION.pourAide, 'role');
     if (i.role !== 'CLIENT') throw invalide(MESSAGES_INVITATION.pourComptable, 'role');
     if (compte.role !== 'CLIENT') throw invalide(MESSAGES_INVITATION.pourClient, 'role');
     const societeId = i.societeId ?? choisie;

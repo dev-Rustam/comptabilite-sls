@@ -61,7 +61,7 @@ function AvecMonCompte({ moi, i }: { moi: Moi; i: AccueilInvitation }) {
       {!possible ? (
         <p className="mb-4">
           {i.role !== 'client'
-            ? `Cette invitation sert à créer un compte ${i.role === 'comptable' ? 'comptable' : 'de collaborateur'}. Déconnecte-toi, puis crée-le avec une autre adresse e-mail.`
+            ? `Cette invitation sert à créer un compte ${COMPTES_NEUFS[i.role] ?? ''}. Déconnecte-toi, puis crée-le avec une autre adresse e-mail.`
             : 'Cette invitation est pour un client. Déconnecte-toi, puis crée un compte client ou connecte-toi avec le bon compte.'}
         </p>
       ) : i.societe ? (
@@ -109,6 +109,13 @@ function AvecMonCompte({ moi, i }: { moi: Moi; i: AccueilInvitation }) {
     </PageMenthe>
   );
 }
+
+/** Les invitations qui créent toujours un compte neuf. */
+const COMPTES_NEUFS: Partial<Record<AccueilInvitation['role'], string>> = {
+  comptable: 'comptable',
+  collaborateur: 'de collaborateur',
+  aide: 'dans l’équipe du logiciel',
+};
 
 /** La page d'un lien d'invitation. */
 export function PageInvitation({ moi }: { moi: Moi | null }) {
@@ -165,11 +172,13 @@ export function PageInvitation({ moi }: { moi: Moi | null }) {
         <>
           {i.role === 'comptable'
             ? 'Crée ton compte pour ouvrir les dossiers de tes clients et les inviter. '
-            : i.role === 'collaborateur'
-              ? `${i.comptable} t’invite dans son équipe. Les clients qu’on te confie apparaîtront dans ta liste. `
-              : i.societe
-                ? `${i.comptable} t’invite à ouvrir le dossier «\u00a0${i.societe}\u00a0». `
-                : `${i.comptable} t’invite sur Ma compta. Ton compte et ta société sont créés tout de suite. ${verra(i.comptable)} `}
+            : i.role === 'aide'
+              ? 'Tu es invité dans l’équipe qui gère Ma compta. '
+              : i.role === 'collaborateur'
+                ? `${i.comptable} t’invite dans son équipe. Les clients qu’on te confie apparaîtront dans ta liste. `
+                : i.societe
+                  ? `${i.comptable} t’invite à ouvrir le dossier «\u00a0${i.societe}\u00a0». `
+                  : `${i.comptable} t’invite sur Ma compta. Ton compte et ta société sont créés tout de suite. ${verra(i.comptable)} `}
           Ton mot de passe n’est connu que de toi.
         </>
       }

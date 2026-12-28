@@ -15,6 +15,15 @@ export const PORT_API = 3201;
 export const ADRESSE_SITE = `http://localhost:${PORT_SITE}`;
 export const ADRESSE_API = `http://localhost:${PORT_API}`;
 
+/**
+ * Le même logiciel, sur les mêmes données, mais avec le code à la connexion allumé (`COMPTA_2FA=1`) :
+ * les comptes qui voient plusieurs dossiers doivent alors l'installer avant tout le reste.
+ */
+export const PORT_SITE_CODE = 3202;
+export const PORT_API_CODE = 3203;
+export const ADRESSE_SITE_CODE = `http://localhost:${PORT_SITE_CODE}`;
+export const ADRESSE_API_CODE = `http://localhost:${PORT_API_CODE}`;
+
 /** Mot de passe de l'administrateur principal pendant les parcours (identifiant vide). */
 export const MOT_DE_PASSE_ADMIN = 'administrateur-des-parcours';
 
@@ -43,7 +52,7 @@ export const ENVIRONNEMENT_API: Record<string, string> = {
   AUTH_SECRET: 'secret-invente-pour-les-parcours-0123456789',
   COMPTA_PASSWORD: MOT_DE_PASSE_ADMIN,
   COMPTA_INSCRIPTION: '1',
-  COMPTA_2FA: '1',
+  COMPTA_2FA: '0',
   COMPTA_DATA: path.join(os.tmpdir(), 'ma-compta-parcours'),
   // ni banque ni IA pendant les parcours, quoi que règle la machine
   QONTO_LOGIN: '',
@@ -60,4 +69,15 @@ export const ENVIRONNEMENT_SITE: Record<string, string> = {
   HOSTNAME: 'localhost',
   AUTH_SECRET: ENVIRONNEMENT_API.AUTH_SECRET ?? '',
   API_URL: ADRESSE_API,
+};
+
+export const ENVIRONNEMENT_API_CODE: Record<string, string> = {
+  ...ENVIRONNEMENT_API,
+  PORT: String(PORT_API_CODE),
+  COMPTA_2FA: '1',
+};
+export const ENVIRONNEMENT_SITE_CODE: Record<string, string> = {
+  ...ENVIRONNEMENT_SITE,
+  PORT: String(PORT_SITE_CODE),
+  API_URL: ADRESSE_API_CODE,
 };

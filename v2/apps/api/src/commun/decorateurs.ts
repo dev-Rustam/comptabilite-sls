@@ -1,4 +1,4 @@
-import type { Droits, Niveau, Rubrique } from '@compta/engine';
+import type { Droits, GesteAide, Niveau, Rubrique } from '@compta/engine';
 import { SetMetadata, createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { Compte, ContexteRequete, RequeteCompta } from './requete';
 
@@ -11,6 +11,9 @@ export const CLE_COMPTE = 'compta:reglage-du-compte';
 export const CLE_SANS_DEBIT = 'compta:sans-debit';
 export const CLE_CALCUL = 'compta:calcul';
 export const CLE_DROIT = 'compta:droit';
+export const CLE_AIDE = 'compta:aide';
+export const CLE_SANS_CODE = 'compta:sans-code';
+export const CLE_EN_REGARDANT = 'compta:en-regardant';
 
 /** Route ouverte sans connexion (connexion, inscription, surveillance). */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_PUBLIC, true);
@@ -22,6 +25,13 @@ export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_PU
  */
 export const SuperAdmin = (message?: string): MethodDecorator & ClassDecorator =>
   SetMetadata(CLE_SUPER, message ?? true);
+
+/**
+ * Dans l'espace du super administrateur, une route ouverte aussi à son équipe : à tous (`lire`), ou
+ * à ceux à qui ce geste est confié.
+ */
+export const AussiAide = (geste: GesteAide | 'lire'): MethodDecorator =>
+  SetMetadata(CLE_AIDE, geste);
 
 /** Route réservée aux administrateurs : super administrateurs et administrateurs test. */
 export const Administrateur = (message?: string): MethodDecorator & ClassDecorator =>
@@ -39,6 +49,12 @@ export const AussiEquipe = (): MethodDecorator => SetMetadata(CLE_EQUIPE, true);
  */
 export const ReglageDuCompte = (): MethodDecorator & ClassDecorator =>
   SetMetadata(CLE_COMPTE, true);
+
+/** Une lecture permise avant d'avoir installé le code obligatoire : qui je suis, l'état de ma sécurité. */
+export const SansCode = (): MethodDecorator => SetMetadata(CLE_SANS_CODE, true);
+
+/** La seule écriture permise pendant « Voir comme » : en sortir. */
+export const EnRegardant = (): MethodDecorator => SetMetadata(CLE_EN_REGARDANT, true);
 
 /**
  * Demande envoyée en POST mais qui n'enregistre rien (un calcul, une recherche) :

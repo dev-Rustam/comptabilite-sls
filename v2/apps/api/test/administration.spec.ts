@@ -78,6 +78,8 @@ describe('super administrateur, administrateur test et comptes classiques', () =
         parRole: { superadmin: 2, admintest: 0, client: 1, comptable: 1 },
         connectes: 4,
         nouveaux: 4,
+        inactifs: 0,
+        bloques: 0,
       },
       jours: { active: 90, recent: 30 },
     });
@@ -140,8 +142,8 @@ describe('super administrateur, administrateur test et comptes classiques', () =
     });
     expect(c.derniere).toMatch(/^\d{4}-/);
     // son journal, et seulement le sien
-    expect(c.journal.length).toBeGreaterThan(0);
-    expect(new Set(c.journal.map((l) => l.login))).toEqual(new Set(['helene@exemple.test']));
+    expect(c.journal?.length).toBeGreaterThan(0);
+    expect(new Set(c.journal?.map((l) => l.login))).toEqual(new Set(['helene@exemple.test']));
 
     const s = (await chef.get(`/administration/societes/${boulangerie}`).expect(200))
       .body as ProfilSociete;
@@ -289,7 +291,7 @@ describe('super administrateur, administrateur test et comptes classiques', () =
       const { journal } = (
         await chef.get(`/administration/comptes/${await idCompte('admin')}`).expect(200)
       ).body as ProfilCompte;
-      expect(journal[0]).toMatchObject({
+      expect(journal?.[0]).toMatchObject({
         type: 'mot_de_passe',
         login: 'admin',
         motif: 'mot de passe changé sur le serveur (COMPTA_PASSWORD) : de nouveau super admin',

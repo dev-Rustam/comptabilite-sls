@@ -21,6 +21,7 @@ describe('double authentification et sécurité du compte', () => {
         login: 'admin',
         totpDispo: false,
         totp: false,
+        obligatoire: false,
         secours: 0,
       });
       for (const route of ['debut', 'confirmer', 'desactiver']) {

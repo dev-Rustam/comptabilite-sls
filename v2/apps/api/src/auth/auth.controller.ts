@@ -1,9 +1,13 @@
+import type { DroitsAide } from '@compta/engine';
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import {
+  AussiAide,
   CompteConnecte,
   Contexte,
+  EnRegardant,
   Public,
   ReglageDuCompte,
+  SansCode,
   SuperAdmin,
 } from '../commun/decorateurs';
 import { type Compte, type ContexteRequete, type NomRole, nomRole } from '../commun/requete';
@@ -20,6 +24,7 @@ import {
   schemaConnexion,
   schemaInscription,
   schemaMotDePasse,
+  schemaVoirComme,
 } from './auth.service';
 
 /** Ce que le site sait du compte connecté. */
@@ -32,6 +37,12 @@ export interface Moi {
   lecture: boolean;
   /** Les sociétés que ce compte peut ouvrir. */
   societes: ResumeSociete[];
+  /** Équipe du super administrateur : les gestes qui lui sont confiés. */
+  aide?: DroitsAide;
+  /** Le code à la connexion est obligatoire, et reste à installer : rien d'autre ne s'ouvre. */
+  codeAFaire?: true;
+  /** « Voir comme » : cet écran est regardé par quelqu'un d'autre, en lecture seule. */
+  regarde?: { id: string; par: string };
 }
 
 /** Connexion et création de compte : les seules routes ouvertes sans session. */
@@ -80,8 +91,22 @@ export class AuthController {
     return this.auth.inscription(valider(schemaInscription, corps), origine);
   }
 
-  /** Ferme la session en cours. */
+  /** « Voir comme » : la session rendue montre l'écran de ce compte, sans pouvoir rien modifier. */
+  @SuperAdmin()
+  @AussiAide('voirComme')
+  @Post('voir-comme')
+  @HttpCode(200)
+  voirComme(
+    @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<SessionOuverte> {
+    return this.auth.voirComme(valider(schemaVoirComme, corps).compte, compte, origine);
+  }
+
+  /** Ferme la session en cours. Pendant « Voir comme », on en sort. */
   @ReglageDuCompte()
+  @EnRegardant()
   @Post('deconnexion')
   @HttpCode(200)
   async deconnexion(@Contexte() origine: ContexteRequete): Promise<{ ok: true }> {
@@ -99,6 +124,7 @@ export class CompteController {
     private readonly journal: Journal,
   ) {}
 
+  @SansCode()
   @Get('moi')
   async moi(@CompteConnecte() compte: Compte): Promise<Moi> {
     return {
@@ -107,10 +133,16 @@ export class CompteController {
       role: nomRole(compte.role),
       principal: compte.principal,
       lecture: compte.lecture,
-      societes: await this.societes.visibles(compte),
+      societes: compte.codeAFaire ? [] : await this.societes.visibles(compte),
+      ...(compte.aide ? { aide: compte.aide } : {}),
+      ...(compte.codeAFaire ? { codeAFaire: true } : {}),
+      ...(compte.regardePar
+        ? { regarde: { id: compte.id, par: compte.regardePar.identifiant } }
+        : {}),
     };
   }
 
+  @SansCode()
   @Get('securite')
   etat(@CompteConnecte() compte: Compte): Promise<EtatSecurite> {
     return this.auth.etatSecurite(compte);
@@ -172,8 +204,9 @@ export class CompteController {
 
   /** Journal des connexions et des actions sensibles : les 300 derniers événements. */
   @SuperAdmin()
+  @AussiAide('journal')
   @Get('securite/journal')
-  journalSecurite(): Promise<LigneJournal[]> {
-    return this.journal.derniers();
+  journalSecurite(@CompteConnecte() compte: Compte): Promise<LigneJournal[]> {
+    return this.journal.derniers({ pourAide: compte.role === 'AIDE' });
   }
 }

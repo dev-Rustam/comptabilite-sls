@@ -82,6 +82,12 @@ export const test = base.extend<Outils>({
 
 export { expect };
 
+/** Garde l'écran entier sous ce nom quand `CAPTURES=dossier` est réglé, pour le regarder. */
+export async function capturer(page: Page, nom: string): Promise<void> {
+  const dossier = process.env.CAPTURES;
+  if (dossier) await page.screenshot({ path: path.join(dossier, `${nom}.png`), fullPage: true });
+}
+
 /** La date du jour en France (AAAA-MM-JJ), comme la calculent le site et l'API. */
 export const aujourdhui = (): string =>
   new Intl.DateTimeFormat('fr-CA', {

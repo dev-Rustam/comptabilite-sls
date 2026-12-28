@@ -2,7 +2,7 @@ import { auth } from '@/auth';
 import { ENTETES_SECURITE, HSTS, enHttps } from '@/lib/securite/csp';
 import { ENTETE_ECRITURE, appelApi } from '@/lib/serveur/api';
 import { MESSAGES_SITE, json, lireCorps, refusEcriture } from '@/lib/serveur/reponses';
-import { fermerSession } from '@/lib/serveur/session';
+import { fermerSession, lireVue, oublierVue } from '@/lib/serveur/session';
 
 /**
  * Relais entre le navigateur et l'API.
@@ -12,6 +12,9 @@ import { fermerSession } from '@/lib/serveur/session';
  * navigateur ne voit jamais) et l'adresse réelle de la personne, puis laisse
  * l'API décider : c'est elle qui contrôle la session, la société et le fichier
  * demandés à chaque requête.
+ *
+ * Pendant « Voir comme », c'est le jeton de cette vue qui part. La page dit quel écran elle montre
+ * (`X-Compta-Vue`) ; un fichier ouvert dans un onglet ne le dit pas, et suit la vue en cours.
  */
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +63,11 @@ async function relais(
     return json(requete, 401, { error: 'login', message: MESSAGES_SITE.connexion });
   }
 
+  const ecran = requete.headers.get('x-compta-vue');
+  const ouverte = ecran === '-' ? null : await lireVue();
+  if (ecran && ecran !== '-' && ecran !== ouverte?.compte)
+    return json(requete, 401, { error: 'vue', message: MESSAGES_SITE.vue });
+
   let corps: Uint8Array | null = null;
   if (ecriture) {
     corps = await lireCorps(requete, TAILLE_MAX);
@@ -81,7 +89,7 @@ async function relais(
   try {
     reponse = await appelApi(adresse, {
       methode: requete.method,
-      jeton: session.jeton,
+      jeton: ouverte?.jeton ?? session.jeton,
       entetes: requete.headers,
       corps: corps && corps.byteLength ? (corps as BodyInit) : null,
       type: requete.headers.get('content-type') ?? undefined,
@@ -92,6 +100,10 @@ async function relais(
   }
 
   // session fermée, expirée ou révoquée : le cookie ne sert plus à rien
+  if (reponse.status === 401 && ouverte) {
+    await oublierVue();
+    return json(requete, 401, { error: 'vue', message: MESSAGES_SITE.vue });
+  }
   if (reponse.status === 401) {
     await fermerSession();
     return json(requete, 401, { error: 'login', message: MESSAGES_SITE.connexion });

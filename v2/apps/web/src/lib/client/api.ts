@@ -22,6 +22,17 @@ export const MESSAGES_APPEL = {
   session: 'Ta session a expiré : reconnecte-toi.',
 } as const;
 
+/** Repère du bandeau « Tu vois l'écran de… » : le compte que montre cette page. */
+export const REPERE_VUE = 'data-vue';
+
+/**
+ * Chaque demande dit pour quel écran elle est faite. Une page restée ouverte sur « Voir comme » ne
+ * peut donc pas agir avec le compte de la personne qui regardait, ni l'inverse.
+ */
+const enteteVue = (): Record<string, string> => ({
+  'X-Compta-Vue': document.querySelector(`[${REPERE_VUE}]`)?.getAttribute(REPERE_VUE) ?? '-',
+});
+
 const base = (chemin: string): string => '/api/compta' + chemin;
 
 const LISIBLE = '/lisible';
@@ -57,13 +68,20 @@ async function echec(reponse: Response): Promise<ErreurApi> {
     window.location.assign('/connexion');
     return new ErreurApi(401, code, MESSAGES_APPEL.session);
   }
+  // « Voir comme » s'est refermé : retour à son propre compte
+  if (reponse.status === 401 && code === 'vue') window.location.assign('/admin');
   return new ErreurApi(reponse.status, code, message);
 }
 
 async function requete(adresse: string, init: RequestInit): Promise<Response> {
   let reponse: Response;
   try {
-    reponse = await fetch(adresse, { credentials: 'same-origin', cache: 'no-store', ...init });
+    reponse = await fetch(adresse, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      ...init,
+      headers: { ...enteteVue(), ...(init.headers as Record<string, string> | undefined) },
+    });
   } catch {
     throw new ErreurApi(0, 'unavailable', MESSAGES_APPEL.injoignable);
   }

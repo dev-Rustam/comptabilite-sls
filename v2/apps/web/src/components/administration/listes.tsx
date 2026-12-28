@@ -99,7 +99,11 @@ export function ListeComptes({ comptes }: { comptes: readonly FicheCompte[] }) {
                 .filter(Boolean)
                 .join(' · ')}
             />,
-            <EtiquetteRole key="r" role={c.role} lecture={c.lecture} />,
+            <span key="r" className="inline-flex flex-wrap gap-1.5">
+              <EtiquetteRole role={c.role} lecture={c.lecture} />
+              {c.bloque && <Badge variant="no">Bloqué</Badge>}
+              {c.inactif && !c.bloque && <Badge>Inactif</Badge>}
+            </span>,
             c.role === 'superadmin' ? (
               <span key="s" className="text-muted-foreground">
                 toutes

@@ -1,4 +1,4 @@
-import type { Droits } from '@compta/engine';
+import type { Droits, DroitsAide, GesteAide } from '@compta/engine';
 import type { Role } from '@prisma/client';
 import type { Request } from 'express';
 
@@ -22,6 +22,12 @@ export interface Compte {
   droits: Readonly<Record<string, Droits>>;
   /** Le nom de la personne qui a donné l'accès, pour un sous-compte ou un collaborateur. */
   donnePar: Readonly<Record<string, string>>;
+  /** Ce que le super administrateur confie à une personne de son équipe ; `null` pour les autres. */
+  aide: DroitsAide | null;
+  /** Le code à la connexion est obligatoire pour ce compte, et il ne l'a pas encore installé. */
+  codeAFaire: boolean;
+  /** « Voir comme » : la personne qui regarde l'écran de ce compte. Elle ne modifie rien. */
+  regardePar: { id: string; identifiant: string } | null;
 }
 
 /** Ce que la garde d'entrée attache à chaque requête. */
@@ -51,6 +57,18 @@ export const estSuper = (c: Pick<Compte, 'role'> | undefined): boolean => c?.rol
 export const estAdministrateur = (c: Pick<Compte, 'role'> | undefined): boolean =>
   estSuper(c) || c?.role === 'ADMIN_TEST';
 
+/** Une personne de l'équipe du super administrateur, à qui ce geste est confié. */
+export const estAide = (c: Pick<Compte, 'role' | 'aide'>, geste: GesteAide | 'lire'): boolean =>
+  c.role === 'AIDE' && (geste === 'lire' || c.aide?.[geste] === true);
+
+/** Les comptes qui voient plusieurs dossiers : le mot de passe seul ne leur suffit pas. */
+export const codeObligatoire = (role: Role): boolean =>
+  role === 'SUPERADMIN' || role === 'AIDE' || role === 'COMPTABLE' || role === 'COLLABORATEUR';
+
+/** Les comptes dont on peut regarder l'écran : jamais ceux du super administrateur ni de son équipe. */
+export const seRegarde = (role: Role): boolean =>
+  role === 'CLIENT' || role === 'COMPTABLE' || role === 'COLLABORATEUR';
+
 /** Un comptable : il ouvre les dossiers de ses clients et peut en inviter. */
 export const estComptable = (c: Pick<Compte, 'role'> | undefined): boolean =>
   c?.role === 'COMPTABLE';
@@ -70,13 +88,14 @@ export const droitsSur = (c: Compte, societeId: string): Droits | null =>
 /** Identifiant d'une société : `main` pour la première, sinon des lettres et des chiffres (comme en v1). */
 export const ID_SOCIETE = /^(main|[a-z0-9]{6,24})$/;
 
-/** Les rôles écrits comme en v1, plus `admintest` et `collaborateur` (v2). */
+/** Les rôles écrits comme en v1, plus `admintest`, `collaborateur` et `aide` (v2). */
 const NOMS_ROLES = {
   SUPERADMIN: 'superadmin',
   CLIENT: 'client',
   COMPTABLE: 'comptable',
   ADMIN_TEST: 'admintest',
   COLLABORATEUR: 'collaborateur',
+  AIDE: 'aide',
 } as const satisfies Record<Role, string>;
 export type NomRole = (typeof NOMS_ROLES)[Role];
 

@@ -18,12 +18,12 @@ const RELUES = new Set<string>();
  * - 4 secondes après l'ouverture, les anciens justificatifs sans paiement sont
  *   relus une fois avec la lecture actuelle (`autoReread`) — ici par le serveur.
  *
- * Rien ne se passe pour un compte en lecture seule, ni pour un client dont le comptable a choisi les
+ * Rien ne se passe pour un compte en lecture seule, ni pendant « Voir comme », ni pour un client dont le comptable a choisi les
  * onglets : c'est le comptable qui range.
  */
 export function useAutomatismes(): void {
   const { societeId, moi, droits, d, pret, enregistrer } = useDossier();
-  const range = pret && !moi.lecture && !droits;
+  const range = pret && !moi.lecture && !moi.regarde && !droits;
   const dire = useMessage();
   const occupe = useRef(false);
 

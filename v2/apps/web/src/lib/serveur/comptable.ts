@@ -1,13 +1,12 @@
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { type Moi, estDuCabinet } from '@/lib/types';
-import { compteConnecte } from './session';
+import { compteConnecte, exigerCompte } from './session';
 
 /** Le comptable connecté, ou un de ses collaborateurs ; pour les autres, la page n'existe pas. */
 export async function cabinet(): Promise<Moi> {
-  const compte = await compteConnecte();
-  if (!compte) redirect('/connexion');
-  if (!estDuCabinet(compte.moi)) notFound();
-  return compte.moi;
+  const moi = await exigerCompte(compteConnecte);
+  if (!estDuCabinet(moi)) notFound();
+  return moi;
 }
 
 /** Le comptable lui-même : ses collaborateurs ne gèrent pas l'équipe. */
