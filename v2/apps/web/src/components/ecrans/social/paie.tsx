@@ -499,7 +499,7 @@ type Ouverte =
 
 /** Sous-onglet Paie : les salariés, puis les bulletins de l'année. */
 export function Paie() {
-  const { d, y, moi, enregistrer } = useDossier();
+  const { d, y, moi, peut, enregistrer } = useDossier();
   const dire = useMessage();
   const telecharger = useTelechargement();
   const [ouverte, setOuverte] = useState<Ouverte>(null);
@@ -667,14 +667,16 @@ export function Paie() {
                     PDF
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant={virement ? 'outline' : 'default'}
-                  aria-label={virement ? 'Changer le virement' : undefined}
-                  onClick={() => setOuverte({ type: 'virement', bulletin: x })}
-                >
-                  {virement ? 'Virement' : 'Chercher le virement'}
-                </Button>
+                {peut('banque') && (
+                  <Button
+                    size="sm"
+                    variant={virement ? 'outline' : 'default'}
+                    aria-label={virement ? 'Changer le virement' : undefined}
+                    onClick={() => setOuverte({ type: 'virement', bulletin: x })}
+                  >
+                    {virement ? 'Virement' : 'Chercher le virement'}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"

@@ -24,6 +24,7 @@ const societe = (id: string, ...roles: NomRole[]): FicheSociete => ({
     role,
     lecture: false,
     droits: null,
+    bloque: false,
   })),
   comptable: null,
 });
@@ -41,12 +42,12 @@ describe('tableau de bord du super administrateur', () => {
   });
 
   it('détaille les comptes par rôle, sans les rôles absents', () => {
-    expect(detailRoles({ superadmin: 1, admintest: 0, client: 3, comptable: 1 })).toBe(
-      '3 clients, 1 comptable, 1 super admin',
-    );
-    expect(detailRoles({ superadmin: 2, admintest: 2, client: 0, comptable: 0 })).toBe(
-      '2 admins test, 2 super admins',
-    );
+    expect(
+      detailRoles({ superadmin: 1, admintest: 0, client: 3, comptable: 1, collaborateur: 0 }),
+    ).toBe('3 clients, 1 comptable, 1 super admin');
+    expect(
+      detailRoles({ superadmin: 2, admintest: 2, client: 0, comptable: 0, collaborateur: 0 }),
+    ).toBe('2 admins test, 2 super admins');
     expect(nombre(0, 'société', 'aucune')).toBe('aucune société');
     expect(nombre(1, 'compte')).toBe('1 compte');
     expect(nombre(2, 'compte')).toBe('2 comptes');

@@ -5,8 +5,10 @@ import { useRouter } from 'next/navigation';
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FenetreAutorisations, nomAutorisations } from '@/components/autorisations';
+import { BoutonBloquer } from '@/components/comptes';
 import { TableJournal } from '@/components/ecrans/societe/securite';
 import { Tuiles } from '@/components/phrase';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, Vide } from '@/components/ui/card';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
@@ -99,14 +101,29 @@ export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
     <>
       <Haut
         titre={c.nom || c.login}
-        etiquettes={<EtiquetteRole role={c.role} lecture={c.lecture} />}
+        etiquettes={
+          <>
+            <EtiquetteRole role={c.role} lecture={c.lecture} />{' '}
+            {c.bloque && <Badge variant="no">Bloqué</Badge>}
+          </>
+        }
         boutons={
           soi ? (
             <Button asChild variant="outline">
               <Link href="/admin/securite">C&apos;est ton compte : le sécuriser</Link>
             </Button>
           ) : (
-            <Button onClick={() => setOuverte(true)}>Modifier l&apos;accès</Button>
+            <>
+              <Button onClick={() => setOuverte(true)}>Modifier l&apos;accès</Button>
+              {!c.principal && (
+                <BoutonBloquer
+                  petit={false}
+                  bloque={c.bloque}
+                  chemin={`/administration/comptes/${c.id}/blocage`}
+                  fait={relire}
+                />
+              )}
+            </>
           )
         }
       />
@@ -345,12 +362,13 @@ export function EcranProfilSociete({ id }: { id: string }) {
                     />
                   </Td>
                   <Td titre="Rôle">
-                    <EtiquetteRole role={c.role} lecture={c.lecture} />
+                    <EtiquetteRole role={c.role} lecture={c.lecture} />{' '}
+                    {c.bloque && <Badge variant="no">Bloqué</Badge>}
                   </Td>
                   <Td titre="Autorisations">
                     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                      {nomAutorisations(c.droits)}
-                      {c.role === 'client' && s.comptable && (
+                      {c.donnePar ? `Réglées par ${c.donnePar}` : nomAutorisations(c.droits)}
+                      {c.role === 'client' && s.comptable && !c.donnePar && (
                         <Button size="sm" variant="outline" onClick={() => setAutorise(c.id)}>
                           Changer
                         </Button>

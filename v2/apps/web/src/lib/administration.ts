@@ -23,11 +23,13 @@ export interface FicheCompte {
   inscrit: boolean;
   cree: string;
   derniere: string;
+  /** Il ne peut plus se connecter ; rien n'est effacé. */
+  bloque: boolean;
   societes: ResumeSociete[];
 }
 
 /** Une société et les comptes qui la gèrent. */
-export interface FicheSociete extends Omit<ResumeSociete, 'comptable' | 'droits'> {
+export interface FicheSociete extends Omit<ResumeSociete, 'comptable' | 'droits' | 'donnePar'> {
   ville: string;
   cree: string;
   activite: string;
@@ -40,6 +42,10 @@ export interface FicheSociete extends Omit<ResumeSociete, 'comptable' | 'droits'
     lecture: boolean;
     /** Ce que son comptable lui a ouvert ; `null` : tout. */
     droits: Droits | null;
+    /** Sous-compte ou collaborateur : qui lui a donné l'accès. */
+    donnePar?: string;
+    /** Compte bloqué, ou accès à cette société suspendu. */
+    bloque: boolean;
   }[];
   /** Son comptable : un seul à la fois. */
   comptable: { id: string; nom: string } | null;
@@ -95,6 +101,7 @@ export const ROLES: Readonly<Record<NomRole, string>> = {
   admintest: 'Administrateur test',
   client: 'Client',
   comptable: 'Comptable',
+  collaborateur: 'Collaborateur',
 };
 
 /** « 1 compte », « 3 comptes », « aucun compte ». */
@@ -106,6 +113,7 @@ export function detailRoles(parRole: Readonly<Record<NomRole, number>>): string 
   const mots: readonly [NomRole, string, string][] = [
     ['client', 'client', 'clients'],
     ['comptable', 'comptable', 'comptables'],
+    ['collaborateur', 'collaborateur', 'collaborateurs'],
     ['admintest', 'admin test', 'admins test'],
     ['superadmin', 'super admin', 'super admins'],
   ];

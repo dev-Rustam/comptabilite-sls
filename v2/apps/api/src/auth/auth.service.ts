@@ -3,7 +3,7 @@ import { Prisma, type Role, type Utilisateur } from '@prisma/client';
 import { z } from 'zod';
 import { ADMIN, IDENTIFIANT } from '../comptes/comptes.service';
 import { Configuration } from '../config/configuration';
-import { ErreurApi, invalide } from '../commun/erreurs';
+import { ErreurApi, interdit, invalide } from '../commun/erreurs';
 import type { Compte, ContexteRequete } from '../commun/requete';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
@@ -31,6 +31,8 @@ import { SocietesService } from '../societes/societes.service';
 export const MESSAGES_AUTH = {
   refus: 'Identifiant ou mot de passe incorrect.',
   bloque: "Trop d'essais. Réessaie dans 15 minutes.",
+  compteBloque:
+    'Ce compte est bloqué. Demande à la personne qui te l’a ouvert de le débloquer : rien n’est effacé.',
   code: 'Code incorrect.',
   expire: 'Ta connexion a expiré : recommence depuis le début.',
   ferme: "La création de compte n'est pas ouverte.",
@@ -182,6 +184,14 @@ export class AuthService {
       await this.limites.echecConnexion(origine.ip, cle);
       throw new ErreurApi(401, 'refus', MESSAGES_AUTH.refus);
     }
+    // dit seulement à qui connaît le mot de passe
+    if (u.bloqueLe) {
+      await this.journal.noter(
+        { type: 'connexion', succes: false, motif: 'compte bloqué', identifiant: affiche },
+        origine,
+      );
+      throw interdit(MESSAGES_AUTH.compteBloque, 'compte');
+    }
 
     if (this.configuration.doubleAuth && u.totpActif) {
       const jeton = nouveauJeton();
@@ -201,7 +211,7 @@ export class AuthService {
     const u = utilisateurId
       ? await this.prisma.utilisateur.findUnique({ where: { id: utilisateurId } })
       : null;
-    if (!u) throw new ErreurApi(401, 'expire', MESSAGES_AUTH.expire);
+    if (!u || u.bloqueLe) throw new ErreurApi(401, 'expire', MESSAGES_AUTH.expire);
 
     if (await this.limites.connexionBloquee(origine.ip, u.identifiant)) {
       await this.journal.noter(

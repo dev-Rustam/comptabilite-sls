@@ -39,6 +39,8 @@ enum Role {
   COMPTABLE
   /// Toutes les fonctions du logiciel, dans ses seules sociétés : sert à les essayer (v2).
   ADMIN_TEST
+  /// Travaille dans le cabinet d'un comptable, sur les clients que celui-ci lui confie (v2).
+  COLLABORATEUR
 }
 
 model Utilisateur {
@@ -69,13 +71,23 @@ model Utilisateur {
   creeLe            DateTime  @default(now())
   modifieLe         DateTime  @updatedAt
   derniereConnexion DateTime?
+  /// Compte bloqué : il ne se connecte plus, ce qu'il a fait reste (v2).
+  bloqueLe          DateTime?
+  /// Collaborateur : le comptable dont il fait partie du cabinet, et ce qu'il ouvre chez ses clients.
+  cabinetId         String?
+  droits            Json?
 
-  codesSecours CodeSecours[]
-  sessions     Session[]
-  acces        AccesSociete[]
-  /// Invitations envoyées par un comptable à ses clients.
-  invitations  Invitation[]
+  cabinet                Utilisateur?   @relation("Cabinet", fields: [cabinetId], references: [id], onDelete: SetNull)
+  collaborateurs         Utilisateur[]  @relation("Cabinet")
+  codesSecours           CodeSecours[]
+  sessions               Session[]
+  acces                  AccesSociete[]
+  /// Invitations envoyées par un comptable à ses clients et à ses collaborateurs.
+  invitations            Invitation[]
+  /// Invitations envoyées par un client aux gens de son entreprise.
+  invitationsSousComptes Invitation[]   @relation("SousCompte")
 
+  @@index([cabinetId])
   @@map("utilisateurs")
 }
 
@@ -120,14 +132,22 @@ model AccesSociete {
   societeId     String
   /// Ce qu'un client peut ouvrir, rubrique par rubrique (`{"ventes": "faire", …}`, v2). Vide : tout.
   droits        Json?
-  creeLe        DateTime @default(now())
+  creeLe        DateTime  @default(now())
+  /// Accès donné par un autre compte de la même société : un collaborateur par son comptable, un
+  /// sous-compte par le client. Il finit avec l'accès de celui qui l'a donné (v2).
+  donneParId    String?
+  /// Accès suspendu : la personne n'ouvre plus cette société (v2).
+  bloqueLe      DateTime?
 
-  utilisateur  Utilisateur   @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
-  societe      Societe       @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  utilisateur  Utilisateur    @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  societe      Societe        @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  donnePar     AccesSociete?  @relation("Delegation", fields: [donneParId, societeId], references: [utilisateurId, societeId], onDelete: Cascade)
+  delegues     AccesSociete[] @relation("Delegation")
   rattachement Rattachement?
 
   @@id([utilisateurId, societeId])
   @@index([societeId])
+  @@index([donneParId, societeId])
   @@map("acces_societes")
 }
 
@@ -151,12 +171,17 @@ model Invitation {
   id          String    @id @default(cuid())
   /// SHA-256 du jeton : le lien lui-même n'est montré qu'à sa création.
   empreinte   String    @unique
-  /// CLIENT : invité par son comptable. COMPTABLE : invité par un super administrateur.
+  /// CLIENT : invité par son comptable, ou par un client de la même entreprise. COLLABORATEUR :
+  /// invité par son comptable. COMPTABLE : invité par un super administrateur.
   role        Role
   /// Le comptable qui invite ; vide pour l'invitation d'un comptable.
   comptableId String?
   /// La société à ouvrir au client ; vide : le client relie la sienne.
   societeId   String?
+  /// Le client qui invite quelqu'un de son entreprise (sous-compte).
+  donneParId  String?
+  /// Ce que la personne pourra ouvrir : sous-compte ou collaborateur.
+  droits      Json?
   /// À qui elle est destinée, pour s'y retrouver dans la liste.
   nom         String    @default("")
   /// Identifiant du compte qui l'a créée.
@@ -169,6 +194,7 @@ model Invitation {
   utilisePar  String?
 
   comptable Utilisateur? @relation(fields: [comptableId], references: [id], onDelete: Cascade)
+  donnePar  Utilisateur? @relation("SousCompte", fields: [donneParId], references: [id], onDelete: Cascade)
   societe   Societe?     @relation(fields: [societeId], references: [id], onDelete: Cascade)
 
   @@index([comptableId, expireLe])

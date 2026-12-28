@@ -11,6 +11,7 @@ import {
 import { introuvable, invalide } from '../commun/erreurs';
 import { type Compte, type ContexteRequete, type NomRole, nomRole } from '../commun/requete';
 import { Configuration } from '../config/configuration';
+import { garderUnSuper } from '../comptes/comptes.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { type LigneJournal, Journal } from '../securite/journal.service';
 import { SOCIETE_PRINCIPALE } from '../societes/societes.service';
@@ -28,6 +29,8 @@ export const MESSAGES_ADMINISTRATION = {
   compte: 'Compte introuvable',
   societe: 'Société introuvable',
   comptable: 'Choisis un compte comptable.',
+  soiMeme: 'Tu ne peux pas bloquer ton propre compte.',
+  principal: 'Le compte de l’administrateur principal ne se bloque pas.',
 } as const;
 
 /** Une société, en bref. */
@@ -50,6 +53,8 @@ export interface FicheCompte {
   inscrit: boolean;
   cree: string;
   derniere: string;
+  /** Bloqué : il ne se connecte plus, ce qu'il a fait reste. */
+  bloque: boolean;
   /** Les sociétés qu'il gère. Un super administrateur les voit toutes : la liste est vide. */
   societes: SocieteLiee[];
 }
@@ -70,6 +75,10 @@ export interface FicheSociete extends SocieteLiee {
     lecture: boolean;
     /** Ce qu'un client peut ouvrir ; `null` : tout. */
     droits: Droits | null;
+    /** Sous-compte ou collaborateur : qui lui a donné l'accès. */
+    donnePar?: string;
+    /** Compte bloqué, ou accès à cette société suspendu. */
+    bloque: boolean;
   }[];
   /** Son comptable : un seul à la fois. */
   comptable: { id: string; nom: string } | null;
@@ -136,7 +145,15 @@ const CHAMPS_COMPTE = {
   inscrit: true,
   creeLe: true,
   derniereConnexion: true,
-  acces: { select: { societeId: true, droits: true } },
+  bloqueLe: true,
+  acces: {
+    select: {
+      societeId: true,
+      droits: true,
+      bloqueLe: true,
+      donnePar: { select: { utilisateur: { select: { nom: true, identifiant: true } } } },
+    },
+  },
 } as const;
 
 const CHAMPS_SOCIETE = {
@@ -165,7 +182,13 @@ interface LigneUtilisateur {
   inscrit: boolean;
   creeLe: Date;
   derniereConnexion: Date | null;
-  acces: { societeId: string; droits: Prisma.JsonValue }[];
+  bloqueLe: Date | null;
+  acces: {
+    societeId: string;
+    droits: Prisma.JsonValue;
+    bloqueLe: Date | null;
+    donnePar: { utilisateur: { nom: string; identifiant: string } } | null;
+  }[];
 }
 
 /** Une société lue dans la base, sa fiche, et les champs où on la cherche. */
@@ -245,17 +268,19 @@ export class AdministrationService {
           activite: new Date(activite).toISOString(),
           active: activite >= limite,
           comptes: gerants
-            .map((u) => ({
-              id: u.id,
-              login: u.identifiant,
-              nom: u.nom,
-              role: nomRole(u.role),
-              lecture: u.lecture,
-              droits:
-                u.role === 'CLIENT'
-                  ? droitsEnBase(u.acces.find((a) => a.societeId === s.id)?.droits ?? null)
-                  : null,
-            }))
+            .map((u) => {
+              const acces = u.acces.find((a) => a.societeId === s.id);
+              return {
+                id: u.id,
+                login: u.identifiant,
+                nom: u.nom,
+                role: nomRole(u.role),
+                lecture: u.lecture,
+                droits: u.role === 'CLIENT' ? droitsEnBase(acces?.droits ?? null) : null,
+                ...(acces?.donnePar ? { donnePar: nomDuCompte(acces.donnePar.utilisateur) } : {}),
+                bloque: !!(u.bloqueLe ?? acces?.bloqueLe),
+              };
+            })
             .sort((a, b) => a.login.localeCompare(b.login)),
           comptable: comptable ? { id: comptable.id, nom: nomDuCompte(comptable) } : null,
         },
@@ -272,6 +297,7 @@ export class AdministrationService {
       inscrit: u.inscrit,
       cree: u.creeLe.toISOString(),
       derniere: u.derniereConnexion?.toISOString() ?? '',
+      bloque: !!u.bloqueLe,
       societes:
         u.role === 'SUPERADMIN'
           ? []
@@ -302,6 +328,7 @@ export class AdministrationService {
       admintest: 0,
       client: 0,
       comptable: 0,
+      collaborateur: 0,
     };
     for (const u of utilisateurs) parRole[nomRole(u.role)]++;
     const principal = utilisateurs.find((u) => u.principal);
@@ -479,6 +506,40 @@ export class AdministrationService {
         utilisateurId: acteur.id,
         societeId,
         details: { avant, apres },
+      },
+      origine,
+    );
+  }
+
+  /**
+   * Bloque un compte, ou le débloque : il ne se connecte plus, et ses appareils sont déconnectés tout
+   * de suite. Rien n'est effacé. Les comptes qu'il a lui-même ouverts suivent le sien.
+   */
+  async bloquer(
+    id: string,
+    bloque: boolean,
+    acteur: Compte,
+    origine: ContexteRequete,
+  ): Promise<void> {
+    if (id === acteur.id) throw invalide(MESSAGES_ADMINISTRATION.soiMeme, 'self');
+    const cible = await this.prisma.utilisateur.findUnique({ where: { id } });
+    if (!cible) throw introuvable(MESSAGES_ADMINISTRATION.compte);
+    if (cible.principal) throw invalide(MESSAGES_ADMINISTRATION.principal, 'principal');
+    if (!!cible.bloqueLe === bloque) return;
+    await this.prisma.$transaction(async (tx) => {
+      if (bloque && cible.role === 'SUPERADMIN') await garderUnSuper(tx, id);
+      await tx.utilisateur.update({
+        where: { id },
+        data: { bloqueLe: bloque ? new Date() : null },
+      });
+    });
+    await this.journal.noter(
+      {
+        type: 'compte',
+        motif: bloque ? 'compte bloqué' : 'compte débloqué',
+        identifiant: cible.identifiant,
+        utilisateurId: id,
+        details: { par: acteur.identifiant },
       },
       origine,
     );

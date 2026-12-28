@@ -1,7 +1,7 @@
 import { type Droits, type Rubrique, ecranSimple, permet } from '@compta/engine';
 
 /** Le rôle d'un compte. L'administrateur test a toutes les fonctions, dans ses seules sociétés. */
-export type NomRole = 'superadmin' | 'admintest' | 'client' | 'comptable';
+export type NomRole = 'superadmin' | 'admintest' | 'client' | 'comptable' | 'collaborateur';
 
 /** Ce que l'API dit du compte connecté (`GET /moi`). */
 export interface Moi {
@@ -23,11 +23,17 @@ export interface ResumeSociete {
   comptable?: string;
   /** Ce que ce compte peut y ouvrir ; absent : tout. */
   droits?: Droits;
+  /** Qui a ouvert cet accès : le client pour un sous-compte, le comptable pour un collaborateur. */
+  donnePar?: string;
 }
 
 /** Super administrateur ou administrateur test (l'API vérifie elle aussi, à chaque requête). */
 export const estAdministrateur = (moi: Pick<Moi, 'role'>): boolean =>
   moi.role === 'superadmin' || moi.role === 'admintest';
+
+/** Un comptable ou un collaborateur de son cabinet : il arrive sur la liste de ses clients. */
+export const estDuCabinet = (moi: Pick<Moi, 'role'>): boolean =>
+  moi.role === 'comptable' || moi.role === 'collaborateur';
 
 /** Identifiant d'une société : `main` ou un identifiant créé par l'API. */
 export const ID_SOCIETE = /^(main|[a-z0-9]{6,24})$/;
@@ -80,15 +86,27 @@ const ONGLETS_SIMPLES: readonly (readonly [Onglet, string])[] = [
   ['bulletins', 'Bulletins'],
 ];
 
-/** Les onglets à montrer à ce compte : les douze, ou seulement ceux que son comptable lui a ouverts. */
-export function ongletsDuCompte(droits: Droits | null): readonly (readonly [Onglet, string])[] {
+/** L'écran simple d'un client. Un collaborateur du cabinet a toujours les écrans de son comptable. */
+export const simplePour = (droits: Droits | null, role: NomRole): boolean =>
+  role !== 'collaborateur' && ecranSimple(droits);
+
+/**
+ * Les onglets à montrer à ce compte : les douze, ou seulement ceux qui lui sont ouverts. « Social »
+ * est à qui prépare la paie ; les autres ont les bulletins à télécharger.
+ */
+export function ongletsDuCompte(
+  droits: Droits | null,
+  role: NomRole = 'client',
+): readonly (readonly [Onglet, string])[] {
   if (!droits) return ONGLETS;
-  const tous: readonly (readonly [Onglet, string])[] = ecranSimple(droits)
+  const paie = permet(droits, 'bulletins', 'faire');
+  const tous: readonly (readonly [Onglet, string])[] = simplePour(droits, role)
     ? [...ONGLETS_SIMPLES, ...ONGLETS.filter(([o]) => !ONGLETS_SIMPLES.some(([s]) => s === o))]
     : ONGLETS.map(([o, nom]) =>
-        o === 'social' ? (['bulletins', 'Bulletins'] as const) : [o, nom],
+        o === 'social' && !paie ? (['bulletins', 'Bulletins'] as const) : [o, nom],
       );
   return tous.filter(([o]) => {
+    if (o === 'social') return paie;
     const r = rubriqueOnglet(o);
     return !!r && permet(droits, r, 'voir');
   });

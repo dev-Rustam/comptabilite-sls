@@ -2,14 +2,18 @@
 
 import {
   type Droits,
+  MAXIMUM_CABINET,
   MAXIMUM_CLIENT,
   NIVEAUX,
   type Niveau,
-  type NomProfil,
+  PROFILS_CABINET,
   PROFILS_CLIENT,
+  type ProfilDroits,
   RUBRIQUES,
   TEXTES_RUBRIQUES,
-  profilDe,
+  plafonner,
+  profilParmi,
+  profilsSousCompte,
 } from '@compta/engine';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -28,16 +32,33 @@ const NOMS_NIVEAUX: Readonly<Record<Niveau, string>> = {
 /** Tous les onglets : ni profil, ni limite. */
 const TOUT = 'tout';
 
+/** Les profils proposés, et le plus qu'on peut donner. */
+export interface Regle {
+  profils: Readonly<Record<string, ProfilDroits>>;
+  maximum: Droits;
+}
+/** Un comptable règle ce qu'ouvre son client. */
+export const POUR_CLIENT: Regle = { profils: PROFILS_CLIENT, maximum: MAXIMUM_CLIENT };
+/** Un comptable règle ce que fait son collaborateur. */
+export const POUR_CABINET: Regle = { profils: PROFILS_CABINET, maximum: MAXIMUM_CABINET };
+/** Un client règle ce qu'ouvre une personne de son entreprise : jamais plus que lui. */
+export const pourSousCompte = (plafond: Droits): Regle => ({
+  profils: profilsSousCompte(plafond),
+  maximum: plafonner(MAXIMUM_CLIENT, plafond),
+});
+
 /** Ce qu'un compte ouvre, en un mot. */
-export function nomAutorisations(droits: Droits | null): string {
+export function nomAutorisations(droits: Droits | null, { profils } = POUR_CLIENT): string {
   if (!droits) return 'Tous les onglets';
-  const profil = profilDe(droits);
-  return profil ? PROFILS_CLIENT[profil].nom : 'Sur mesure';
+  const profil = profilParmi(profils, droits);
+  return (profil && profils[profil]?.nom) ?? 'Sur mesure';
 }
 
-/** Les niveaux possibles pour une rubrique : jamais plus que ce qu'un client peut avoir. */
-const niveauxPossibles = (r: (typeof RUBRIQUES)[number]): (readonly [Niveau, string])[] =>
-  NIVEAUX.slice(0, NIVEAUX.indexOf(MAXIMUM_CLIENT[r]) + 1).map((n) => [n, NOMS_NIVEAUX[n]]);
+const niveauxPossibles = (n: Niveau): (readonly [Niveau, string])[] =>
+  NIVEAUX.slice(0, NIVEAUX.indexOf(n) + 1).map((x) => [x, NOMS_NIVEAUX[x]]);
+
+/** Ce que « faire » veut dire pour les bulletins : seul un collaborateur du cabinet peut l'avoir. */
+const AIDE_PAIE = 'Faire : les salariés, les bulletins et les notes de frais.';
 
 function CarteProfil({
   nom,
@@ -66,14 +87,85 @@ function CarteProfil({
   );
 }
 
+/** Un profil tout prêt, puis chaque rubrique au choix, dans la limite de la règle. */
+export function ChoixDroits({
+  regle: { profils, maximum },
+  choix,
+  choisir,
+  toutPossible = false,
+}: {
+  regle: Regle;
+  choix: Droits | null;
+  choisir: (d: Droits | null) => void;
+  /** Peut-on rendre tous les onglets ? (super administrateur seulement) */
+  toutPossible?: boolean;
+}) {
+  const profil = choix ? profilParmi(profils, choix) : TOUT;
+  return (
+    <>
+      <div
+        role="group"
+        aria-label="Profil"
+        className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2.5"
+      >
+        {Object.entries(profils).map(([p, { nom, texte, droits }]) => (
+          <CarteProfil
+            key={p}
+            nom={nom}
+            texte={texte}
+            choisi={profil === p}
+            choisir={() => choisir(droits)}
+          />
+        ))}
+        {toutPossible && (
+          <CarteProfil
+            nom="Tous les onglets"
+            texte="Sans limite, la paie comprise : comme une entreprise sans comptable."
+            choisi={profil === TOUT}
+            choisir={() => choisir(null)}
+          />
+        )}
+      </div>
+      {choix && (
+        <ul className="border-border mt-0 mb-5 list-none border p-0" data-testid="rubriques">
+          {RUBRIQUES.filter((r) => maximum[r] !== 'rien').map((r) => {
+            const { nom, aide } = TEXTES_RUBRIQUES[r];
+            const texte = r === 'bulletins' && maximum[r] === 'faire' ? AIDE_PAIE : aide;
+            return (
+              <li
+                key={r}
+                className="border-border flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-3.5 py-2.5 last:border-b-0"
+              >
+                <span className="min-w-[180px] flex-1">
+                  {nom}
+                  {texte && (
+                    <span className="text-muted-foreground block text-[13px]">{texte}</span>
+                  )}
+                </span>
+                <Segments
+                  libelle={nom}
+                  className="mb-0"
+                  choix={niveauxPossibles(maximum[r])}
+                  valeur={choix[r]}
+                  choisir={(n) => choisir({ ...choix, [r]: n })}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}
+
 /**
- * Ce que le comptable (ou le super administrateur) ouvre à un client : un profil tout prêt, puis
- * chaque rubrique au choix. L'API vérifie ces choix à chaque demande du client.
+ * Change ce qu'un compte peut ouvrir. L'API vérifie ces choix à chacune de ses demandes.
  */
 export function FenetreAutorisations({
   nom,
   droits,
   chemin,
+  regle = POUR_CLIENT,
   toutPossible = false,
   fermer,
   fait,
@@ -84,6 +176,7 @@ export function FenetreAutorisations({
   droits: Droits | null;
   /** Route de l'API qui les enregistre. */
   chemin: string;
+  regle?: Regle;
   /** Peut-on lui rendre tous les onglets ? (super administrateur seulement) */
   toutPossible?: boolean;
   fermer: () => void;
@@ -93,11 +186,6 @@ export function FenetreAutorisations({
   const [choix, setChoix] = useState<Droits | null>(droits);
   const [touche, setTouche] = useState(false);
   const [envoi, setEnvoi] = useState(false);
-  const profil: NomProfil | typeof TOUT | null = choix ? profilDe(choix) : TOUT;
-  const choisir = (d: Droits | null): void => {
-    setChoix(d);
-    setTouche(true);
-  };
   const enregistrer = async (): Promise<void> => {
     setEnvoi(true);
     try {
@@ -112,8 +200,8 @@ export function FenetreAutorisations({
   return (
     <Fenetre titre={`Ce que ${nom} peut ouvrir`} ouverte fermer={fermer}>
       <p className="aide mt-0">
-        Choisis un profil, puis change une ligne si besoin. Ton client voit seulement les onglets
-        ouverts, tout de suite après l’enregistrement.
+        Choisis un profil, puis change une ligne si besoin. Seuls les onglets ouverts s’affichent,
+        tout de suite après l’enregistrement.
       </p>
       {!droits && !toutPossible && (
         <p className="alerte" data-testid="tout-ouvert">
@@ -121,55 +209,15 @@ export function FenetreAutorisations({
           donner l’écran simple.
         </p>
       )}
-      <div
-        role="group"
-        aria-label="Profil"
-        className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2.5"
-      >
-        {(Object.keys(PROFILS_CLIENT) as NomProfil[]).map((p) => (
-          <CarteProfil
-            key={p}
-            nom={PROFILS_CLIENT[p].nom}
-            texte={PROFILS_CLIENT[p].texte}
-            choisi={profil === p}
-            choisir={() => choisir(PROFILS_CLIENT[p].droits)}
-          />
-        ))}
-        {toutPossible && (
-          <CarteProfil
-            nom="Tous les onglets"
-            texte="Sans limite, la paie comprise : comme une entreprise sans comptable."
-            choisi={profil === TOUT}
-            choisir={() => choisir(null)}
-          />
-        )}
-      </div>
-      {choix && (
-        <ul className="border-border mt-0 mb-5 list-none border p-0" data-testid="rubriques">
-          {RUBRIQUES.map((r) => (
-            <li
-              key={r}
-              className="border-border flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-3.5 py-2.5 last:border-b-0"
-            >
-              <span className="min-w-[180px] flex-1">
-                {TEXTES_RUBRIQUES[r].nom}
-                {TEXTES_RUBRIQUES[r].aide && (
-                  <span className="text-muted-foreground block text-[13px]">
-                    {TEXTES_RUBRIQUES[r].aide}
-                  </span>
-                )}
-              </span>
-              <Segments
-                libelle={TEXTES_RUBRIQUES[r].nom}
-                className="mb-0"
-                choix={niveauxPossibles(r)}
-                valeur={choix[r]}
-                choisir={(n) => choisir({ ...choix, [r]: n })}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
+      <ChoixDroits
+        regle={regle}
+        choix={choix}
+        choisir={(d) => {
+          setChoix(d);
+          setTouche(true);
+        }}
+        toutPossible={toutPossible}
+      />
       <BoutonsFenetre>
         <Button disabled={envoi || !touche} onClick={() => void enregistrer()}>
           Enregistrer

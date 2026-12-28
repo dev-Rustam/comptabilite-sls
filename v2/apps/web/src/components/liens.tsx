@@ -119,25 +119,31 @@ export function FenetreInvitation({
   aide,
   qui,
   chemin,
+  arret = chemin,
   corps = {},
   nomPropose = '',
   invitations,
   change,
   fermer,
+  children,
 }: {
   titre: string;
   aide: ReactNode;
   /** Le libellé du champ « à qui ». */
   qui: string;
-  /** Route de l'API qui crée l'invitation ; `/<id>` derrière l'arrête. */
+  /** Route de l'API qui crée l'invitation. */
   chemin: string;
+  /** Route qui l'arrête, avec `/<id>` derrière ; la même, sauf mention contraire. */
+  arret?: string;
   corps?: Record<string, unknown>;
   nomPropose?: string;
-  /** Les invitations pas encore utilisées. */
-  invitations: readonly Invitation[];
+  /** Les invitations pas encore utilisées, avec ce qu'elles ouvriront s'il y a lieu. */
+  invitations: readonly (Invitation & { ouvre?: string })[];
   /** Appelé après une création ou un arrêt, pour relire la liste. */
   change: () => void;
   fermer: () => void;
+  /** Ce qu'on règle avant de créer le lien : les autorisations du futur compte. */
+  children?: ReactNode;
 }) {
   const dire = useMessage();
   const [nom, setNom] = useState(nomPropose);
@@ -157,7 +163,7 @@ export function FenetreInvitation({
   };
   const arreter = async (id: string): Promise<void> => {
     try {
-      await appel(`${chemin}/${id}`, { methode: 'DELETE' });
+      await appel(`${arret}/${id}`, { methode: 'DELETE' });
       if (neuve?.id === id) setNeuve(null);
       dire('Invitation arrêtée');
       change();
@@ -197,6 +203,7 @@ export function FenetreInvitation({
             onChange={(e) => setNom(e.target.value)}
           />
         </label>
+        {children}
         {invitations.length > 0 && (
           <>
             <h3>Invitations pas encore utilisées</h3>
@@ -204,7 +211,7 @@ export function FenetreInvitation({
               liens={invitations.map((i) => ({
                 id: i.id,
                 nom: i.nom || 'Sans nom',
-                detail: `Créée le ${quand(i.creeLe)} · marche jusqu’au ${quand(i.expireLe)}`,
+                detail: `${i.ouvre ? `${i.ouvre} · ` : ''}Créée le ${quand(i.creeLe)} · marche jusqu’au ${quand(i.expireLe)}`,
               }))}
               arreter={arreter}
             />

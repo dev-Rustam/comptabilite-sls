@@ -1,4 +1,10 @@
-import { type Dossier, type Droits, type Rubrique, lireDroits } from '@compta/engine';
+import {
+  type Dossier,
+  type Droits,
+  PROFILS_CABINET,
+  type Rubrique,
+  lireDroits,
+} from '@compta/engine';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ubl } from '../../../packages/engine/test/v1/factures-xml';
 import { Appli, MOT_DE_PASSE_COMPTE, type Visiteur } from './appli';
@@ -73,21 +79,32 @@ const SUPER_ADMIN = [
   'GET /administration/societes/:id',
   'PUT /administration/societes/:id/comptable',
   'PUT /administration/societes/:id/acces/:compteId',
+  'PUT /administration/comptes/:id/blocage',
   'GET /administration/invitations',
   'POST /administration/invitations',
   'DELETE /administration/invitations/:id',
 ];
 /** Ouvertes aussi à l'administrateur test. */
 const ADMINISTRATEUR = ['POST /societes'];
-/** Réservées aux comptables : leurs clients et leurs invitations. */
+/** L'espace du comptable, ouvert aussi à ses collaborateurs : ils y lisent les clients confiés. */
+const CABINET_LECTURE = ['GET /cabinet', 'GET /cabinet/clients/:societeId/etat'];
+/** Réservées aux comptables : leurs clients, leurs invitations, leur équipe. */
 const CABINET = [
-  'GET /cabinet',
-  'GET /cabinet/clients/:societeId/etat',
+  ...CABINET_LECTURE,
   'POST /cabinet/clients',
   'PUT /cabinet/clients/:societeId/acces/:compteId',
-  'DELETE /cabinet/clients/:societeId/acces/:compteId',
   'POST /cabinet/invitations',
   'DELETE /cabinet/invitations/:id',
+  'GET /cabinet/equipe',
+  'POST /cabinet/equipe/invitations',
+  'PUT /cabinet/equipe/:compteId',
+];
+/** Réservées au compte principal d'un client : les gens de son entreprise. */
+const SOUS_COMPTES = [
+  'GET /societes/:societeId/sous-comptes',
+  'POST /societes/:societeId/sous-comptes/invitations',
+  'DELETE /societes/:societeId/sous-comptes/invitations/:id',
+  'PUT /societes/:societeId/sous-comptes/:compteId',
 ];
 /** Son propre compte, et ce qui ne dépend d'aucune société en particulier. */
 const CONNECTE = [
@@ -162,8 +179,7 @@ const ECRITURE = [
  * (lecture) ou à faire (écriture). Une route absente d'ici fait échouer le test.
  */
 const SANS_RUBRIQUE = 'sans rubrique';
-const JAMAIS = 'jamais';
-const ROUTES_CLIENT: Record<string, Rubrique[] | typeof SANS_RUBRIQUE | typeof JAMAIS> = {
+const ROUTES_CLIENT: Record<string, Rubrique[] | typeof SANS_RUBRIQUE> = {
   // elles répondent toujours, avec les seules données ouvertes
   'GET /societes/:societeId/dossier': SANS_RUBRIQUE,
   'GET /societes/:societeId/version': SANS_RUBRIQUE,
@@ -179,7 +195,8 @@ const ROUTES_CLIENT: Record<string, Rubrique[] | typeof SANS_RUBRIQUE | typeof J
   // (un calcul et un document de la comptabilité)
   'GET /societes/:societeId/calculs/:nom': ['resultat'],
   'GET /societes/:societeId/exports/:document': ['resultat'],
-  'POST /societes/:societeId/calculs/bulletin': JAMAIS,
+  // (préparer la paie : jamais un client, seulement un collaborateur du cabinet)
+  'POST /societes/:societeId/calculs/bulletin': [],
   'GET /societes/:societeId/factures/:id/pdf': ['ventes'],
   'GET /societes/:societeId/devis/:id/pdf': ['ventes'],
   'GET /societes/:societeId/bulletins/:id/pdf': ['bulletins'],
@@ -222,6 +239,7 @@ const ROUTES_CLIENT: Record<string, Rubrique[] | typeof SANS_RUBRIQUE | typeof J
 
 const ADMIN_TEST_B = 'administrateur test de B';
 const REFUS_SOCIETE = { error: 'forbidden', message: "Tu n'as pas accès à cette société" };
+const PAS_COMPTABLE = { error: 'forbidden', message: 'Réservé aux comptables' };
 const REFUS_LECTURE_SEULE = { error: 'read_only', message: 'Accès en lecture seule' };
 
 type Methode = 'get' | 'post' | 'put' | 'patch' | 'delete';
@@ -397,7 +415,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
     await appli.fermer();
   });
 
-  it('chaque route du serveur est rangée dans une des sept familles', () => {
+  it('chaque route du serveur est rangée dans une des huit familles', () => {
     const rangees = [
       ...PUBLIQUES,
       ...SUPER_ADMIN,
@@ -406,11 +424,13 @@ describe('contrôle d’accès sur toutes les routes', () => {
       ...CONNECTE,
       ...LECTURE,
       ...ECRITURE,
+      ...SOUS_COMPTES,
     ];
     expect(new Set(rangees).size).toBe(rangees.length);
     expect(routes.map((r) => r.nom).sort()).toEqual([...rangees].sort());
     // tout ce qui touche une société passe par `/societes/:societeId/…` : c'est là que la garde vérifie l'accès
-    for (const nom of [...LECTURE, ...ECRITURE]) expect(nom).toContain('/societes/:societeId/');
+    for (const nom of [...LECTURE, ...ECRITURE, ...SOUS_COMPTES])
+      expect(nom).toContain('/societes/:societeId/');
     for (const nom of [...PUBLIQUES, ...SUPER_ADMIN, ...ADMINISTRATEUR, ...CONNECTE])
       expect(nom).not.toContain(':societeId');
     // seules des lectures et le calcul d'un bulletin sont permis en lecture seule
@@ -480,8 +500,8 @@ describe('contrôle d’accès sur toutes les routes', () => {
 
   it('un compte d’une autre société ne lit et n’écrit rien, sur aucune route d’une société', async () => {
     const avant = await etat();
-    const visees = de([...LECTURE, ...ECRITURE]);
-    expect(visees.length).toBe(41);
+    const visees = de([...LECTURE, ...ECRITURE, ...SOUS_COMPTES]);
+    expect(visees.length).toBe(45);
     for (const { nom, visiteur } of voisins) {
       for (const route of visees) {
         const r = await essai(visiteur, route, a);
@@ -669,7 +689,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
           qui: nom,
           route: route.nom,
           statut: 403,
-          corps: { error: 'forbidden', message: 'Réservé aux comptables' },
+          corps: PAS_COMPTABLE,
         });
       }
     }
@@ -691,6 +711,63 @@ describe('contrôle d’accès sur toutes les routes', () => {
           corps: REFUS_LECTURE_SEULE,
         });
     }
+    expect(await etat()).toEqual(avant);
+  });
+
+  it('un collaborateur lit les clients confiés, et n’a aucune des autres routes du comptable', async () => {
+    const [comptable, membre] = await Promise.all(
+      ['comptable-equipe@exemple.test', 'collaborateur@exemple.test'].map(async (identifiant) => {
+        await appli.compte({ identifiant, role: 'comptable' });
+        return appli.prisma.utilisateur.findUniqueOrThrow({ where: { identifiant } });
+      }),
+    );
+    if (!comptable || !membre) throw new Error('Comptes absents');
+    await appli.prisma.accesSociete.create({
+      data: { utilisateurId: comptable.id, societeId: a },
+    });
+    await appli.prisma.utilisateur.update({
+      where: { id: membre.id },
+      data: {
+        role: 'COLLABORATEUR',
+        cabinetId: comptable.id,
+        droits: PROFILS_CABINET.saisie.droits,
+        acces: { create: { societeId: a, donneParId: comptable.id } },
+      },
+    });
+    const v = await appli
+      .visiteur('203.0.113.21')
+      .connecter(membre.identifiant, MOT_DE_PASSE_COMPTE);
+    const avant = await etat();
+    for (const route of de(CABINET)) {
+      const r = await essai(v, route, a);
+      if (CABINET_LECTURE.includes(route.nom)) expect(r.statut, route.nom).toBe(200);
+      else expect({ route: route.nom, corps: r.corps }).toMatchObject({ corps: PAS_COMPTABLE });
+      // les comptes du client et ses invitations restent au comptable
+      expect(r.texte, route.nom).not.toContain('client-a@exemple.test');
+    }
+    for (const route of de([...SUPER_ADMIN, ...ADMINISTRATEUR, ...SOUS_COMPTES]))
+      expect((await essai(v, route, a)).statut, route.nom).toBe(403);
+    for (const route of de([...LECTURE, ...ECRITURE, ...SOUS_COMPTES]))
+      expect((await essai(v, route, b)).corps, route.nom).toEqual(REFUS_SOCIETE);
+    expect(await etat()).toEqual(avant);
+    await appli.prisma.utilisateur.deleteMany({
+      where: { id: { in: [comptable.id, membre.id] } },
+    });
+  });
+
+  it('l’équipe d’un client : à son compte principal, ni au comptable, ni à l’administrateur', async () => {
+    const avant = await etat();
+    for (const { nom, visiteur } of [
+      { nom: 'comptable de A', visiteur: lecteur },
+      { nom: 'super administrateur', visiteur: admin },
+    ])
+      for (const route of de(SOUS_COMPTES))
+        expect((await essai(visiteur, route, a)).statut, `${nom} · ${route.nom}`).toBe(403);
+    const statuts: number[] = [];
+    for (const route of de(SOUS_COMPTES))
+      statuts.push((await essai(proprietaire, route, a)).statut);
+    // la liste ; un formulaire vide ; une invitation et un compte qui n'existent pas
+    expect(statuts).toEqual([200, 400, 404, 404]);
     expect(await etat()).toEqual(avant);
   });
 
@@ -732,7 +809,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
           const attendu = ROUTES_CLIENT[route.nom];
           if (attendu === SANS_RUBRIQUE) continue;
           const r = await essai(limite, route, a);
-          const ouverte = attendu !== JAMAIS && attendu?.includes(rubrique);
+          const ouverte = attendu?.includes(rubrique);
           const nom = `${rubrique} à ${niveau} · ${route.nom}`;
           if (ouverte) expect([200, 400], nom).toContain(r.statut);
           else expect([403, 404], nom).toContain(r.statut);
@@ -741,7 +818,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
         for (const route of de(ECRITURE).filter((x) => x.methode !== 'delete')) {
           const attendu = ROUTES_CLIENT[route.nom];
           if (attendu === SANS_RUBRIQUE || route.nom.includes('synchroniser')) continue;
-          const ouverte = niveau === 'faire' && attendu !== JAMAIS && attendu?.includes(rubrique);
+          const ouverte = niveau === 'faire' && attendu?.includes(rubrique);
           if (ouverte) continue;
           const r = await essai(limite, route, a);
           const nom = `${rubrique} à ${niveau} · ${route.nom}`;

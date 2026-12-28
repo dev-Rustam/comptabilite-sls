@@ -33,6 +33,7 @@ import {
   Contexte,
   Droit,
   MesDroits,
+  PeutFaire,
   PeutVoir,
   SansEcriture,
 } from '../commun/decorateurs';
@@ -174,7 +175,7 @@ export class CalculsController {
   @Post('calculs/bulletin')
   @HttpCode(200)
   @SansEcriture()
-  @Droit('jamais')
+  @PeutFaire('bulletins')
   async bulletin(@Param('societeId') societeId: string, @Body() corps: unknown): Promise<unknown> {
     const { salarie, variables, taux } = valider(schemaBulletin, corps, 'invalid_argument');
     const { dossier } = await this.dossier.lire(societeId);

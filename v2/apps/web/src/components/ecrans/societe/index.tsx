@@ -1,10 +1,12 @@
 'use client';
 
+import { permet } from '@compta/engine';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { PageBoite } from '@/components/boite/page-boite';
 import { ImporterReleve } from '@/components/ecrans/banque/transactions';
+import { MonEquipeClient } from '@/components/espace/sous-comptes';
 import { BarreTitre } from '@/components/outils';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -36,7 +38,9 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
   const [partie = '', suite = ''] = chemin;
   // le comptable prépare la paie, et le bilan se lit seulement avec le résultat
   const pages = PAGES.filter(
-    ([p]) => !(p === 'paie' && droits) && !(p === 'bilan-liasse' && !peut('resultat', 'voir')),
+    ([p]) =>
+      !(p === 'paie' && droits && !permet(droits, 'bulletins', 'faire')) &&
+      !(p === 'bilan-liasse' && !peut('resultat', 'voir')),
   );
   const page = pages.some(([p]) => p === partie) ? partie : '';
   // la fiche repart de ce qui est enregistré dès que cela change (chargement, enregistrement)
@@ -116,6 +120,7 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
         <>
           <BarreTitre titre="Utilisateurs et sécurité" />
           <MonComptable />
+          <MonEquipeClient />
           <SecuriteCompte moi={moi} />
           {moi.role === 'superadmin' && (
             <Card className="max-w-[980px]" data-testid="comptes">

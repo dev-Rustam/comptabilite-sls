@@ -19,8 +19,10 @@ export interface ResumeSociete {
   siret: string;
   /** Le nom de son comptable, si elle en a un. */
   comptable?: string;
-  /** Ce que ce compte peut y ouvrir, s'il est limité par son comptable. */
+  /** Ce que ce compte peut y ouvrir, s'il est limité. */
   droits?: Droits;
+  /** Qui lui a donné cet accès : le client pour un sous-compte, le comptable pour un collaborateur. */
+  donnePar?: string;
 }
 
 type Client = PrismaService | Prisma.TransactionClient;
@@ -109,7 +111,8 @@ export class SocietesService {
       .filter((s) => peutVoir(compte, s.id))
       .map((s) => {
         const droits = droitsSur(compte, s.id);
-        return droits ? { ...s, droits } : s;
+        const donnePar = compte.donnePar[s.id];
+        return { ...s, ...(droits ? { droits } : {}), ...(donnePar ? { donnePar } : {}) };
       });
   }
 }

@@ -2,8 +2,8 @@
 
 import { REFUS_DROITS, TEXTES_RUBRIQUES, enTete } from '@compta/engine';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Vide } from '@/components/ui/card';
@@ -15,6 +15,7 @@ import { EnLecture, MESSAGES_DOSSIER, useDossier } from '@/lib/client/dossier';
 import {
   adressePage,
   estAdministrateur,
+  estDuCabinet,
   ongletCourant,
   ongletsDuCompte,
   rubriqueOnglet,
@@ -66,16 +67,22 @@ export function Cadre({ children }: { children: ReactNode }) {
   const racine = `/s/${societeId}`;
   const partie = chemin === racine ? '' : (chemin.slice(racine.length + 1).split('/')[0] ?? '');
   const courant = ongletCourant(partie);
-  const onglets = ongletsDuCompte(droits);
-  const comptable =
-    moi.role === 'client' && moi.societes.find((s) => s.id === societeId)?.comptable;
+  const onglets = ongletsDuCompte(droits, moi.role);
+  const acces = moi.societes.find((s) => s.id === societeId);
+  const comptable = moi.role === 'client' && acces?.comptable;
 
-  // ce que le comptable n'a pas ouvert à ce client ne s'affiche pas (et l'API ne l'envoie pas)
+  // ce qui n'est pas ouvert à ce compte ne s'affiche pas (et l'API ne l'envoie pas)
   const rubrique = rubriqueOnglet(courant);
   const ferme =
     !!droits &&
     courant !== 'compte' &&
     (!onglets.some(([o]) => o === courant) || (simple && partie === 'connexions'));
+  // l'accueil fermé mène au premier onglet ouvert, y compris depuis un lien déjà chargé
+  const premier = ferme && !partie ? adressePage(societeId, onglets[0]?.[0] ?? 'compte') : '';
+  const routeur = useRouter();
+  useEffect(() => {
+    if (premier) routeur.replace(premier);
+  }, [premier, routeur]);
   const regarde =
     !!droits && !moi.lecture && !!rubrique && !A_LIRE.has(courant) && !peut(rubrique, 'faire');
 
@@ -116,7 +123,7 @@ export function Cadre({ children }: { children: ReactNode }) {
                   Super admin
                 </Link>
               )}
-              {moi.role === 'comptable' && (
+              {estDuCabinet(moi) && (
                 <Link href="/cabinet" className="mr-1.5 font-medium">
                   Mes clients
                 </Link>
@@ -216,7 +223,7 @@ export function Cadre({ children }: { children: ReactNode }) {
               </div>
             )
           )}
-          {ferme ? (
+          {premier ? null : ferme ? (
             <Vide titre="Cette page n’est pas ouverte pour toi">
               {rubrique ? REFUS_DROITS.rien(rubrique) : REFUS_DROITS.paie}
             </Vide>
@@ -224,8 +231,10 @@ export function Cadre({ children }: { children: ReactNode }) {
             <EnLecture seule={regarde}>
               {regarde && rubrique && (
                 <p className="aide mt-0" data-testid="a-regarder">
-                  Tu peux regarder « {TEXTES_RUBRIQUES[rubrique].nom} », pas modifier : c’est ton
-                  comptable qui s’en occupe.
+                  Tu peux regarder « {TEXTES_RUBRIQUES[rubrique].nom} », pas modifier
+                  {acces?.donnePar
+                    ? ` : c’est ${acces.donnePar} qui règle ton accès.`
+                    : ' : c’est ton comptable qui s’en occupe.'}
                 </p>
               )}
               {children}

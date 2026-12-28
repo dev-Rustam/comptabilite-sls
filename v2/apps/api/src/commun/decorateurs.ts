@@ -6,6 +6,7 @@ export const CLE_PUBLIC = 'compta:public';
 export const CLE_SUPER = 'compta:super';
 export const CLE_ADMIN = 'compta:administrateur';
 export const CLE_CABINET = 'compta:cabinet';
+export const CLE_EQUIPE = 'compta:cabinet-equipe';
 export const CLE_COMPTE = 'compta:reglage-du-compte';
 export const CLE_SANS_DEBIT = 'compta:sans-debit';
 export const CLE_CALCUL = 'compta:calcul';
@@ -29,6 +30,9 @@ export const Administrateur = (message?: string): MethodDecorator & ClassDecorat
 /** Route réservée aux comptables : la liste de leurs clients et leurs invitations. */
 export const Cabinet = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_CABINET, true);
 
+/** Dans l'espace du comptable, une route ouverte aussi à ses collaborateurs : ils ne font que lire. */
+export const AussiEquipe = (): MethodDecorator => SetMetadata(CLE_EQUIPE, true);
+
 /**
  * Réglage de son propre compte (double authentification, mot de passe,
  * déconnexion) : permis même à un compte en lecture seule, comme en v1.
@@ -42,14 +46,12 @@ export const ReglageDuCompte = (): MethodDecorator & ClassDecorator =>
  */
 export const SansEcriture = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_CALCUL, true);
 
-/** Ce qu'une route d'une société demande à un compte limité par son comptable. */
+/** Ce qu'une route d'une société demande à un compte limité (client, sous-compte, collaborateur). */
 export type DroitDemande =
   | { une: readonly Rubrique[]; niveau: Niveau }
   | { toutes: readonly Rubrique[]; niveau: Niveau }
   /** La route trie elle-même ce qu'elle rend ou ce qu'elle enregistre. */
-  | 'verifie-sur-place'
-  /** Jamais pour un compte limité. */
-  | 'jamais';
+  | 'verifie-sur-place';
 
 /**
  * L'autorisation demandée à un compte limité. Toute route d'une société doit en porter une : sans

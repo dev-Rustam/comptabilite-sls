@@ -16,6 +16,7 @@ import {
 
 const schemaRecherche = z.object({ q: z.string().max(500) });
 const schemaComptable = z.object({ compte: z.string().max(60).nullable() });
+const schemaBlocage = z.object({ bloque: z.boolean() });
 const schemaAutorisations = z.object({ droits: schemaDroits.nullable() });
 const schemaInvitation = z.object({ nom: z.string().max(2000).default('') });
 
@@ -45,6 +46,18 @@ export class AdministrationController {
   @Get('comptes/:id')
   compte(@Param('id') id: string): Promise<ProfilCompte> {
     return this.administration.compte(id);
+  }
+
+  /** Bloque un compte, ou le débloque. */
+  @Put('comptes/:id/blocage')
+  async bloquer(
+    @Param('id') id: string,
+    @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<{ ok: true }> {
+    await this.administration.bloquer(id, valider(schemaBlocage, corps).bloque, compte, origine);
+    return { ok: true };
   }
 
   @Get('societes/:id')
