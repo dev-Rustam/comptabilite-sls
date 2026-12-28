@@ -553,8 +553,22 @@ describe('reprise des données de la v1', () => {
     }
     // la liste des sociétés est celle de la v1 (noms provisoires compris)
     const parId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : 1);
-    const liste = (await v.get('/societes').expect(200)).body as { id: string }[];
-    expect([...liste].sort(parId)).toEqual([...societesV1].sort(parId));
+    const liste = (await v.get('/societes').expect(200)).body as {
+      id: string;
+      comptable?: string;
+    }[];
+    expect(liste.map(({ comptable: _, ...s }) => s).sort(parId)).toEqual(
+      [...societesV1].sort(parId),
+    );
+    // seule nouveauté de la v2 : le comptable de chaque société, déduit de ses accès dans la v1
+    const suivies = comptesV1.find((c) => c.login === COMPTABLE.login)?.societes ?? [];
+    expect(suivies.length).toBeGreaterThan(0);
+    expect(
+      liste
+        .filter((s) => s.comptable)
+        .map((s) => [s.id, s.comptable])
+        .sort(),
+    ).toEqual(suivies.map((id) => [id, 'Camille Comptable']).sort());
     expect(societesV1.map((s) => s.nom).sort()).toEqual(
       ['Boutique Inventée', 'Société Fictive 3', 'Société Fictive 8', 'Société en attente'].sort(),
     );
