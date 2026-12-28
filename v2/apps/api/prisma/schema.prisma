@@ -205,6 +205,7 @@ model Societe {
   acces        AccesSociete[]
   ouverture    BilanOuverture?
   fiscal       DossierFiscal?
+  modeles      PresentationFactures?
   social       ConfigSociale?
   taux         TauxPaie?
   qonto        QontoEtat?
@@ -386,6 +387,73 @@ model Associe {
   @@map("associes")
 }
 
+/// Présentation des factures et des devis (`config/modeles`, v2).
+model PresentationFactures {
+  societeId String   @id
+  /// Version des prochains documents, ou `classique` : présentation d'origine gardée.
+  actif     String?
+  extra     String?
+  modifieLe DateTime @updatedAt
+
+  societe  Societe         @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  versions ModeleFacture[]
+
+  @@map("presentations_factures")
+}
+
+/// Une version du modèle de facture. Les anciennes restent tant qu'un document les suit (v2).
+model ModeleFacture {
+  societeId              String
+  rang                   Int
+  /// m1, m2…
+  cle                    String?
+  /// moderne, classique ou machine.
+  police                 String?
+  /// #rrvvbb.
+  couleur                String?
+  /// simple ou bandeau.
+  entete                 String?
+  titrePlace             String?
+  clientPlace            String?
+  /// plein, lignes ou zebre.
+  tableau                String?
+  logoId                 String?
+  logoNom                String?
+  logoPlace              String?
+  /// En millimètres.
+  logoLargeur            Decimal?
+  /// Fond blanc derrière le logo quand l'en-tête est en couleur.
+  logoFond               Boolean?
+  titreDesc              String?
+  titreQte               String?
+  titrePu                String?
+  titreTva               String?
+  titreTotal             String?
+  colonneTva             Boolean?
+  /// Chaque phrase : affichée ou non, aussi aux particuliers ou non, et son texte.
+  conditionsActif        Boolean?
+  conditionsParticuliers Boolean?
+  conditionsTexte        String?
+  ibanActif              Boolean?
+  ibanParticuliers       Boolean?
+  ibanTexte              String?
+  penalitesActif         Boolean?
+  penalitesParticuliers  Boolean?
+  penalitesTexte         String?
+  escompteActif          Boolean?
+  escompteParticuliers   Boolean?
+  escompteTexte          String?
+  messageActif           Boolean?
+  messageParticuliers    Boolean?
+  messageTexte           String?
+  extra                  String?
+
+  presentation PresentationFactures @relation(fields: [societeId], references: [societeId], onDelete: Cascade)
+
+  @@id([societeId, rang])
+  @@map("modeles_facture")
+}
+
 /// Organismes sociaux de la société (`config/social`).
 model ConfigSociale {
   societeId     String   @id
@@ -537,6 +605,10 @@ model Facture {
   totauxTtc    Decimal?
   /// Suivi du document (v2) : pret, a_valider ou archive ; vide = boîte de réception.
   suivi        String?
+  /// pro ou particulier (v2).
+  clientGenre  String?
+  /// Version du modèle de facture prise à la création (`modeles_facture.cle`) ; vide = présentation d'origine (v2).
+  modele       String?
   /// Note libre (v2).
   remarque     String?
   extra        String?
@@ -585,6 +657,10 @@ model Devis {
   statut      String?
   /// Numéro de la facture créée à partir du devis.
   factureNum  String?
+  /// pro ou particulier (v2).
+  clientGenre String?
+  /// Version du modèle de facture prise à la création (v2).
+  modele      String?
   extra       String?
   creeLe      DateTime @default(now())
   modifieLe   DateTime @updatedAt
@@ -622,6 +698,8 @@ model Client {
   email     String?
   tel       String?
   adresse   String?
+  /// pro ou particulier ; vide = pas encore dit (v2).
+  genre     String?
   extra     String?
   creeLe    DateTime @default(now())
   modifieLe DateTime @updatedAt

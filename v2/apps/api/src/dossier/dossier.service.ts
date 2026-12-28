@@ -13,6 +13,7 @@ import {
   SUIVIS,
   invT,
   refusDefinitifs,
+  refusModeles,
   refusVentilationBanque,
   refusVentilationHt,
 } from '@compta/engine';
@@ -133,8 +134,8 @@ export class DossierService {
   }
 
   private cleCache(societeId: string, version: number): string {
-    // « 2 » : la forme du dossier a changé (réglage `fiscal`), les anciennes copies ne servent plus
-    return `compta:dossier:2:${societeId}:${version}`;
+    // « 3 » : la forme du dossier a changé (réglage `modeles`), les anciennes copies ne servent plus
+    return `compta:dossier:3:${societeId}:${version}`;
   }
 
   async version(societeId: string): Promise<number> {
@@ -198,7 +199,7 @@ export class DossierService {
         .map((l) => ({ id: l.id as string, ...recomposer(forme, l) }));
     }
     dossier.cfg = recomposer(REGLAGES.societe.forme, societe);
-    for (const reglage of ['taux', 'ouverture', 'social', 'fiscal'] as const) {
+    for (const reglage of ['taux', 'ouverture', 'social', 'fiscal', 'modeles'] as const) {
       const { modele, forme, dossier: nom } = REGLAGES[reglage];
       const ligne = await table(client, modele).findUnique({
         where: { societeId },
@@ -467,6 +468,10 @@ export class DossierService {
     reglage: Reglage,
     fiche: Fiche,
   ): Promise<void> {
+    if (reglage === 'modeles') {
+      const refus = refusModeles(fiche);
+      if (refus) throw new ErreurApi(400, 'modele', refus);
+    }
     const { modele, forme } = REGLAGES[reglage];
     const donnees = pourCreation(forme, decomposer(forme, fiche));
     if (reglage === 'societe') {

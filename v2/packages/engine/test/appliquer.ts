@@ -5,9 +5,9 @@ export function appliquer(d: Dossier, M: readonly Modification[]): Dossier {
   const n = { ...d };
   for (const m of M) {
     if (m.op === 'regler') {
-      const cle = ({ societe: 'cfg', ouverture: 'ouv', fiscal: 'fiscal' } as const)[
-        m.reglage as 'societe' | 'ouverture' | 'fiscal'
-      ];
+      const cle = (
+        { societe: 'cfg', ouverture: 'ouv', fiscal: 'fiscal', modeles: 'modeles' } as const
+      )[m.reglage as 'societe' | 'ouverture' | 'fiscal' | 'modeles'];
       (n as Record<string, unknown>)[cle] = m.donnees;
     } else if (m.op === 'ajouter') {
       (n as unknown as Record<string, unknown[]>)[m.collection] = [

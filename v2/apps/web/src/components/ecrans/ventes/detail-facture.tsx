@@ -58,7 +58,10 @@ export function DetailFacture({ id }: { id: string }) {
         apercu={
           <Visionneuse
             // une facture faite ici est redessinée quand elle change
-            key={f.fichier?.id ?? JSON.stringify([f.lignes, f.date, f.client, f.payee])}
+            key={
+              f.fichier?.id ??
+              JSON.stringify([f.lignes, f.date, f.client, f.clientAdr, f.clientGenre, f.modele])
+            }
             adresse={
               f.fichier
                 ? adresseFichier(f.fichier.id)

@@ -38,6 +38,8 @@ const forme = (champs: Record<string, Champ>): Forme => ({ champs });
 /** Une ligne de facture ou de devis. */
 const LIGNE_VENTE = { desc: T, qte: D, pu: D, pid: T };
 
+/** Ce que la v2 ajoute aux ventes : le genre de client et la version du modèle de facture. */
+const PRESENTATION = { clientGenre: T, modele: T };
 /** Ce que la v2 ajoute aux documents de la v1. */
 const SUIVI = { suivi: T, remarque: T };
 /** Répartition d'un document sur plusieurs comptes (table fille). */
@@ -70,6 +72,7 @@ export const LISTES: Readonly<Record<Collection, TableListe>> = {
         ttc: dans(D, 'totauxTtc'),
       }),
       lignes: liste('lignes', LIGNE_VENTE),
+      ...PRESENTATION,
       ...SUIVI,
       ...VENTILATION,
     }),
@@ -88,11 +91,12 @@ export const LISTES: Readonly<Record<Collection, TableListe>> = {
       statut: T,
       factureNum: T,
       lignes: liste('lignes', LIGNE_VENTE),
+      ...PRESENTATION,
     }),
   },
   clients: {
     modele: 'client',
-    forme: forme({ nom: T, siret: T, tva: T, email: T, tel: T, adresse: T }),
+    forme: forme({ nom: T, siret: T, tva: T, email: T, tel: T, adresse: T, genre: T }),
   },
   achats: {
     modele: 'achat',
@@ -410,12 +414,20 @@ const TAUX = [
   'cfpBulletin',
 ] as const;
 
+/** Une phrase du modèle de facture : affichée ou non, aussi aux particuliers ou non, et son texte. */
+const mention = (nom: string): Champ =>
+  objet({
+    actif: dans(B, nom + 'Actif'),
+    particuliers: dans(B, nom + 'Particuliers'),
+    texte: dans(T, nom + 'Texte'),
+  });
+
 /** Un réglage d'une société (`config/…` en v1) et sa table d'une ligne par société. */
 export interface TableReglage {
   modele: string;
   forme: Forme;
   /** Nom du réglage dans le dossier lu par le moteur. */
-  dossier: 'cfg' | 'taux' | 'ouv' | 'soc' | 'fiscal';
+  dossier: 'cfg' | 'taux' | 'ouv' | 'soc' | 'fiscal' | 'modeles';
 }
 
 export const REGLAGES: Readonly<Record<Reglage, TableReglage>> = {
@@ -547,6 +559,40 @@ export const REGLAGES: Readonly<Record<Reglage, TableReglage>> = {
         cp: T,
         commune: T,
         pays: T,
+      }),
+    }),
+  },
+  /** La présentation des factures et des devis : la version en cours et les anciennes (v2). */
+  modeles: {
+    modele: 'presentationFactures',
+    dossier: 'modeles',
+    forme: forme({
+      actif: T,
+      versions: liste('versions', {
+        cle: T,
+        police: T,
+        couleur: T,
+        entete: T,
+        titrePlace: T,
+        clientPlace: T,
+        tableau: T,
+        logo: objet({ id: dans(T, 'logoId'), name: dans(T, 'logoNom') }),
+        logoPlace: T,
+        logoLargeur: D,
+        logoFond: B,
+        titres: objet({
+          desc: dans(T, 'titreDesc'),
+          qte: dans(T, 'titreQte'),
+          pu: dans(T, 'titrePu'),
+          tva: dans(T, 'titreTva'),
+          total: dans(T, 'titreTotal'),
+        }),
+        colonneTva: B,
+        conditions: mention('conditions'),
+        iban: mention('iban'),
+        penalites: mention('penalites'),
+        escompte: mention('escompte'),
+        message: mention('message'),
       }),
     }),
   },

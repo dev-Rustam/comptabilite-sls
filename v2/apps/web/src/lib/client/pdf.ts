@@ -17,32 +17,52 @@ class Decodeurs {
   }
 }
 
-/** Ouvre un PDF dans le navigateur. pdf.js n'est chargé qu'à la première ouverture. */
-export async function ouvrirPdf(
-  octets: Uint8Array,
-): Promise<{ pdf: PDFDocumentProxy; detruire: () => void }> {
+/** Un lecteur de PDF : il peut ouvrir plusieurs documents l'un après l'autre sans être relancé. */
+export interface LecteurPdf {
+  ouvrir: (octets: Uint8Array) => Promise<{ pdf: PDFDocumentProxy; detruire: () => Promise<void> }>;
+  fermer: () => void;
+}
+
+/** Prépare un lecteur. pdf.js n'est chargé qu'à la première demande. */
+export async function lecteurPdf(): Promise<LecteurPdf> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const tache = new Worker(new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url), {
     type: 'module',
   });
-  const lecture = pdfjs.getDocument({
-    data: octets,
-    worker: pdfjs.PDFWorker.create({ port: tache }),
-    // la politique de sécurité du site interdit de fabriquer du code
-    isEvalSupported: false,
-    enableXfa: false,
-    useWorkerFetch: false,
-    WasmFactory: Decodeurs,
-  });
-  const detruire = (): void =>
-    void lecture
-      .destroy()
-      .catch(() => undefined)
-      .finally(() => tache.terminate());
+  const worker = pdfjs.PDFWorker.create({ port: tache });
+  return {
+    ouvrir: async (octets) => {
+      const lecture = pdfjs.getDocument({
+        data: octets,
+        worker,
+        // la politique de sécurité du site interdit de fabriquer du code
+        isEvalSupported: false,
+        enableXfa: false,
+        useWorkerFetch: false,
+        WasmFactory: Decodeurs,
+      });
+      const detruire = (): Promise<void> => lecture.destroy().catch(() => undefined);
+      try {
+        return { pdf: await lecture.promise, detruire };
+      } catch (e) {
+        await detruire();
+        throw e;
+      }
+    },
+    fermer: () => tache.terminate(),
+  };
+}
+
+/** Ouvre un PDF dans le navigateur. */
+export async function ouvrirPdf(
+  octets: Uint8Array,
+): Promise<{ pdf: PDFDocumentProxy; detruire: () => void }> {
+  const lecteur = await lecteurPdf();
   try {
-    return { pdf: await lecture.promise, detruire };
+    const { pdf, detruire } = await lecteur.ouvrir(octets);
+    return { pdf, detruire: () => void detruire().finally(lecteur.fermer) };
   } catch (e) {
-    detruire();
+    lecteur.fermer();
     throw e;
   }
 }

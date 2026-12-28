@@ -106,11 +106,12 @@ describe('les formes collent au schéma de la base', () => {
     }
   });
 
-  it('les douze listes et les quatre réglages de la v1 sont tous là, plus le dossier fiscal de la v2', () => {
+  it('les douze listes et les quatre réglages de la v1 sont tous là, plus le dossier fiscal et les modèles de facture de la v2', () => {
     expect(Object.keys(LISTES).sort()).toEqual([...COLLECTIONS].sort());
     expect(COLLECTIONS).toHaveLength(12);
     expect(Object.keys(REGLAGES).sort()).toEqual([
       'fiscal',
+      'modeles',
       'ouverture',
       'social',
       'societe',

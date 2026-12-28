@@ -87,6 +87,10 @@ export interface Facture extends SuiviDocument {
   /** Virements que tu as retirés de cette facture : le rapprochement automatique ne les remet pas (v2). */
   ecartes?: string[];
   articles?: SuiviArticles;
+  /** Client professionnel ou particulier : certaines mentions n'ont de sens que pour un professionnel (v2). */
+  clientGenre?: GenreClient;
+  /** Version du modèle de facture prise à la création ; vide : présentation d'origine (v2). */
+  modele?: string;
 }
 
 export interface Devis {
@@ -103,7 +107,12 @@ export interface Devis {
   /** envoye, accepte, refuse ou facture. */
   statut?: string;
   factureNum?: string;
+  clientGenre?: GenreClient;
+  modele?: string;
 }
+
+/** Un client professionnel, ou un particulier (v2). */
+export type GenreClient = 'pro' | 'particulier';
 
 export interface Client {
   id: string;
@@ -113,6 +122,8 @@ export interface Client {
   email?: string;
   tel?: string;
   adresse?: string;
+  /** Professionnel ou particulier (v2) ; vide : pas encore dit. */
+  genre?: GenreClient;
 }
 
 // ───────────── Achats et stock ─────────────
@@ -657,6 +668,53 @@ export interface ConfigSociale {
   btp?: string;
 }
 
+/** Une phrase de la facture qu'on peut activer ou non (v2). */
+export interface MentionFacture {
+  actif?: boolean;
+  /** Aussi sur les factures aux particuliers. */
+  particuliers?: boolean;
+  texte?: string;
+}
+
+/** La présentation des factures et des devis d'une société, telle qu'elle est enregistrée (v2). */
+export interface ModeleEnregistre {
+  /** Nom de la version, gardé par chaque facture qui l'a prise : `m1`, `m2`… */
+  cle?: string;
+  /** moderne, classique ou machine. */
+  police?: string;
+  /** #rrvvbb. */
+  couleur?: string;
+  /** simple ou bandeau. */
+  entete?: string;
+  /** Côté du titre « Facture » ; la société est de l'autre côté. */
+  titrePlace?: string;
+  clientPlace?: string;
+  /** plein, lignes ou zebre. */
+  tableau?: string;
+  logo?: FichierJoint | null;
+  logoPlace?: string;
+  /** Largeur du logo, en millimètres. */
+  logoLargeur?: Nombre;
+  /** Pose le logo sur un fond blanc quand l'en-tête est en couleur. */
+  logoFond?: boolean;
+  /** Titres des colonnes du tableau. */
+  titres?: { desc?: string; qte?: string; pu?: string; tva?: string; total?: string };
+  /** Montre la colonne du taux de TVA. */
+  colonneTva?: boolean;
+  conditions?: MentionFacture;
+  iban?: MentionFacture;
+  penalites?: MentionFacture;
+  escompte?: MentionFacture;
+  message?: MentionFacture;
+}
+
+/** Le réglage `modeles` : la version en cours et les anciennes, encore prises par des factures (v2). */
+export interface ConfigModeles {
+  /** Version des prochains documents ; `classique` : la société garde la présentation d'origine. */
+  actif?: string;
+  versions?: ModeleEnregistre[];
+}
+
 /** Tout ce que le moteur lit pour une société (l'objet `S` de la v1). */
 export interface Dossier {
   factures: Facture[];
@@ -678,6 +736,8 @@ export interface Dossier {
   soc: ConfigSociale;
   /** Capital, associés et exercice, pour la liasse (v2). */
   fiscal: ConfigFiscale;
+  /** Présentation des factures et des devis : le modèle de la société et ses anciennes versions (v2). */
+  modeles: ConfigModeles;
 }
 
 /** Un dossier vide, à compléter. */
@@ -700,5 +760,6 @@ export function dossierVide(): Dossier {
     ouv: {},
     soc: {},
     fiscal: {},
+    modeles: {},
   };
 }
