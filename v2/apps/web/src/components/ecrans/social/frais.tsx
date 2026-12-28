@@ -6,6 +6,7 @@ import {
   type Piece,
   comptesFrais,
   ecartDepot,
+  estTrajet,
   eur,
   frDate,
   fraisAValider,
@@ -30,7 +31,9 @@ import { Card, Vide } from '@/components/ui/card';
 import { Actions, Table, Td, Th } from '@/components/ui/table';
 import { adresseFichier } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
+import { enTexte } from '@/lib/client/saisie';
 import { adressePage } from '@/lib/types';
+import { FenetreFeuille } from './feuille';
 
 /** Notes montrées d'un coup pour une personne. */
 const LOT = 20;
@@ -68,6 +71,7 @@ function FenetreRemboursement({ c, fermer }: { c: CompteFrais; fermer: () => voi
 function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) => void }) {
   const { societeId, d, moi, valider } = useDossier();
   const [relie, setRelie] = useState(false);
+  const [feuille, setFeuille] = useState(false);
   const [montres, setMontres] = useState(LOT);
   const conseil = useMemo(() => {
     const [p] = proposerRemboursementsFrais(d, c);
@@ -85,6 +89,9 @@ function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) 
         </h3>
         <span className="flex flex-wrap items-center gap-2.5">
           <Etiquette e={c.etiquette} />
+          <Button size="sm" variant="outline" onClick={() => setFeuille(true)}>
+            Note de frais en PDF
+          </Button>
           {!moi.lecture && (
             <Button size="sm" variant="outline" onClick={() => setRelie(true)}>
               {c.remboursements.length ? 'Changer les remboursements' : 'Relier un remboursement'}
@@ -158,6 +165,10 @@ function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) 
                     >
                       {n.a.justif.name || 'Voir'}
                     </a>
+                  ) : estTrajet(n.a) ? (
+                    <span className="num">
+                      {enTexte(n.a.detailFrais?.km)} km × {enTexte(n.a.detailFrais?.taux)} €
+                    </span>
                   ) : (
                     <Badge variant="no">Manquant</Badge>
                   )}
@@ -206,6 +217,7 @@ function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) 
           </ul>
         </div>
       )}
+      {feuille && <FenetreFeuille c={c} fermer={() => setFeuille(false)} />}
       {relie && <FenetreRemboursement c={c} fermer={() => setRelie(false)} />}
     </Card>
   );

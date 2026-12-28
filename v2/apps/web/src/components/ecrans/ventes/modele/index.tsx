@@ -4,17 +4,15 @@ import {
   CLASSIQUE,
   EXEMPLES_MODELE,
   type ExempleModele,
-  type LogoPdf,
   completerModele,
   garderClassique,
-  lireLogo,
   modeleActif,
 } from '@compta/engine';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { BarreTitre, BoutonFichiers } from '@/components/outils';
 import { Button } from '@/components/ui/button';
-import { adresseFichier } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
+import { useLogo } from '@/lib/client/logo';
 import { type Brouillon, EditeurModele, QUESTIONS } from './editeur';
 import { ImporterStyle, type StyleRepris } from './importer';
 
@@ -103,7 +101,6 @@ export function ModeleDeFacture() {
   const actif = useMemo(() => modeleActif(d), [d]);
   const [b, setB] = useState<Brouillon | null>(() => brouillons.get(societeId) ?? null);
   const [aLire, setALire] = useState<File | null>(null);
-  const [logo, setLogo] = useState<{ id: string; image: LogoPdf | null } | null>(null);
 
   const changer = (suite: Brouillon | null): void => {
     if (suite?.modifie) brouillons.set(societeId, suite);
@@ -122,18 +119,7 @@ export function ModeleDeFacture() {
       modifie: false,
     });
 
-  const idLogo = enCours?.m.logo?.id ?? '';
-  useEffect(() => {
-    if (!idLogo) return;
-    let voulu = true;
-    void fetch(adresseFichier(idLogo), { credentials: 'same-origin' })
-      .then(async (r) => (r.ok ? lireLogo(new Uint8Array(await r.arrayBuffer())) : null))
-      .catch(() => null)
-      .then((image) => voulu && setLogo({ id: idLogo, image }));
-    return () => {
-      voulu = false;
-    };
-  }, [idLogo]);
+  const logo = useLogo(enCours?.m.logo?.id ?? '');
 
   if (aLire) {
     const reprendre = (r: StyleRepris): void => {
@@ -207,7 +193,7 @@ export function ModeleDeFacture() {
       <EditeurModele
         brouillon={enCours}
         changer={changer}
-        logoEnregistre={logo?.id === idLogo ? logo.image : null}
+        logoEnregistre={logo}
         importer={setALire}
         quitter={() => changer(null)}
       />

@@ -13,6 +13,7 @@ import { REG_H, regRows } from './social';
 import { stockAt, stockValue } from './stock';
 import { cmp, eur } from './texte';
 import { buyT, invT } from './totaux';
+import { NOM_TRAJET, estTrajet, sansJustificatif } from './trajets';
 import { tvaRows } from './tva';
 import type { Dossier } from './types';
 
@@ -354,7 +355,7 @@ export function exportTableau(d: Dossier, x: TypeExport, y: number, q: number): 
                 t.tva,
                 t.base,
                 t.auto,
-                a.justif ? a.justif.name : 'MANQUANT',
+                a.justif ? a.justif.name : estTrajet(a) ? NOM_TRAJET : 'MANQUANT',
               ];
             }),
         ),
@@ -396,7 +397,7 @@ export function avantEnvoi(d: Dossier, y: number, q: number): AvantEnvoi {
   const fi = d.factures.filter((f) => inQ(f.date, y, q)).length;
   const ba = d.achats.filter((a) => inQ(a.date, y, q));
   const bk = d.banque.filter((b) => inQ(b.date, y, q));
-  const sj = ba.filter((a) => !a.justif).length;
+  const sj = ba.filter(sansJustificatif).length;
   const nr = bk.filter((b) => !b.lien).length;
   const pl = (n: number): string => (n > 1 ? 's' : '');
   return {

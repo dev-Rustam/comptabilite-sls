@@ -28,6 +28,7 @@ import { etatVente, facturesPayees, reglementVente } from './reglements-ventes';
 import type { Etiquette } from './social';
 import { cleTiers, cmp, eur } from './texte';
 import { buyT, invT } from './totaux';
+import { estTrajet, sansJustificatif } from './trajets';
 import { bankSale, bankTva, pieceOf } from './tva';
 import type { Achat, Bulletin, Dossier, Facture, LigneBanque, Piece } from './types';
 import { resumeVentilation, ventilationAchat, ventilationVente } from './ventilation';
@@ -287,7 +288,11 @@ function chaineAchat(d: Dossier, a: Achat, ici: GenreDocument, aujourdhui: strin
     maillon(
       'justificatif',
       a.avoir ? 'Avoir reçu' : 'Justificatif',
-      a.justif || p ? ok(messagesConnexions.joint) : manque(messagesConnexions.aJoindre),
+      a.justif || p
+        ? ok(messagesConnexions.joint)
+        : estTrajet(a)
+          ? ok('Trajet en voiture : aucune facture attendue')
+          : manque(messagesConnexions.aJoindre),
       pieces.length
         ? pieces.map(fichePiece)
         : a.justif
@@ -669,7 +674,9 @@ export function ecranConnexions(d: Dossier, y: number, aujourdhui: string): Ecra
       a: 'achats',
       nom: 'Achats et leurs factures',
       faire: 'Ouvre l’achat et joins sa facture (PDF ou photo).',
-      vues: [vue('Achats avec leur facture', d.achats, ficheAchat, (a) => si(!!a.justif))],
+      vues: [
+        vue('Achats avec leur facture', d.achats, ficheAchat, (a) => si(!sansJustificatif(a))),
+      ],
     },
     {
       cle: 'factures-banque',

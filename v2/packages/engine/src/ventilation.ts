@@ -277,7 +277,15 @@ export const resumeVentilation = (L: readonly LigneVentilee[]): string =>
 
 type ChampsV2 = Pick<
   Achat,
-  'ventilation' | 'suivi' | 'remarque' | 'ecartes' | 'articles' | 'avoir' | 'avoirDe' | 'avance'
+  | 'ventilation'
+  | 'suivi'
+  | 'remarque'
+  | 'ecartes'
+  | 'articles'
+  | 'avoir'
+  | 'avoirDe'
+  | 'avance'
+  | 'detailFrais'
 >;
 
 /**
@@ -298,6 +306,11 @@ export function champsGardes(
   if (avant.avoir) champs.avoir = true;
   if (avant.avoirDe) champs.avoirDe = avant.avoirDe;
   if (avant.avance) champs.avance = avant.avance;
+  if (avant.detailFrais) {
+    // un trajet dont on change le montant n'est plus « distance × indemnité »
+    const { km, taux, ...reste } = avant.detailFrais;
+    champs.detailFrais = r2(num(km) * num(taux)) === r2(ht) ? avant.detailFrais : { ...reste };
+  }
   const V = ventilationHt(avant.ventilation, ht);
   if (V) champs.ventilation = aEnregistrer(V, ht);
   return { champs, perdue: ventilationPerimee(avant.ventilation, ht) };
