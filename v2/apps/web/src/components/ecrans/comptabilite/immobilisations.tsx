@@ -261,7 +261,7 @@ type Ouverte =
 
 /** Immobilisations et amortissements de l'année. */
 export function Immobilisations() {
-  const { d, y } = useDossier();
+  const { moi, d, y } = useDossier();
   const telecharger = useTelechargement();
   const [ouverte, setOuverte] = useState<Ouverte>(null);
   const E = useMemo(() => ecranImmos(d, y), [d, y]);
@@ -272,9 +272,11 @@ export function Immobilisations() {
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <h3 className="m-0">Immobilisations et amortissements</h3>
         <div className="flex flex-wrap gap-2.5">
-          <Button onClick={() => setOuverte({ type: 'fiche', id: null, bankId: null })}>
-            Ajouter une immobilisation
-          </Button>
+          {!moi.lecture && (
+            <Button onClick={() => setOuverte({ type: 'fiche', id: null, bankId: null })}>
+              Ajouter une immobilisation
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() =>
@@ -306,13 +308,17 @@ export function Immobilisations() {
           {E.alerteFiches.liens.map((l, i) => (
             <span key={l.bankId}>
               {i > 0 && ' · '}
-              <button
-                type="button"
-                className="cursor-pointer underline"
-                onClick={() => setOuverte({ type: 'fiche', id: null, bankId: l.bankId })}
-              >
-                {l.texte}
-              </button>
+              {moi.lecture ? (
+                l.texte
+              ) : (
+                <button
+                  type="button"
+                  className="cursor-pointer underline"
+                  onClick={() => setOuverte({ type: 'fiche', id: null, bankId: l.bankId })}
+                >
+                  {l.texte}
+                </button>
+              )}
             </span>
           ))}
           {E.alerteFiches.fin}
@@ -373,13 +379,15 @@ export function Immobilisations() {
                 >
                   Plan
                 </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setOuverte({ type: 'fiche', id: l.im.id, bankId: null })}
-                >
-                  Modifier
-                </Button>
+                {!moi.lecture && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setOuverte({ type: 'fiche', id: l.im.id, bankId: null })}
+                  >
+                    Modifier
+                  </Button>
+                )}
               </Actions>,
             ],
           }))}

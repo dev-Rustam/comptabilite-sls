@@ -87,7 +87,8 @@ export function FenetreEncaissements({
 
 /** Le paiement d'une facture : le total, ce qui est arrivé, ce qui reste, et les virements. */
 export function BlocEncaissement({ facture: f }: { facture: Facture }) {
-  const { d, moi, aujourdhui, valider } = useDossier();
+  const { d, moi, peut, aujourdhui, valider, enregistrer } = useDossier();
+  const relie = peut('banque');
   const [ouverte, setOuverte] = useState(false);
   const R = useMemo(() => reglementVente(d, f), [d, f]);
   if (R.du <= 0) return null;
@@ -134,17 +135,26 @@ export function BlocEncaissement({ facture: f }: { facture: Facture }) {
       {remarque && <p className="alerte mt-3 mb-0">{remarque}</p>}
       {!moi.lecture && (
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant={R.lignes.length && !R.reste ? 'outline' : 'default'}
-            onClick={() => setOuverte(true)}
-          >
-            {!R.lignes.length
-              ? 'Relier un paiement'
-              : R.reste
-                ? 'Ajouter un paiement'
-                : 'Changer le paiement'}
-          </Button>
+          {relie ? (
+            <Button
+              size="sm"
+              variant={R.lignes.length && !R.reste ? 'outline' : 'default'}
+              onClick={() => setOuverte(true)}
+            >
+              {!R.lignes.length
+                ? 'Relier un paiement'
+                : R.reste
+                  ? 'Ajouter un paiement'
+                  : 'Changer le paiement'}
+            </Button>
+          ) : (
+            !f.payee &&
+            R.reste > 0 && (
+              <Button size="sm" onClick={() => void enregistrer([marquerPayee(f.id, aujourdhui)])}>
+                Elle est payée
+              </Button>
+            )
+          )}
           {remarque && (
             <Button size="sm" variant="outline" onClick={() => void valider(remettreAEncaisser(f))}>
               Remettre à encaisser
@@ -305,9 +315,9 @@ const LOT = 5;
 
 /** Les virements qui semblent payer une facture, à confirmer d'un clic. */
 export function PaiementsARelier({ client }: { client?: string }) {
-  const { d, moi } = useDossier();
+  const { d, peut } = useDossier();
   const L = useMemo(() => encaissementsProposes(d, client), [d, client]);
-  if (moi.lecture || !L.length) return null;
+  if (!peut('banque') || !peut('ventes') || !L.length) return null;
   return (
     <Card data-testid="paiements-a-relier">
       <h3 className="mb-1">

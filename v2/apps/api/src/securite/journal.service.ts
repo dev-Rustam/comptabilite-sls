@@ -14,6 +14,8 @@ export type TypeEvenement =
   /** Lien d'invitation créé, arrêté ou utilisé. */
   | 'invitation'
   | 'fichier'
+  /** Bulletin de paie téléchargé. */
+  | 'bulletin'
   /** Clé Qonto d'une société ajoutée ou retirée. */
   | 'qonto'
   /** Reprise des données de la v1 (`scripts/import-v1.ts`). */

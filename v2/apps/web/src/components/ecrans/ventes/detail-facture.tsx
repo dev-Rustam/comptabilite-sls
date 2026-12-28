@@ -26,7 +26,7 @@ import { FormulaireVente } from './formulaire-vente';
 
 /** La page d'une facture de vente. */
 export function DetailFacture({ id }: { id: string }) {
-  const { societeId, d, y, q, aujourdhui } = useDossier();
+  const { societeId, simple, d, y, q, aujourdhui } = useDossier();
   const router = useRouter();
   const [modifiee, setModifiee] = useState(false);
   const retour = adressePage(societeId, 'ventes');
@@ -34,10 +34,10 @@ export function DetailFacture({ id }: { id: string }) {
   const position = useMemo(() => {
     const onglet = ongletChoisi('factures');
     const ids = listeFactures(d, y, q, aujourdhui)
-      .filter((l) => l.f.id === id || dansOnglet(suiviFacture(l.f).etat, onglet))
+      .filter((l) => simple || l.f.id === id || dansOnglet(suiviFacture(l.f).etat, onglet))
       .map((l) => l.f.id);
     return voisins(ids, id, (x) => adressePage(societeId, 'ventes', 'facture', x));
-  }, [d, y, q, aujourdhui, id, societeId]);
+  }, [d, y, q, aujourdhui, id, societeId, simple]);
 
   if (!f) return <DocumentIntrouvable retour={retour} />;
   const t = invT(f);
@@ -84,17 +84,21 @@ export function DetailFacture({ id }: { id: string }) {
           ]}
         />
         <BlocEncaissement facture={f} />
-        <BlocArticles document={{ genre: 'vente', facture: f }} />
-        <EditeurVentilation
-          key={JSON.stringify([depart, t.ht])}
-          genre="vente"
-          document={{ collection: 'factures', id: f.id }}
-          depart={depart}
-          total={t.ht}
-          essayer={(L) => ventilerVente(f, L)}
-          proposer={() => proposerCompteVente(d, f)}
-          compteTva={t.tva ? '44571 · TVA collectée' : ''}
-        />
+        {!simple && (
+          <>
+            <BlocArticles document={{ genre: 'vente', facture: f }} />
+            <EditeurVentilation
+              key={JSON.stringify([depart, t.ht])}
+              genre="vente"
+              document={{ collection: 'factures', id: f.id }}
+              depart={depart}
+              total={t.ht}
+              essayer={(L) => ventilerVente(f, L)}
+              proposer={() => proposerCompteVente(d, f)}
+              compteTva={t.tva ? '44571 · TVA collectée' : ''}
+            />
+          </>
+        )}
       </PageDetail>
       {modifiee && (
         <FormulaireVente

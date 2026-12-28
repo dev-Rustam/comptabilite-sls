@@ -1,4 +1,4 @@
-import { type Controle, accueil, checks } from '@compta/engine';
+import { type Controle, type Droits, accueil, checks } from '@compta/engine';
 import { Injectable } from '@nestjs/common';
 import { interdit, invalide, introuvable } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { Journal } from '../securite/journal.service';
 import { SocietesService } from '../societes/societes.service';
+import { AutorisationsService, droitsEnBase } from './autorisations.service';
 import { InvitationsService, type VueInvitation, vueInvitation } from './invitations.service';
 import { rattacher } from './rattachement';
 
@@ -32,7 +33,14 @@ export interface ClientCabinet {
   /** Faux : il ouvre le dossier sans en être le comptable. Il ne peut alors inviter personne. */
   titulaire: boolean;
   /** Les comptes clients qui ouvrent ce dossier. */
-  comptes: { id: string; login: string; nom: string; derniere: string }[];
+  comptes: {
+    id: string;
+    login: string;
+    nom: string;
+    derniere: string;
+    /** Ce qu'il peut ouvrir ; `null` : tout. */
+    droits: Droits | null;
+  }[];
   /** Les invitations envoyées pour ce dossier, pas encore utilisées. */
   invitations: VueInvitation[];
 }
@@ -64,6 +72,7 @@ export class CabinetService {
     private readonly dossiers: DossierService,
     private readonly societes: SocietesService,
     private readonly invitations: InvitationsService,
+    private readonly autorisations: AutorisationsService,
     private readonly journal: Journal,
     private readonly horloge: Horloge,
   ) {}
@@ -86,6 +95,7 @@ export class CabinetService {
           acces: {
             where: { utilisateur: { role: 'CLIENT' } },
             select: {
+              droits: true,
               utilisateur: {
                 select: { id: true, identifiant: true, nom: true, derniereConnexion: true },
               },
@@ -108,11 +118,12 @@ export class CabinetService {
           ville: s.ville ?? '',
           titulaire: s.rattachement?.comptableId === compte.id,
           comptes: s.acces
-            .map(({ utilisateur: u }) => ({
+            .map(({ utilisateur: u, droits }) => ({
               id: u.id,
               login: u.identifiant,
               nom: u.nom,
               derniere: u.derniereConnexion?.toISOString() ?? '',
+              droits: droitsEnBase(droits),
             }))
             .sort((a, b) => a.login.localeCompare(b.login)),
           invitations: s.invitations.map(vueInvitation),
@@ -202,6 +213,18 @@ export class CabinetService {
 
   arreter(id: string, compte: Compte, origine: ContexteRequete): Promise<void> {
     return this.invitations.arreter(id, { comptableId: compte.id }, compte, origine);
+  }
+
+  /** Choisit ce qu'un client peut ouvrir. Réservé au comptable de la société. */
+  async autoriser(
+    societeId: string,
+    utilisateurId: string,
+    droits: Droits,
+    compte: Compte,
+    origine: ContexteRequete,
+  ): Promise<void> {
+    await this.exigerTitulaire(societeId, compte);
+    await this.autorisations.changer(societeId, utilisateurId, droits, compte, origine);
   }
 
   private async exigerTitulaire(societeId: string, compte: Compte): Promise<void> {

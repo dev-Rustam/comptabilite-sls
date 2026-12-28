@@ -1,6 +1,6 @@
 import { Controller, Get, HttpCode, Param, Post, Req, Res, StreamableFile } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CompteConnecte } from '../commun/decorateurs';
+import { CompteConnecte, PeutFaire } from '../commun/decorateurs';
 import { ErreurApi, MESSAGES } from '../commun/erreurs';
 import type { Compte } from '../commun/requete';
 import { type FichierDepose, type FichierServi, FichiersService } from './fichiers.service';
@@ -50,6 +50,7 @@ export class FichiersController {
    * La garde d'accès a déjà vérifié la session, la société et la lecture
    * seule : le corps n'est lu qu'après.
    */
+  @PeutFaire('justificatifs', 'ventes', 'achats', 'banque', 'documents', 'societe', 'resultat')
   @Post('societes/:societeId/fichiers')
   @HttpCode(200)
   async deposer(

@@ -2,24 +2,33 @@ import { randomUUID } from 'node:crypto';
 import {
   type Achat,
   type Collection,
+  type ConfigSociete,
   type Dossier,
+  type Droits,
   type Facture,
   type LigneBanque,
   type Modification,
+  type Piece,
+  REFUS_DROITS,
   type Reglage,
   buyT,
   definitifsChanges,
   dossierVide,
+  dossierVisible,
+  ficheSocietePermise,
+  fichiersVisibles,
   SUIVIS,
   invT,
+  permet,
   refusDefinitifs,
+  refusModification,
   refusModeles,
   refusVentilationBanque,
   refusVentilationHt,
 } from '@compta/engine';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { ErreurApi } from '../commun/erreurs';
+import { ErreurApi, introuvable } from '../commun/erreurs';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import {
@@ -58,6 +67,19 @@ export const dossierChange = (): ErreurApi =>
     CODE_DOSSIER_CHANGE,
     'Les données ont changé entre-temps : recharge la page et recommence.',
   );
+
+/** Les fichiers joints à une fiche : `fichier`, `justif` ou `logo`, et le `fileId` d'un justificatif, à tout niveau. */
+export function fichiersCites(v: unknown): string[] {
+  if (Array.isArray(v)) return v.flatMap(fichiersCites);
+  if (typeof v !== 'object' || v === null) return [];
+  return Object.entries(v).flatMap(([cle, x]: [string, unknown]) => {
+    const id =
+      cle === 'fileId'
+        ? x
+        : ['fichier', 'justif', 'logo'].includes(cle) && (x as { id?: unknown } | null)?.id;
+    return [...(typeof id === 'string' && id ? [id] : []), ...fichiersCites(x)];
+  });
+}
 
 /** Le dossier d'une société et son compteur de modifications. */
 export interface DossierLu {
@@ -109,6 +131,10 @@ export interface OptionsEcriture {
   auteur?: string;
   /** Vrai pour un administrateur (super ou test) : il peut corriger les champs définitifs d'un salarié. */
   administrateur?: boolean;
+  /** Les autorisations de la personne sur cette société ; rien, ou `null` : elle peut tout modifier. */
+  droits?: Droits | null;
+  /** Son identifiant : un compte limité peut toujours joindre un fichier qu'il a envoyé lui-même. */
+  identifiant?: string;
 }
 
 /**
@@ -179,6 +205,12 @@ export class DossierService {
     return lu;
   }
 
+  /** Le dossier tel que ce compte peut le lire : ce que montrent les écrans qui lui sont ouverts. */
+  async lirePour(societeId: string, droits: Droits | null): Promise<DossierLu> {
+    const { version, dossier } = await this.lire(societeId);
+    return { version, dossier: dossierVisible(dossier, droits) };
+  }
+
   /**
    * Le dossier d'une société lu avec ce client, sans passer par le cache : sert
    * à relire, dans une transaction en cours, ce qu'elle vient d'écrire.
@@ -225,6 +257,19 @@ export class DossierService {
     return ligne ? recomposer(forme, ligne) : null;
   }
 
+  /** Une fiche, seulement si ce compte peut la lire, et telle qu'il peut la lire. */
+  async fichePour(
+    societeId: string,
+    collection: Collection,
+    id: string,
+    droits: Droits | null,
+  ): Promise<Fiche | null> {
+    if (!droits) return this.fiche(societeId, collection, id);
+    const { dossier } = await this.lirePour(societeId, droits);
+    const vue = (dossier[collection] as { id: string }[]).find((x) => x.id === id);
+    return vue ? { ...vue } : null;
+  }
+
   /**
    * Applique des modifications, toutes ou aucune, dans l'ordre donné.
    *
@@ -234,9 +279,21 @@ export class DossierService {
   async appliquer(
     societeId: string,
     modifications: readonly Modification[],
-    { siVersion, origine, auteur, administrateur = false }: OptionsEcriture = {},
+    {
+      siVersion,
+      origine,
+      auteur,
+      administrateur = false,
+      droits = null,
+      identifiant,
+    }: OptionsEcriture = {},
   ): Promise<ResultatEcriture> {
     const propres = modifications.map((m) => this.verifier(m));
+    for (const m of propres) {
+      const refus = refusModification(droits, m);
+      if (refus) throw new ErreurApi(403, 'droits', refus);
+    }
+    if (droits) await this.verifierFichiers(societeId, droits, propres, identifiant);
     const resultat = await this.prisma.$transaction(
       async (tx) => {
         // ce changement de version verrouille la société jusqu'à la fin de la transaction
@@ -253,7 +310,11 @@ export class DossierService {
         for (const m of propres) {
           // une tâche de fond n'écrit pas les fiches des salariés : seules les personnes sont limitées
           if (auteur && !administrateur) await this.verifierDefinitifs(tx, societeId, m);
-          const ecrit = await this.ecrire(tx, societeId, m);
+          const ecrit = await this.ecrire(
+            tx,
+            societeId,
+            await this.limiter(tx, societeId, droits, m),
+          );
           ids.push(ecrit.id);
           if (ecrit.action && ecrit.id && m.op !== 'regler') {
             histoire.push({
@@ -314,6 +375,50 @@ export class DossierService {
           throw erreur;
       }
     }
+  }
+
+  /**
+   * Joindre un fichier à une facture le rend visible à qui voit la facture. Un compte limité ne peut
+   * donc citer que des fichiers qu'il ouvre déjà, ou qu'il a envoyés lui-même.
+   */
+  private async verifierFichiers(
+    societeId: string,
+    droits: Droits,
+    modifications: readonly Modification[],
+    identifiant: string | undefined,
+  ): Promise<void> {
+    const cites = new Set(
+      modifications.flatMap((m) => (m.op === 'supprimer' ? [] : fichiersCites(m.donnees))),
+    );
+    if (!cites.size) return;
+    const visibles = fichiersVisibles((await this.lire(societeId)).dossier, droits);
+    const inconnus = [...cites].filter((id) => !visibles.has(id));
+    if (!inconnus.length) return;
+    const siens = await this.prisma.fichier.count({
+      where: { id: { in: inconnus }, societeId, deposePar: identifiant ?? '' },
+    });
+    if (siens !== inconnus.length) throw introuvable('Fichier introuvable');
+  }
+
+  /**
+   * Ce qui dépend de ce qui est déjà enregistré, pour un compte limité : dans la fiche de la société,
+   * ce qu'il ne peut pas changer garde sa valeur ; un document rangé par le comptable ne se retire plus.
+   */
+  private async limiter(
+    tx: Prisma.TransactionClient,
+    societeId: string,
+    droits: Droits | null,
+    m: Modification,
+  ): Promise<Modification> {
+    if (!droits) return m;
+    if (m.op === 'supprimer' && m.collection === 'pieces' && !permet(droits, 'achats', 'faire')) {
+      const p = (await this.fiche(societeId, 'pieces', m.id, tx)) as Partial<Piece> | null;
+      if (p?.bankId || p?.achatId) throw new ErreurApi(403, 'droits', REFUS_DROITS.range);
+    }
+    if (m.op !== 'regler' || m.reglage !== 'societe') return m;
+    const ligne = await table(tx, 'societe').findUnique({ where: { id: societeId } });
+    const reelle = ligne ? (recomposer(REGLAGES.societe.forme, ligne) as ConfigSociete) : {};
+    return { ...m, donnees: ficheSocietePermise(droits, reelle, m.donnees) };
   }
 
   /** Vérifie la forme d'une modification et nettoie ses données (voir `nettoyer`). */

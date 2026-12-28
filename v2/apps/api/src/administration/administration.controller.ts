@@ -1,5 +1,7 @@
+import type { Droits } from '@compta/engine';
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
+import { AutorisationsService, schemaDroits } from '../cabinet/autorisations.service';
 import { InvitationsService, type VueInvitation } from '../cabinet/invitations.service';
 import { CompteConnecte, Contexte, SansEcriture, SuperAdmin } from '../commun/decorateurs';
 import type { Compte, ContexteRequete } from '../commun/requete';
@@ -14,6 +16,7 @@ import {
 
 const schemaRecherche = z.object({ q: z.string().max(500) });
 const schemaComptable = z.object({ compte: z.string().max(60).nullable() });
+const schemaAutorisations = z.object({ droits: schemaDroits.nullable() });
 const schemaInvitation = z.object({ nom: z.string().max(2000).default('') });
 
 /** L'espace du super administrateur. Aucun autre compte n'y entre, administrateur test compris. */
@@ -23,6 +26,7 @@ export class AdministrationController {
   constructor(
     private readonly administration: AdministrationService,
     private readonly invitations: InvitationsService,
+    private readonly autorisations: AutorisationsService,
   ) {}
 
   @Get()
@@ -57,6 +61,20 @@ export class AdministrationController {
     @Contexte() origine: ContexteRequete,
   ): Promise<{ ok: true }> {
     await this.administration.confier(id, valider(schemaComptable, corps).compte, compte, origine);
+    return { ok: true };
+  }
+
+  /** Ce qu'un client peut ouvrir dans une société ; `null` : tous les onglets. */
+  @Put('societes/:id/acces/:compteId')
+  async autoriser(
+    @Param('id') id: string,
+    @Param('compteId') compteId: string,
+    @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<{ ok: true }> {
+    const { droits } = valider(schemaAutorisations, corps);
+    await this.autorisations.changer(id, compteId, droits as Droits | null, compte, origine);
     return { ok: true };
   }
 

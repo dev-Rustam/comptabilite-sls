@@ -1,17 +1,24 @@
 'use client';
 
-import { enTete } from '@compta/engine';
+import { REFUS_DROITS, TEXTES_RUBRIQUES, enTete } from '@compta/engine';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { Vide } from '@/components/ui/card';
 import { Select } from '@/components/ui/input';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, appelSession } from '@/lib/client/api';
 import { useAutomatismes } from '@/lib/client/automatismes';
-import { MESSAGES_DOSSIER, useDossier } from '@/lib/client/dossier';
-import { ONGLETS, estAdministrateur, ongletCourant } from '@/lib/types';
+import { EnLecture, MESSAGES_DOSSIER, useDossier } from '@/lib/client/dossier';
+import {
+  adressePage,
+  estAdministrateur,
+  ongletCourant,
+  ongletsDuCompte,
+  rubriqueOnglet,
+} from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { NouvelleSociete } from './nouvelle-societe';
 
@@ -25,13 +32,29 @@ const TRIMESTRES = [
 
 const NOUVELLE = '__nouvelle';
 
+/** Des pages à lire par nature : inutile d'y dire qu'on ne peut rien modifier. */
+const A_LIRE: ReadonlySet<string> = new Set(['', 'bulletins', 'tva']);
+
 /**
  * Le cadre commun à tous les écrans d'une société, comme en v1 : le nom de la
  * société, le choix de la société (chacune s'ouvre dans un nouvel onglet du
- * navigateur), la période, puis les douze onglets.
+ * navigateur), la période, puis les douze onglets, ou ceux que le comptable a ouverts à ce client.
  */
 export function Cadre({ children }: { children: ReactNode }) {
-  const { societeId, moi, d, pret, erreur, y, q, choisirPeriode, aujourdhui } = useDossier();
+  const {
+    societeId,
+    moi,
+    droits,
+    simple,
+    peut,
+    d,
+    pret,
+    erreur,
+    y,
+    q,
+    choisirPeriode,
+    aujourdhui,
+  } = useDossier();
   useAutomatismes();
   const chemin = usePathname();
   const dire = useMessage();
@@ -41,9 +64,20 @@ export function Cadre({ children }: { children: ReactNode }) {
   if (!annees.includes(y)) annees.push(y);
 
   const racine = `/s/${societeId}`;
-  const courant = ongletCourant(
-    chemin === racine ? '' : (chemin.slice(racine.length + 1).split('/')[0] ?? ''),
-  );
+  const partie = chemin === racine ? '' : (chemin.slice(racine.length + 1).split('/')[0] ?? '');
+  const courant = ongletCourant(partie);
+  const onglets = ongletsDuCompte(droits);
+  const comptable =
+    moi.role === 'client' && moi.societes.find((s) => s.id === societeId)?.comptable;
+
+  // ce que le comptable n'a pas ouvert à ce client ne s'affiche pas (et l'API ne l'envoie pas)
+  const rubrique = rubriqueOnglet(courant);
+  const ferme =
+    !!droits &&
+    courant !== 'compte' &&
+    (!onglets.some(([o]) => o === courant) || (simple && partie === 'connexions'));
+  const regarde =
+    !!droits && !moi.lecture && !!rubrique && !A_LIRE.has(courant) && !peut(rubrique, 'faire');
 
   // les listes à menu latéral ont besoin de largeur
   const large = ['ventes', 'achats', 'banque', 'justificatifs'].includes(courant);
@@ -70,6 +104,11 @@ export function Cadre({ children }: { children: ReactNode }) {
               <div className="text-muted-foreground mt-1 text-sm" data-testid="nom-societe">
                 {enTete(d)}
               </div>
+              {comptable && (
+                <div className="text-muted-foreground mt-0.5 text-sm" data-testid="son-comptable">
+                  Mon comptable : {comptable}
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               {moi.role === 'superadmin' && (
@@ -83,19 +122,28 @@ export function Cadre({ children }: { children: ReactNode }) {
                 </Link>
               )}
               {moi.role === 'admintest' && <Badge className="mr-1.5">Administrateur test</Badge>}
-              <Select
-                aria-label="Société"
-                className="mr-1.5 w-auto max-w-[220px]"
-                value={societeId}
-                onChange={(e) => changerSociete(e.target.value)}
-              >
-                {moi.societes.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nom}
-                  </option>
-                ))}
-                {estAdministrateur(moi) && <option value={NOUVELLE}>+ Ajouter une société</option>}
-              </Select>
+              {!(droits && moi.societes.length === 1) && (
+                <Select
+                  aria-label="Société"
+                  className="mr-1.5 w-auto max-w-[220px]"
+                  value={societeId}
+                  onChange={(e) => changerSociete(e.target.value)}
+                >
+                  {moi.societes.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nom}
+                    </option>
+                  ))}
+                  {estAdministrateur(moi) && (
+                    <option value={NOUVELLE}>+ Ajouter une société</option>
+                  )}
+                </Select>
+              )}
+              {droits && (
+                <Link href={adressePage(societeId, 'compte')} className="mr-1.5 font-medium">
+                  Mon compte
+                </Link>
+              )}
               <button
                 type="button"
                 className="text-muted-foreground mr-2 underline underline-offset-2"
@@ -131,7 +179,7 @@ export function Cadre({ children }: { children: ReactNode }) {
             </div>
           </div>
           <nav aria-label="Onglets" className="sans-barre mt-4 flex gap-1 overflow-x-auto">
-            {ONGLETS.map(([o, nom]) => (
+            {onglets.map(([o, nom]) => (
               <Link
                 key={o}
                 href={o ? `${racine}/${o}` : racine}
@@ -168,7 +216,21 @@ export function Cadre({ children }: { children: ReactNode }) {
               </div>
             )
           )}
-          {children}
+          {ferme ? (
+            <Vide titre="Cette page n’est pas ouverte pour toi">
+              {rubrique ? REFUS_DROITS.rien(rubrique) : REFUS_DROITS.paie}
+            </Vide>
+          ) : (
+            <EnLecture seule={regarde}>
+              {regarde && rubrique && (
+                <p className="aide mt-0" data-testid="a-regarder">
+                  Tu peux regarder « {TEXTES_RUBRIQUES[rubrique].nom} », pas modifier : c’est ton
+                  comptable qui s’en occupe.
+                </p>
+              )}
+              {children}
+            </EnLecture>
+          )}
         </div>
       </main>
       <NouvelleSociete ouverte={creation} fermer={() => setCreation(false)} />

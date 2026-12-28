@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, type Role } from '@prisma/client';
 import { z } from 'zod';
-import { rattacher } from '../cabinet/rattachement';
+import { ouvrirAuClient, rattacher, rouvrirSansComptable } from '../cabinet/rattachement';
 import { invalide } from '../commun/erreurs';
 import {
   type Compte,
@@ -166,10 +166,12 @@ export class ComptesService {
         await tx.accesSociete.deleteMany({
           where: { utilisateurId: u.id, societeId: { notIn: societes } },
         });
-        await tx.accesSociete.createMany({
-          data: societes.map((societeId) => ({ utilisateurId: u.id, societeId })),
-          skipDuplicates: true,
-        });
+        if (role === 'CLIENT') await ouvrirAuClient(tx, u.id, societes);
+        else
+          await tx.accesSociete.createMany({
+            data: societes.map((societeId) => ({ utilisateurId: u.id, societeId })),
+            skipDuplicates: true,
+          });
         // une société n'a qu'un comptable à la fois ; les accès qu'il avait déjà ne changent pas
         if (role === 'COMPTABLE') {
           const avant = ancien?.role === 'COMPTABLE' ? ancien.acces.map((a) => a.societeId) : [];
@@ -182,6 +184,7 @@ export class ComptesService {
         } else if (ancien?.role === 'COMPTABLE') {
           await tx.rattachement.deleteMany({ where: { comptableId: u.id } });
         }
+        if (ancien?.role === 'COMPTABLE') await rouvrirSansComptable(tx);
         return u.id;
       });
     } catch (erreur) {
@@ -229,6 +232,7 @@ export class ComptesService {
       if (cible.role === 'SUPERADMIN') await garderUnSuper(tx, cible.id);
       // (déjà retiré par quelqu'un d'autre au même instant : rien de plus à faire)
       await tx.utilisateur.deleteMany({ where: { id: cible.id } });
+      if (cible.role === 'COMPTABLE') await rouvrirSansComptable(tx);
     });
     await this.journal.noter(
       {

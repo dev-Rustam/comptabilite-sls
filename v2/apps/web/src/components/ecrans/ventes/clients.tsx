@@ -112,14 +112,16 @@ function FormulaireClient({ client, fermer }: { client: Client | null; fermer: (
 
 /** Le carnet de clients, avec le chiffre d'affaires et le reste dû de chacun. */
 export function Clients() {
-  const { d, y } = useDossier();
+  const { moi, simple, d, y } = useDossier();
   const [ouvert, setOuvert] = useState<{ client: Client | null } | null>(null);
   const L = useMemo(() => listeClients(d, y), [d, y]);
 
   return (
     <div>
       <BarreTitre titre="Clients">
-        <Button onClick={() => setOuvert({ client: null })}>Nouveau client</Button>
+        {!moi.lecture && (
+          <Button onClick={() => setOuvert({ client: null })}>Nouveau client</Button>
+        )}
       </BarreTitre>
       {L.length === 0 ? (
         <Vide titre={AUCUN_CLIENT.titre}>{AUCUN_CLIENT.texte}</Vide>
@@ -148,7 +150,7 @@ export function Clients() {
               ],
               rendu: [
                 <>
-                  <LienCompte sens="clients" nom={c.nom ?? ''} />
+                  {simple ? <b>{c.nom}</b> : <LienCompte sens="clients" nom={c.nom ?? ''} />}
                   <div className="text-muted-foreground text-[13px]">{adresse}</div>
                 </>,
                 undefined,
@@ -156,9 +158,11 @@ export function Clients() {
                 undefined,
                 s.du ? <b>{eur(s.du)}</b> : '—',
                 <Actions key="a">
-                  <Button variant="outline" size="sm" onClick={() => setOuvert({ client: c })}>
-                    Modifier
-                  </Button>
+                  {!moi.lecture && (
+                    <Button variant="outline" size="sm" onClick={() => setOuvert({ client: c })}>
+                      Modifier
+                    </Button>
+                  )}
                 </Actions>,
               ],
             };

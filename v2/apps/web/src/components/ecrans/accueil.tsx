@@ -2,13 +2,20 @@
 
 import { accueil, eur } from '@compta/engine';
 import { useMemo } from 'react';
+import { AccueilClient } from '@/components/espace/accueil-client';
 import { BarresMois } from '@/components/graphiques/barres-mois';
 import { Phrase, Tuiles } from '@/components/phrase';
 import { useDossier } from '@/lib/client/dossier';
 import { PagesAccueil } from './pages-accueil';
 
-/** Accueil : la TVA de la période dans le grand aplat menthe, la TVA mois par mois, les chiffres clés, et ce qui reste à faire. */
+/** Accueil : celui du comptable, ou l'écran simple d'un client. */
 export function EcranAccueil() {
+  const { simple } = useDossier();
+  return simple ? <AccueilClient /> : <AccueilComplet />;
+}
+
+/** La TVA de la période dans le grand aplat menthe, la TVA mois par mois, les chiffres clés, et ce qui reste à faire. */
+function AccueilComplet() {
   const { d, y, q, aujourdhui } = useDossier();
   const a = useMemo(() => accueil(d, y, q, aujourdhui), [d, y, q, aujourdhui]);
   const mois = useMemo(

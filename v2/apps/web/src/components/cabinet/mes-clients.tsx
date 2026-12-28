@@ -3,6 +3,7 @@
 import { eur } from '@compta/engine';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { FenetreAutorisations, nomAutorisations } from '@/components/autorisations';
 import { FenetreInvitation, quand } from '@/components/liens';
 import { Liste } from '@/components/liste';
 import { BarreTitre, BoutonSupprimer } from '@/components/outils';
@@ -27,6 +28,7 @@ type Ouverte =
   | { quoi: 'nouveau' }
   | { quoi: 'inviter'; client: string | null }
   | { quoi: 'detail'; client: string }
+  | { quoi: 'autoriser'; client: string; compte: string }
   | null;
 
 /** Où en est l'accès du client à son dossier. */
@@ -40,6 +42,7 @@ function AccesClient({ c }: { c: ClientCabinet }) {
       <div className="min-w-0">
         <span className="break-words">{c.comptes.map((x) => x.nom || x.login).join(', ')}</span>
         <span className="text-muted-foreground block text-[13px]">
+          {[...new Set(c.comptes.map((x) => nomAutorisations(x.droits)))].join(', ')} ·{' '}
           {derniere ? `vu le ${jourFr(derniere)}` : 'jamais connecté'}
         </span>
       </div>
@@ -54,7 +57,7 @@ function AccesClient({ c }: { c: ClientCabinet }) {
 
 const motAcces = (c: ClientCabinet): string =>
   c.comptes.length
-    ? c.comptes.map((x) => `${x.nom} ${x.login}`).join(', ')
+    ? c.comptes.map((x) => `${x.nom} ${x.login} ${nomAutorisations(x.droits)}`).join(', ')
     : c.invitations.length
       ? 'invitation envoyée'
       : 'pas encore invité';
@@ -137,6 +140,7 @@ function DetailClient({
   etat,
   ecrit,
   inviter,
+  autoriser,
   change,
   fermer,
 }: {
@@ -145,6 +149,7 @@ function DetailClient({
   /** Faux pour un compte en lecture seule. */
   ecrit: boolean;
   inviter: () => void;
+  autoriser: (compteId: string) => void;
   change: () => void;
   fermer: () => void;
 }) {
@@ -193,14 +198,22 @@ function DetailClient({
                   {x.nom && `${x.login} · `}
                   {x.derniere ? `vu le ${jourFr(x.derniere)}` : 'jamais connecté'}
                 </span>
+                <span className="block text-[13px]">
+                  Autorisations : <b>{nomAutorisations(x.droits)}</b>
+                </span>
               </span>
               {gere && (
-                <BoutonSupprimer
-                  petit
-                  texte="Retirer l’accès"
-                  confirmer="Confirmer"
-                  supprimer={() => retirer(x.id)}
-                />
+                <span className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => autoriser(x.id)}>
+                    Autorisations
+                  </Button>
+                  <BoutonSupprimer
+                    petit
+                    texte="Retirer l’accès"
+                    confirmer="Confirmer"
+                    supprimer={() => retirer(x.id)}
+                  />
+                </span>
               )}
             </li>
           ))}
@@ -254,6 +267,8 @@ export function MesClients({ moi }: { moi: Moi }) {
   const { clients, invitations } = donnees;
   const client = (id: string): ClientCabinet | undefined => clients.find((c) => c.id === id);
   const vu = ouverte && 'client' in ouverte && ouverte.client ? client(ouverte.client) : undefined;
+  const autorise =
+    ouverte?.quoi === 'autoriser' ? vu?.comptes.find((x) => x.id === ouverte.compte) : undefined;
 
   return (
     <>
@@ -368,12 +383,25 @@ export function MesClients({ moi }: { moi: Moi }) {
           fermer={fermer}
         />
       )}
+      {ouverte?.quoi === 'autoriser' && vu && autorise && (
+        <FenetreAutorisations
+          nom={autorise.nom || autorise.login}
+          droits={autorise.droits}
+          chemin={`/cabinet/clients/${vu.id}/acces/${autorise.id}`}
+          fermer={() => setOuverte({ quoi: 'detail', client: vu.id })}
+          fait={() => {
+            relire();
+            setOuverte({ quoi: 'detail', client: vu.id });
+          }}
+        />
+      )}
       {ouverte?.quoi === 'detail' && vu && (
         <DetailClient
           c={vu}
           etat={etats.get(vu.id)}
           ecrit={ecrit}
           inviter={() => setOuverte({ quoi: 'inviter', client: vu.id })}
+          autoriser={(compte) => setOuverte({ quoi: 'autoriser', client: vu.id, compte })}
           change={relire}
           fermer={fermer}
         />

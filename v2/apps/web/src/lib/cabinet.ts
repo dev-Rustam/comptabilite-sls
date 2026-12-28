@@ -1,4 +1,4 @@
-import type { Controle } from '@compta/engine';
+import type { Controle, Droits } from '@compta/engine';
 import type { NomRole } from './types';
 
 /** Une invitation pas encore utilisée. */
@@ -17,7 +17,14 @@ export interface ClientCabinet {
   ville: string;
   /** Faux : il ouvre le dossier sans en être le comptable. */
   titulaire: boolean;
-  comptes: { id: string; login: string; nom: string; derniere: string }[];
+  comptes: {
+    id: string;
+    login: string;
+    nom: string;
+    derniere: string;
+    /** `null` : il ouvre tous les onglets. */
+    droits: Droits | null;
+  }[];
   invitations: Invitation[];
 }
 

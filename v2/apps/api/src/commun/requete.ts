@@ -1,3 +1,4 @@
+import type { Droits } from '@compta/engine';
 import type { Role } from '@prisma/client';
 import type { Request } from 'express';
 
@@ -13,6 +14,11 @@ export interface Compte {
   lecture: boolean;
   /** Sociétés autorisées ; `null` pour un super administrateur, qui les voit toutes. */
   societes: string[] | null;
+  /**
+   * Les autorisations choisies par le comptable, société par société. Une société absente de cette
+   * liste est ouverte en entier.
+   */
+  droits: Readonly<Record<string, Droits>>;
 }
 
 /** Ce que la garde d'entrée attache à chaque requête. */
@@ -23,6 +29,8 @@ export interface ContexteRequete {
   agent: string;
   compte?: Compte;
   sessionId?: string;
+  /** Les autorisations du compte sur la société de l'adresse ; `null` : il ouvre tout. */
+  droits: Droits | null;
 }
 
 export interface RequeteCompta extends Request {
@@ -47,6 +55,10 @@ export const estComptable = (c: Pick<Compte, 'role'> | undefined): boolean =>
 /** Ce compte a-t-il le droit d'ouvrir cette société ? */
 export const peutVoir = (c: Compte | undefined, societeId: string): boolean =>
   !!c && (estSuper(c) || (c.societes ?? []).includes(societeId));
+
+/** Les autorisations de ce compte sur une société ; `null` : il ouvre tout. */
+export const droitsSur = (c: Compte, societeId: string): Droits | null =>
+  Object.hasOwn(c.droits, societeId) ? (c.droits[societeId] as Droits) : null;
 
 /** Identifiant d'une société : `main` pour la première, sinon des lettres et des chiffres (comme en v1). */
 export const ID_SOCIETE = /^(main|[a-z0-9]{6,24})$/;

@@ -194,7 +194,7 @@ function FormulaireDocument({
  * téléchargement en une archive.
  */
 export function EcranDocuments() {
-  const { d, aujourdhui } = useDossier();
+  const { moi, d, aujourdhui } = useDossier();
   const dire = useMessage();
   const telecharger = useTelechargement();
   const [ouverture, setOuverture] = useState<OuvertureDocument | null>(null);
@@ -217,7 +217,7 @@ export function EcranDocuments() {
         titre="Documents de la société"
         sousTitre={<span data-testid="compteur-documents">{docCompteur(d)}</span>}
       >
-        <Button onClick={() => setOuverture({})}>Ajouter un document</Button>
+        {!moi.lecture && <Button onClick={() => setOuverture({})}>Ajouter un document</Button>}
         <Button variant="outline" onClick={() => archive('att')}>
           Attestations à jour (.zip)
         </Button>
@@ -319,16 +319,20 @@ export function EcranDocuments() {
                     '—'
                   ),
                   <Actions key="b">
-                    <Button size="sm" onClick={() => setOuverture({ remplace: doc.id })}>
-                      Nouvelle version
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setOuverture({ modifie: doc.id })}
-                    >
-                      Modifier
-                    </Button>
+                    {!moi.lecture && (
+                      <>
+                        <Button size="sm" onClick={() => setOuverture({ remplace: doc.id })}>
+                          Nouvelle version
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setOuverture({ modifie: doc.id })}
+                        >
+                          Modifier
+                        </Button>
+                      </>
+                    )}
                   </Actions>,
                 ],
               }))}

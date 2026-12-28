@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import type { Role } from '@prisma/client';
-import { nomDuCompte, rattacher, verrouillerSocietes } from '../cabinet/rattachement';
+import type { Droits } from '@compta/engine';
+import type { Prisma, Role } from '@prisma/client';
+import { droitsEnBase } from '../cabinet/autorisations.service';
+import {
+  nomDuCompte,
+  rattacher,
+  rouvrirSansComptable,
+  verrouillerSocietes,
+} from '../cabinet/rattachement';
 import { introuvable, invalide } from '../commun/erreurs';
 import { type Compte, type ContexteRequete, type NomRole, nomRole } from '../commun/requete';
 import { Configuration } from '../config/configuration';
@@ -55,7 +62,15 @@ export interface FicheSociete extends SocieteLiee {
   activite: string;
   active: boolean;
   /** Les comptes qui la gèrent (les super administrateurs, qui voient tout, n'y sont pas). */
-  comptes: { id: string; login: string; nom: string; role: NomRole; lecture: boolean }[];
+  comptes: {
+    id: string;
+    login: string;
+    nom: string;
+    role: NomRole;
+    lecture: boolean;
+    /** Ce qu'un client peut ouvrir ; `null` : tout. */
+    droits: Droits | null;
+  }[];
   /** Son comptable : un seul à la fois. */
   comptable: { id: string; nom: string } | null;
 }
@@ -121,7 +136,7 @@ const CHAMPS_COMPTE = {
   inscrit: true,
   creeLe: true,
   derniereConnexion: true,
-  acces: { select: { societeId: true } },
+  acces: { select: { societeId: true, droits: true } },
 } as const;
 
 const CHAMPS_SOCIETE = {
@@ -150,7 +165,7 @@ interface LigneUtilisateur {
   inscrit: boolean;
   creeLe: Date;
   derniereConnexion: Date | null;
-  acces: { societeId: string }[];
+  acces: { societeId: string; droits: Prisma.JsonValue }[];
 }
 
 /** Une société lue dans la base, sa fiche, et les champs où on la cherche. */
@@ -236,6 +251,10 @@ export class AdministrationService {
               nom: u.nom,
               role: nomRole(u.role),
               lecture: u.lecture,
+              droits:
+                u.role === 'CLIENT'
+                  ? droitsEnBase(u.acces.find((a) => a.societeId === s.id)?.droits ?? null)
+                  : null,
             }))
             .sort((a, b) => a.login.localeCompare(b.login)),
           comptable: comptable ? { id: comptable.id, nom: nomDuCompte(comptable) } : null,
@@ -446,6 +465,7 @@ export class AdministrationService {
       });
       if (nouveau)
         await rattacher(tx, nouveau.id, [societeId], () => MESSAGES_ADMINISTRATION.comptable);
+      else await rouvrirSansComptable(tx);
       return {
         avant: societe.acces.map((a) => a.utilisateur.identifiant).sort(),
         apres: nouveau?.identifiant ?? '',

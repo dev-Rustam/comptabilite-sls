@@ -14,6 +14,7 @@ import { DossierFiscal } from './bilan-liasse';
 import { Connexions } from './connexions';
 import { FicheBancaire, FicheConvention, FicheFacturation, InfosSociete } from './fiche';
 import { Matricules } from './matricules';
+import { MonComptable } from './mon-comptable';
 import { SecuriteCompte } from './securite';
 
 const PAGES = [
@@ -31,10 +32,13 @@ const PAGES = [
  * facturation, et les comptes qui ouvrent le logiciel.
  */
 export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
-  const { d, moi, pret, societeId } = useDossier();
+  const { d, moi, droits, peut, pret, societeId } = useDossier();
   const [partie = '', suite = ''] = chemin;
-  const page = PAGES.some(([p]) => p === partie) ? partie : '';
-  const comptable = moi.societes.find((s) => s.id === societeId)?.comptable;
+  // le comptable prépare la paie, et le bilan se lit seulement avec le résultat
+  const pages = PAGES.filter(
+    ([p]) => !(p === 'paie' && droits) && !(p === 'bilan-liasse' && !peut('resultat', 'voir')),
+  );
+  const page = pages.some(([p]) => p === partie) ? partie : '';
   // la fiche repart de ce qui est enregistré dès que cela change (chargement, enregistrement)
   const cle = useMemo(() => (pret ? 'p' : 'c') + JSON.stringify(d.cfg), [pret, d.cfg]);
   const lien = (texte: string, onglet: 'banque' | 'social', ...suite: string[]): ReactNode => (
@@ -44,7 +48,7 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
     <PageBoite
       nom="Société"
       page={page}
-      menu={PAGES.map(([p, nom]) => ({
+      menu={pages.map(([p, nom]) => ({
         page: p,
         nom,
         adresse: adressePage(societeId, 'societe', ...(p ? [p] : [])),
@@ -75,7 +79,7 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
           <Card className="max-w-[760px]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="m-0">Relevés bancaires</h3>
-              {!moi.lecture && <ImporterReleve />}
+              {!moi.lecture && peut('banque') && <ImporterReleve />}
             </div>
             <p className="aide mt-2 mb-0">
               Dépose un relevé en CSV ou en PDF. Les lignes déjà importées ne sont pas ajoutées deux
@@ -111,15 +115,7 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
       {page === 'utilisateurs' && (
         <>
           <BarreTitre titre="Utilisateurs et sécurité" />
-          {moi.role !== 'comptable' && comptable && (
-            <Card className="max-w-[760px]" data-testid="mon-comptable">
-              <h3 className="mb-1">Ton comptable : {comptable}</h3>
-              <p className="aide mb-0">
-                Il ouvre ce dossier et peut y travailler avec toi. Pour changer de comptable,
-                demande à l’administrateur du logiciel : rien n’est effacé.
-              </p>
-            </Card>
-          )}
+          <MonComptable />
           <SecuriteCompte moi={moi} />
           {moi.role === 'superadmin' && (
             <Card className="max-w-[980px]" data-testid="comptes">

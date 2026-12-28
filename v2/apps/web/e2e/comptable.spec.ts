@@ -119,8 +119,7 @@ test('un comptable invité crée un dossier, invite son client, suit ce qui manq
   const societe = societeOuverte(C);
   await expect(C.getByTestId('nom-societe')).toContainText(boulangerie);
   await expect(C.getByRole('link', { name: 'Mes clients' })).toHaveCount(0);
-  await ouvrirOnglet(C, 'Société');
-  await ouvrirPage(C, 'Société', 'Utilisateurs et sécurité');
+  await C.getByRole('link', { name: 'Mon compte' }).click();
   await expect(C.getByTestId('mon-comptable')).toContainText('Ton comptable : Cabinet Martin');
   await capture(C, '6-ton-comptable-telephone');
   // les pages du comptable n'existent pas pour lui, et l'API les lui refuse
@@ -285,7 +284,9 @@ test('une entreprise déjà inscrite se connecte depuis l’invitation et confie
   await P.getByRole('button', { name: 'Ouvrir ce dossier avec mon compte' }).click();
   await P.waitForURL(new RegExp(`/s/${societe}$`));
   await pret(P);
-  await expect(choixSociete(P).locator('option')).toHaveCount(1);
+  // une seule société : rien à choisir
+  await expect(choixSociete(P)).toHaveCount(0);
+  await expect(P.getByTestId('nom-societe')).toContainText(compte.societe);
 
   for (const v of [patron, leroy]) {
     expect(v.erreurs).toEqual([]);

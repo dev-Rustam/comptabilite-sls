@@ -3,12 +3,13 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { factureLisiblePdf, lireFactureXml } from '@compta/engine';
+import { type Droits, factureLisiblePdf, fichiersVisibles, lireFactureXml } from '@compta/engine';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { Configuration } from '../config/configuration';
 import { introuvable, invalide } from '../commun/erreurs';
-import { type Compte, peutVoir } from '../commun/requete';
+import { type Compte, droitsSur, peutVoir } from '../commun/requete';
 import { disposition, nouveauPdf } from '../commun/telechargement';
+import { DossierService } from '../dossier/dossier.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CSP_FICHIER,
@@ -49,6 +50,7 @@ export class FichiersService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configuration: Configuration,
+    private readonly dossiers: DossierService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -100,12 +102,35 @@ export class FichiersService implements OnModuleInit {
    * La société d'un fichier, si ce compte a le droit de le voir.
    *
    * Fichier inconnu ou fichier d'une autre société : même réponse « introuvable »,
-   * pour ne pas révéler qu'il existe.
+   * pour ne pas révéler qu'il existe. De même pour un fichier que les écrans ouverts à
+   * ce compte ne montrent pas, sauf s'il vient de l'envoyer lui-même.
    */
   async societeDe(id: string, compte: Compte): Promise<string> {
     const f = ID_FICHIER.test(id) ? await this.prisma.fichier.findUnique({ where: { id } }) : null;
     if (!f || !peutVoir(compte, f.societeId)) throw introuvable(MESSAGES_FICHIERS.introuvable);
+    await this.exigerVisible(f, compte, droitsSur(compte, f.societeId));
     return f.societeId;
+  }
+
+  private async exigerVisible(
+    f: { id: string; societeId: string; deposePar: string | null },
+    compte: Compte,
+    droits: Droits | null,
+  ): Promise<void> {
+    if (!droits || f.deposePar === compte.identifiant) return;
+    const { dossier } = await this.dossiers.lire(f.societeId);
+    if (!fichiersVisibles(dossier, droits).has(f.id))
+      throw introuvable(MESSAGES_FICHIERS.introuvable);
+  }
+
+  /**
+   * Pour un compte limité, refuse de faire lire ou de ranger un fichier qu'il ne peut pas ouvrir. Que
+   * le fichier soit bien celui de la société est vérifié plus loin, pour tout le monde.
+   */
+  async exiger(societeId: string, id: string, compte: Compte): Promise<void> {
+    if (!droitsSur(compte, societeId)) return;
+    if ((await this.societeDe(id, compte)) !== societeId)
+      throw introuvable(MESSAGES_FICHIERS.introuvable);
   }
 
   /** Ouvre un fichier pour l'envoyer, avec les en-têtes de la v1. */

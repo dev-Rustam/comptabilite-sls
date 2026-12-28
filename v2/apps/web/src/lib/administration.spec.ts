@@ -23,6 +23,7 @@ const societe = (id: string, ...roles: NomRole[]): FicheSociete => ({
     nom: '',
     role,
     lecture: false,
+    droits: null,
   })),
   comptable: null,
 });

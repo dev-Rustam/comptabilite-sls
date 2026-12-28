@@ -1,3 +1,4 @@
+import { type Droits, REFUS_DROITS, permet, refusDroit } from '@compta/engine';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,14 +10,17 @@ import {
   CLE_CABINET,
   CLE_CALCUL,
   CLE_COMPTE,
+  CLE_DROIT,
   CLE_PUBLIC,
   CLE_SANS_DEBIT,
   CLE_SUPER,
+  type DroitDemande,
 } from './decorateurs';
 import { ErreurApi, MESSAGES, interdit, introuvable, nonConnecte } from './erreurs';
 import {
   ID_SOCIETE,
   type RequeteCompta,
+  droitsSur,
   estAdministrateur,
   estComptable,
   estSuper,
@@ -34,7 +38,8 @@ export const ENTETE_ECRITURE = 'x-compta';
  * 3. l'en-tête anti-CSRF sur toute écriture ;
  * 4. le rôle, pour les routes réservées aux administrateurs ou aux comptables ;
  * 5. la société visée (`/societes/:societeId/…`) : il faut y avoir accès ;
- * 6. pas d'écriture pour un compte en lecture seule.
+ * 6. pas d'écriture pour un compte en lecture seule ;
+ * 7. les autorisations choisies par le comptable : rien, voir ou faire, rubrique par rubrique.
  *
  * Rien n'est laissé au site : une requête envoyée directement à l'API passe
  * par les mêmes contrôles.
@@ -56,7 +61,11 @@ export class GardeAcces implements CanActivate {
       this.reflector.getAllAndOverride<boolean | undefined>(cle, cibles) === true;
 
     const ip = this.adresses.de(requete);
-    requete.compta = { ip, agent: String(requete.headers['user-agent'] ?? '').slice(0, 160) };
+    requete.compta = {
+      ip,
+      agent: String(requete.headers['user-agent'] ?? '').slice(0, 160),
+      droits: null,
+    };
 
     if (!marque(CLE_SANS_DEBIT) && (await this.limites.requete(ip)) > LIMITES.requetesParMinute) {
       throw new ErreurApi(429, 'rate', MESSAGES.tropDeRequetes, { 'Retry-After': '60' });
@@ -106,11 +115,33 @@ export class GardeAcces implements CanActivate {
       if ((await this.prisma.societe.count({ where: { id: societeId } })) === 0) {
         throw introuvable(MESSAGES.societeIntrouvable, 'societe');
       }
+      requete.compta.droits = droitsSur(compte, societeId);
     }
 
     if (ecriture && compte.lecture && !marque(CLE_COMPTE) && !marque(CLE_CALCUL)) {
       throw new ErreurApi(403, 'read_only', MESSAGES.lectureSeule);
     }
+    const { droits } = requete.compta;
+    if (droits) {
+      const refus = refuser(
+        droits,
+        this.reflector.getAllAndOverride<DroitDemande | undefined>(CLE_DROIT, cibles),
+      );
+      if (refus) throw new ErreurApi(403, 'droits', refus);
+    }
     return true;
   }
+}
+
+/** Pourquoi ces autorisations n'ouvrent pas la route, ou `null`. Une route sans règle reste fermée. */
+function refuser(droits: Droits, demande: DroitDemande | undefined): string | null {
+  if (demande === 'verifie-sur-place') return null;
+  if (!demande || demande === 'jamais') return REFUS_DROITS.paie;
+  const { niveau } = demande;
+  if ('toutes' in demande) {
+    const manque = demande.toutes.find((r) => !permet(droits, r, niveau));
+    return manque ? refusDroit(droits, manque, niveau) : null;
+  }
+  if (demande.une.some((r) => permet(droits, r, niveau))) return null;
+  return refusDroit(droits, demande.une[0] ?? 'accueil', niveau);
 }

@@ -179,7 +179,7 @@ function FicheEcriture({ id, fermer }: { id: string | null; fermer: () => void }
 
 /** Écritures de fin d'année : celles saisies, puis le journal des opérations diverses. */
 export function FinAnnee() {
-  const { d, y } = useDossier();
+  const { moi, d, y } = useDossier();
   const [ouverte, setOuverte] = useState<{ id: string | null } | null>(null);
   const E = useMemo(() => ecranFinAnnee(d, y), [d, y]);
 
@@ -187,7 +187,9 @@ export function FinAnnee() {
     <Card data-testid="fin-annee">
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
         <h3 className="m-0">Écritures de fin d&apos;année (opérations diverses)</h3>
-        <Button onClick={() => setOuverte({ id: null })}>Ajouter une écriture</Button>
+        {!moi.lecture && (
+          <Button onClick={() => setOuverte({ id: null })}>Ajouter une écriture</Button>
+        )}
       </div>
       <p className="aide">{E.aide}</p>
       {E.saisies.length > 0 && (
@@ -207,9 +209,11 @@ export function FinAnnee() {
               undefined,
               undefined,
               <Actions key="a">
-                <Button size="sm" variant="outline" onClick={() => setOuverte({ id: s.o.id })}>
-                  Modifier
-                </Button>
+                {!moi.lecture && (
+                  <Button size="sm" variant="outline" onClick={() => setOuverte({ id: s.o.id })}>
+                    Modifier
+                  </Button>
+                )}
               </Actions>,
             ],
           }))}

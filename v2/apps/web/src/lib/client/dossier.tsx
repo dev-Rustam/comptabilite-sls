@@ -1,6 +1,16 @@
 'use client';
 
-import { type Dossier, type Modification, type ResultatSaisie, dossierVide } from '@compta/engine';
+import {
+  type Dossier,
+  type Droits,
+  type Modification,
+  type Niveau,
+  type ResultatSaisie,
+  type Rubrique,
+  dossierVide,
+  ecranSimple,
+  permet,
+} from '@compta/engine';
 import {
   createContext,
   useCallback,
@@ -27,6 +37,12 @@ import { aujourdhuiEnFrance, nouvelId, periodeDuJour } from './dates';
 export interface EtatDossier {
   societeId: string;
   moi: Moi;
+  /** Ce que le comptable a ouvert à ce compte ; `null` : tout. L'API le vérifie à chaque demande. */
+  droits: Droits | null;
+  /** L'écran simple d'un client, sans les mots ni les réglages du comptable. */
+  simple: boolean;
+  /** Ce compte peut-il voir, ou faire, dans cette rubrique ? */
+  peut: (rubrique: Rubrique, niveau?: Niveau) => boolean;
   /** Le dossier (vide tant qu'il n'est pas chargé). */
   d: Dossier;
   pret: boolean;
@@ -61,6 +77,16 @@ export function useDossier(): EtatDossier {
   const etat = useContext(Contexte);
   if (!etat) throw new Error('useDossier : aucune société ouverte');
   return etat;
+}
+
+/** Une partie d'écran que ce compte peut lire sans rien y changer : elle se comporte comme pour un compte en lecture seule. */
+export function EnLecture({ seule, children }: { seule: boolean; children: ReactNode }) {
+  const etat = useDossier();
+  const vu = useMemo(
+    () => (seule ? { ...etat, moi: { ...etat.moi, lecture: true } } : etat),
+    [etat, seule],
+  );
+  return <Contexte.Provider value={vu}>{children}</Contexte.Provider>;
 }
 
 /** Le dossier est revérifié toutes les 20 secondes, et au retour sur l'onglet (comme en v1). */
@@ -216,12 +242,22 @@ export function FournisseurDossier({
     [enregistrer, dire],
   );
 
+  const droits = moi.societes.find((s) => s.id === societeId)?.droits ?? null;
+  const peut = useCallback(
+    (rubrique: Rubrique, niveau: Niveau = 'faire') =>
+      permet(droits, rubrique, niveau) && !(niveau === 'faire' && moi.lecture),
+    [droits, moi.lecture],
+  );
+
   const choisirPeriode = useCallback((y: number, q: number) => setPeriode({ y, q }), []);
 
   const etat = useMemo<EtatDossier>(
     () => ({
       societeId,
       moi,
+      droits,
+      simple: ecranSimple(droits),
+      peut,
       d: charge.d,
       pret: charge.pret,
       erreur: charge.erreur,
@@ -233,7 +269,19 @@ export function FournisseurDossier({
       valider,
       recharger: lire,
     }),
-    [societeId, moi, charge, periode, choisirPeriode, aujourdhui, enregistrer, valider, lire],
+    [
+      societeId,
+      moi,
+      droits,
+      peut,
+      charge,
+      periode,
+      choisirPeriode,
+      aujourdhui,
+      enregistrer,
+      valider,
+      lire,
+    ],
   );
 
   return <Contexte.Provider value={etat}>{children}</Contexte.Provider>;

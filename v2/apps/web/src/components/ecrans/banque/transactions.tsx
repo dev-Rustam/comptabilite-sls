@@ -52,7 +52,7 @@ import { FenetreVentilation } from './ventilation-banque';
 
 /** Import d'un relevé CSV ou PDF : le bouton, et la vérification des lignes d'un PDF. */
 export function ImporterReleve() {
-  const { societeId, y } = useDossier();
+  const { societeId, moi, y } = useDossier();
   const dire = useMessage();
   const importer = useImportBanque();
   const [apercu, setApercu] = useState<{ nom: string; operations: OperationPdf[] } | null>(null);
@@ -84,6 +84,7 @@ export function ImporterReleve() {
     await importer(lignes);
   };
 
+  if (moi.lecture) return null;
   return (
     <>
       <BoutonFichiers
@@ -194,6 +195,7 @@ export function Transactions() {
         </span>
       );
     }
+    if (moi.lecture) return <Badge key="c">À classer</Badge>;
     return (
       <div key="c" className="flex flex-wrap items-center gap-1.5">
         {candidats.length > 0 && (

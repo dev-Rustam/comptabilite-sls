@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
+import { FenetreAutorisations, nomAutorisations } from '@/components/autorisations';
 import { TableJournal } from '@/components/ecrans/societe/securite';
 import { Tuiles } from '@/components/phrase';
 import { Button } from '@/components/ui/button';
@@ -255,7 +256,9 @@ export function EcranProfilSociete({ id }: { id: string }) {
   } = useDonnees<ProfilSociete>('/administration/societes/' + encodeURIComponent(id));
   const [ouverte, setOuverte] = useState(false);
   const [choix, setChoix] = useState(false);
+  const [autorise, setAutorise] = useState('');
   if (!s || erreur) return <EnAttente erreur={erreur} />;
+  const limite = s.comptes.find((c) => c.id === autorise);
 
   return (
     <>
@@ -328,6 +331,7 @@ export function EcranProfilSociete({ id }: { id: string }) {
               <tr>
                 <Th>Compte</Th>
                 <Th>Rôle</Th>
+                <Th>Autorisations</Th>
               </tr>
             </thead>
             <tbody>
@@ -343,6 +347,16 @@ export function EcranProfilSociete({ id }: { id: string }) {
                   <Td titre="Rôle">
                     <EtiquetteRole role={c.role} lecture={c.lecture} />
                   </Td>
+                  <Td titre="Autorisations">
+                    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      {nomAutorisations(c.droits)}
+                      {c.role === 'client' && s.comptable && (
+                        <Button size="sm" variant="outline" onClick={() => setAutorise(c.id)}>
+                          Changer
+                        </Button>
+                      )}
+                    </span>
+                  </Td>
                 </tr>
               ))}
             </tbody>
@@ -355,6 +369,19 @@ export function EcranProfilSociete({ id }: { id: string }) {
           clique sur Modifier l&apos;accès.
         </p>
       </Card>
+      {limite && (
+        <FenetreAutorisations
+          nom={limite.nom || limite.login}
+          droits={limite.droits}
+          chemin={`/administration/societes/${encodeURIComponent(s.id)}/acces/${limite.id}`}
+          toutPossible
+          fermer={() => setAutorise('')}
+          fait={() => {
+            setAutorise('');
+            relire();
+          }}
+        />
+      )}
       {choix && (
         <ChoixComptable
           s={s}

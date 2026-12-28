@@ -20,7 +20,7 @@ export function useDepot(): {
   /** @param bankId le paiement depuis lequel on joint la facture, s'il y en a un */
   deposer: (fichiers: File[], bankId?: string) => Promise<void>;
 } {
-  const { societeId, recharger } = useDossier();
+  const { societeId, simple, recharger } = useDossier();
   const dire = useMessage();
   const [enCours, setEnCours] = useState(0);
 
@@ -31,6 +31,7 @@ export function useDepot(): {
       return;
     }
     let faits = 0;
+    let recus = 0;
     let lues = 0;
     let rattachees = 0;
     let erreur = '';
@@ -48,10 +49,15 @@ export function useDepot(): {
             },
           },
         );
+        recus++;
         if (r.lue) lues++;
         if (r.rattachee) rattachees++;
         faits++;
-        dire(messagesDepot.enCours(faits, F.length, rattachees));
+        dire(
+          simple
+            ? messagesDepot.envoi(faits, F.length)
+            : messagesDepot.enCours(faits, F.length, rattachees),
+        );
       } catch (e) {
         faits++;
         erreur = (e instanceof ErreurApi && e.message) || 'Envoi impossible : ' + f.name;
@@ -69,7 +75,10 @@ export function useDepot(): {
       }),
     );
     // la raison du dernier échec reste lisible à côté du bilan
-    dire([messagesDepot.fini(lues, F.length, rattachees), erreur].filter(Boolean).join(' · '));
+    const bilan = !simple
+      ? messagesDepot.fini(lues, F.length, rattachees)
+      : recus > 0 && messagesDepot.envoyes(recus);
+    dire([bilan, erreur].filter(Boolean).join(' · '));
   };
 
   return { enCours, deposer };

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { CompteConnecte, Contexte } from '../commun/decorateurs';
+import { CompteConnecte, Contexte, PeutFaire, PeutVoir } from '../commun/decorateurs';
 import { ErreurApi } from '../commun/erreurs';
 import type { Compte, ContexteRequete } from '../commun/requete';
 import { valider } from '../commun/validation';
@@ -33,12 +33,14 @@ export class QontoController {
     private readonly taches: Taches,
   ) {}
 
+  @PeutVoir('banque', 'societe')
   @Get()
   etat(@Param('societeId') societeId: string): Promise<EtatQonto> {
     return this.qonto.etat(societeId);
   }
 
   /** Essaie une clé auprès de Qonto et l'enregistre si elle est acceptée. */
+  @PeutFaire('societe')
   @Put('cle')
   async enregistrerCle(
     @Param('societeId') societeId: string,
@@ -56,6 +58,7 @@ export class QontoController {
     return essai;
   }
 
+  @PeutFaire('societe')
   @Delete('cle')
   async retirerCle(
     @Param('societeId') societeId: string,
@@ -68,6 +71,7 @@ export class QontoController {
   }
 
   /** Teste la clé déjà réglée. */
+  @PeutFaire('societe')
   @Post('tester')
   @HttpCode(200)
   tester(
@@ -78,6 +82,7 @@ export class QontoController {
   }
 
   /** Lance une synchronisation et attend son bilan (`?full=1` pour tout relire). */
+  @PeutFaire('banque')
   @Post('synchroniser')
   @HttpCode(200)
   async synchroniser(

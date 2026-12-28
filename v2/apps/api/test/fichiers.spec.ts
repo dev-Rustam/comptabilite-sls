@@ -435,6 +435,12 @@ describe('fichiers déposés', () => {
           lecture: false,
         })
         .expect(200);
+      // la société A a un comptable : son nouveau client ouvre seulement ce que ses écrans montrent
+      expect((await clientB.telecharger(fichierA)).status).toBe(404);
+      const { id } = await appli.prisma.utilisateur.findUniqueOrThrow({
+        where: { identifiant: 'client-b@exemple.test' },
+      });
+      await admin.put(`/administration/societes/${a}/acces/${id}`, { droits: null }).expect(200);
       expect((await clientB.telecharger(fichierA)).status).toBe(200);
       await admin
         .post('/comptes', {

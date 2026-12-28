@@ -11,7 +11,7 @@ import { LIMITES, Limites } from '../securite/limites.service';
 import { empreinte, nouveauJeton } from '../securite/secrets';
 import type { SessionOuverte } from '../securite/sessions.service';
 import { SocietesService } from '../societes/societes.service';
-import { nomDuCompte, rattacher, verrouillerSocietes } from './rattachement';
+import { nomDuCompte, ouvrirAuClient, rattacher, verrouillerSocietes } from './rattachement';
 
 /** Une invitation marche sept jours, et une seule fois. */
 export const INVITATION_JOURS = 7;
@@ -249,9 +249,9 @@ export class InvitationsService {
           if (!client) return '';
           const societeId =
             i.societeId ?? (await this.societes.creer(societe, { nom: societe, siret }, tx));
-          await tx.accesSociete.create({ data: { utilisateurId: u.id, societeId } });
           if (!i.societeId)
             await rattacher(tx, i.comptableId ?? '', [societeId], MESSAGES_INVITATION.dejaSuivie);
+          await ouvrirAuClient(tx, u.id, [societeId]);
           return societeId;
         },
         motif: (societe) =>
@@ -283,10 +283,7 @@ export class InvitationsService {
     await this.prisma.$transaction(async (tx) => {
       await this.consommer(tx, i, compte.identifiant);
       if (i.societeId) {
-        await tx.accesSociete.createMany({
-          data: [{ utilisateurId: compte.id, societeId }],
-          skipDuplicates: true,
-        });
+        await ouvrirAuClient(tx, compte.id, [societeId]);
       } else {
         await rattacher(tx, i.comptableId ?? '', [societeId], MESSAGES_INVITATION.dejaSuivie);
       }
