@@ -75,6 +75,17 @@ export async function pret(page: Page): Promise<void> {
   await expect(page.getByTestId('chargement')).toHaveCount(0);
 }
 
+/** Remplit la page de connexion affichée. */
+export async function identifier(
+  page: Page,
+  identifiant: string,
+  motDePasse: string,
+): Promise<void> {
+  if (identifiant) await page.getByLabel(/E-mail ou identifiant/).fill(identifiant);
+  await page.getByLabel('Mot de passe').fill(motDePasse);
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+}
+
 /** Se connecte par la page de connexion. Sans identifiant : l'administrateur principal. */
 export async function connecter(
   page: Page,
@@ -82,11 +93,20 @@ export async function connecter(
   motDePasse = MOT_DE_PASSE_ADMIN,
 ): Promise<void> {
   await page.goto('/connexion');
-  if (identifiant) await page.getByLabel(/E-mail ou identifiant/).fill(identifiant);
-  await page.getByLabel('Mot de passe').fill(motDePasse);
-  await page.getByRole('button', { name: 'Se connecter' }).click();
+  await identifier(page, identifiant, motDePasse);
   await page.waitForURL(/\/s\/[a-z0-9]+$/);
   await pret(page);
+}
+
+/** Connecte un comptable : il arrive sur la liste de ses clients. */
+export async function connecterComptable(
+  page: Page,
+  identifiant: string,
+  motDePasse: string,
+): Promise<void> {
+  await page.goto('/connexion');
+  await identifier(page, identifiant, motDePasse);
+  await page.waitForURL(/\/cabinet$/);
 }
 
 export interface NouveauCompte {

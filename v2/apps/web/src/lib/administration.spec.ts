@@ -24,6 +24,7 @@ const societe = (id: string, ...roles: NomRole[]): FicheSociete => ({
     role,
     lecture: false,
   })),
+  comptable: null,
 });
 
 describe('tableau de bord du super administrateur', () => {

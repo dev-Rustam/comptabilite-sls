@@ -6,6 +6,7 @@ import { Sessions } from '../securite/sessions.service';
 import { Adresses } from './adresses';
 import {
   CLE_ADMIN,
+  CLE_CABINET,
   CLE_CALCUL,
   CLE_COMPTE,
   CLE_PUBLIC,
@@ -13,7 +14,14 @@ import {
   CLE_SUPER,
 } from './decorateurs';
 import { ErreurApi, MESSAGES, interdit, introuvable, nonConnecte } from './erreurs';
-import { ID_SOCIETE, type RequeteCompta, estAdministrateur, estSuper, peutVoir } from './requete';
+import {
+  ID_SOCIETE,
+  type RequeteCompta,
+  estAdministrateur,
+  estComptable,
+  estSuper,
+  peutVoir,
+} from './requete';
 
 /** En-tête exigé sur toute écriture : une page d'un autre site ne peut pas l'envoyer (anti-CSRF, comme en v1). */
 export const ENTETE_ECRITURE = 'x-compta';
@@ -24,7 +32,7 @@ export const ENTETE_ECRITURE = 'x-compta';
  * 1. pas plus de 900 requêtes par minute et par adresse ;
  * 2. une session valide, sauf pour les routes publiques ;
  * 3. l'en-tête anti-CSRF sur toute écriture ;
- * 4. le rôle, pour les routes réservées aux administrateurs ;
+ * 4. le rôle, pour les routes réservées aux administrateurs ou aux comptables ;
  * 5. la société visée (`/societes/:societeId/…`) : il faut y avoir accès ;
  * 6. pas d'écriture pour un compte en lecture seule.
  *
@@ -76,6 +84,7 @@ export class GardeAcces implements CanActivate {
     for (const [cle, permis, refus] of [
       [CLE_SUPER, estSuper, MESSAGES.superAdmin],
       [CLE_ADMIN, estAdministrateur, MESSAGES.administrateur],
+      [CLE_CABINET, estComptable, MESSAGES.comptable],
     ] as const) {
       const reserve = this.reflector.getAllAndOverride<string | boolean | undefined>(cle, cibles);
       if (reserve && !permis(compte)) {

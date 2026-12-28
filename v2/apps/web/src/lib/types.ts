@@ -17,6 +17,8 @@ export interface ResumeSociete {
   id: string;
   nom: string;
   siret: string;
+  /** Le nom de son comptable, si elle en a un. */
+  comptable?: string;
 }
 
 /** Super administrateur ou administrateur test (l'API vérifie elle aussi, à chaque requête). */

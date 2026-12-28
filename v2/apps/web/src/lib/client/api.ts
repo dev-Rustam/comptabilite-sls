@@ -91,19 +91,49 @@ export async function appel<T>(chemin: string, options: OptionsAppel = {}): Prom
   return (await reponse.json()) as T;
 }
 
-/** Appelle une des routes de session du site (connexion, code, inscription, déconnexion). */
-export async function appelSession<T>(nom: string, corps: unknown = {}): Promise<T> {
-  const reponse = await requete('/api/session/' + nom, {
+/** Envoie du JSON à une route du site lui-même (hors du relais vers l'API). */
+async function envoyer<T>(
+  adresse: string,
+  corps: unknown,
+  entetes: Record<string, string> = {},
+): Promise<T> {
+  const reponse = await requete(adresse, {
     method: 'POST',
     headers: {
       ...ENTETES_ECRITURE,
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...entetes,
     },
     body: JSON.stringify(corps),
   });
   return (await reponse.json()) as T;
 }
+
+/** Appelle une des routes de session du site (connexion, code, inscription, déconnexion). */
+export const appelSession = <T>(nom: string, corps: unknown = {}): Promise<T> =>
+  envoyer<T>('/api/session/' + nom, corps);
+
+// ── lien d'invitation : le jeton voyage dans un en-tête, jamais dans l'adresse ──
+
+const enteteInvitation = (jeton: string): Record<string, string> => ({ 'X-Invitation': jeton });
+
+/** Ce que propose une invitation. */
+export async function lireInvitation<T>(jeton: string): Promise<T> {
+  const reponse = await requete('/api/invitation', { headers: enteteInvitation(jeton) });
+  return (await reponse.json()) as T;
+}
+
+/** Crée le compte de la personne invitée, et la connecte. */
+export const compteInvite = (jeton: string, saisie: unknown): Promise<{ societe: string }> =>
+  envoyer('/api/session/invitation', saisie, enteteInvitation(jeton));
+
+/** Se sert de l'invitation avec le compte connecté. */
+export const accepterInvitation = (
+  jeton: string,
+  societeId: string,
+): Promise<{ societe: string }> =>
+  envoyer('/api/invitation', { societeId }, enteteInvitation(jeton));
 
 export interface FichierEnvoye {
   id: string;

@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Prisma, Role } from '@prisma/client';
 import { ADMIN } from '../comptes/comptes.service';
+import { rattacherLesSeuls } from '../cabinet/rattachement';
 import { nomRole } from '../commun/requete';
 import {
   type Fiche,
@@ -507,6 +508,8 @@ export class Reprise {
           for (const p of sous.comptes) await this.ecrireCompte(tx, p, maintenant);
           await this.ecrireAdmin(tx, sous.admin, maintenant, remarques);
           for (const r of sous.retires) await this.retirerCompte(tx, r, maintenant);
+          // la v1 n'a pas de « comptable de la société » : le seul comptable qui l'ouvre le devient
+          await rattacherLesSeuls(tx);
           let repris = 0;
           for (const paquet of parPaquets(journal.lignes, 1000)) {
             repris += (await tx.journalSecurite.createMany({ data: paquet, skipDuplicates: true }))

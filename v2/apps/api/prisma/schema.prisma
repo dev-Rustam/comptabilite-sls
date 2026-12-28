@@ -73,6 +73,8 @@ model Utilisateur {
   codesSecours CodeSecours[]
   sessions     Session[]
   acces        AccesSociete[]
+  /// Invitations envoyées par un comptable à ses clients.
+  invitations  Invitation[]
 
   @@map("utilisateurs")
 }
@@ -118,12 +120,58 @@ model AccesSociete {
   societeId     String
   creeLe        DateTime @default(now())
 
-  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
-  societe     Societe     @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  utilisateur  Utilisateur   @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  societe      Societe       @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  rattachement Rattachement?
 
   @@id([utilisateurId, societeId])
   @@index([societeId])
   @@map("acces_societes")
+}
+
+/// Le comptable d'une société (v2). La clé est la société : elle n'en a qu'un à la fois. La ligne
+/// s'appuie sur l'accès du comptable : retirer cet accès défait aussi le rattachement.
+model Rattachement {
+  societeId   String   @id
+  comptableId String
+  depuis      DateTime @default(now())
+
+  acces   AccesSociete @relation(fields: [comptableId, societeId], references: [utilisateurId, societeId], onDelete: Cascade)
+  societe Societe      @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@unique([comptableId, societeId])
+  @@map("rattachements")
+}
+
+/// Un lien d'invitation (v2) : la personne invitée crée son compte et choisit elle-même son mot de
+/// passe, ou s'en sert avec le compte qu'elle a déjà. Il sert une seule fois.
+model Invitation {
+  id          String    @id @default(cuid())
+  /// SHA-256 du jeton : le lien lui-même n'est montré qu'à sa création.
+  empreinte   String    @unique
+  /// CLIENT : invité par son comptable. COMPTABLE : invité par un super administrateur.
+  role        Role
+  /// Le comptable qui invite ; vide pour l'invitation d'un comptable.
+  comptableId String?
+  /// La société à ouvrir au client ; vide : le client relie la sienne.
+  societeId   String?
+  /// À qui elle est destinée, pour s'y retrouver dans la liste.
+  nom         String    @default("")
+  /// Identifiant du compte qui l'a créée.
+  creePar     String
+  creeLe      DateTime  @default(now())
+  expireLe    DateTime
+  arreteLe    DateTime?
+  utiliseLe   DateTime?
+  /// Identifiant du compte qui s'en est servi.
+  utilisePar  String?
+
+  comptable Utilisateur? @relation(fields: [comptableId], references: [id], onDelete: Cascade)
+  societe   Societe?     @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@index([comptableId, expireLe])
+  @@index([societeId])
+  @@map("invitations")
 }
 
 /// Journal des connexions et des actions sensibles, lu par les super administrateurs.
@@ -131,7 +179,7 @@ model AccesSociete {
 model JournalSecurite {
   id            String   @id @default(cuid())
   date          DateTime @default(now())
-  /// connexion, inscription, mot_de_passe, role, compte, double_auth, sessions, societe…
+  /// connexion, inscription, mot_de_passe, role, compte, double_auth, sessions, societe, invitation…
   type          String
   succes        Boolean  @default(true)
   motif         String?
@@ -220,6 +268,8 @@ model Societe {
   produits     Produit[]
   pieces       Piece[]
   liensDepot   LienDepot[]
+  rattachement Rattachement?
+  invitations  Invitation[]
   salaries     Salarie[]
   documents    Document[]
   immos        Immobilisation[]

@@ -26,6 +26,8 @@ export async function formulaire(
   chemin: string,
   corps: (saisie: Record<string, unknown>) => unknown,
   suite: (resultat: Record<string, unknown>) => Promise<Response>,
+  /** En-têtes à transmettre à l'API en plus. */
+  autres: Record<string, string> = {},
 ): Promise<Response> {
   const refus = refusEcriture(requete);
   if (refus) return refus;
@@ -37,6 +39,7 @@ export async function formulaire(
   try {
     reponse = await envoiApi(chemin, await corps(saisie as Record<string, unknown>), {
       entetes: requete.headers,
+      autres,
     });
   } catch {
     return json(requete, 502, { error: 'api', message: MESSAGES_SITE.api });

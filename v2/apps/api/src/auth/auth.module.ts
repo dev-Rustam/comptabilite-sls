@@ -11,6 +11,6 @@ import { AuthService } from './auth.service';
 @Module({
   controllers: [AuthController, CompteController, ComptesController, SocietesController],
   providers: [AuthService, AdminPrincipal, ComptesService, SocietesService],
-  exports: [SocietesService],
+  exports: [AuthService, SocietesService],
 })
 export class AuthModule {}

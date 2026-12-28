@@ -140,20 +140,21 @@ moteur et lance les tâches de fond. Le site ne fait que lui parler.
 
 ### Ce qu'elle sait faire
 
-| Sujet                      | Adresses                                                                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Connexion                  | `/auth/connexion`, `/auth/code` (double authentification), `/auth/inscription`, `/auth/deconnexion`, `/auth/reglages`           |
-| Mon compte                 | `/moi`, `/securite` (double authentification, mot de passe, « déconnecter tous mes autres appareils »)                          |
-| Comptes et sociétés        | `/comptes`, `/societes`, `/securite/journal` (réservés aux super administrateurs, sauf la liste de ses propres sociétés)        |
-| Tableau de bord            | `/administration` (chiffres), `…/recherche`, `…/comptes/:id`, `…/societes/:id` (réservés aux super administrateurs)             |
-| Données d'une société      | `/societes/:id/dossier`, `…/modifications`, `…/donnees/:liste`, `…/reglages/:reglage`, `…/version`, `…/historique/:liste/:id`   |
-| Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                     |
-| Calculs et téléchargements | `…/calculs/:nom` (TVA, résultat, bilan, journal…), `…/exports/:document` (PDF ou CSV), factures, devis et bulletins en PDF      |
-| Justificatifs              | `…/justificatifs` (lecture au dépôt), `…/relire`, `…/ocr/:fichier`, `…/ia/lire`, `…/banque/releve` (relevé PDF), `…/rapprocher` |
-| Articles d'une facture     | `…/articles/lire` (les lit et les rend, sans rien enregistrer)                                                                  |
-| Banque Qonto               | `…/qonto` (état), `…/qonto/synchroniser`, `…/qonto/cle` (ajouter, retirer), `…/qonto/tester`                                    |
-| Fiche d'entreprise         | `/entreprise?q=` (recherche par SIRET sur recherche-entreprises.api.gouv.fr)                                                    |
-| Surveillance               | `/health`                                                                                                                       |
+| Sujet                      | Adresses                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Connexion                  | `/auth/connexion`, `/auth/code` (double authentification), `/auth/inscription`, `/auth/deconnexion`, `/auth/reglages`                |
+| Mon compte                 | `/moi`, `/securite` (double authentification, mot de passe, « déconnecter tous mes autres appareils »)                               |
+| Comptes et sociétés        | `/comptes`, `/societes`, `/securite/journal` (réservés aux super administrateurs, sauf la liste de ses propres sociétés)             |
+| Tableau de bord            | `/administration` (chiffres), `…/recherche`, `…/comptes/:id`, `…/societes/:id`, `…/invitations` (réservés aux super administrateurs) |
+| Comptable et clients       | `/cabinet` (ses clients), `…/clients`, `…/clients/:id/etat`, `…/invitations` ; `/invitation` pour la personne invitée                |
+| Données d'une société      | `/societes/:id/dossier`, `…/modifications`, `…/donnees/:liste`, `…/reglages/:reglage`, `…/version`, `…/historique/:liste/:id`        |
+| Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                          |
+| Calculs et téléchargements | `…/calculs/:nom` (TVA, résultat, bilan, journal…), `…/exports/:document` (PDF ou CSV), factures, devis et bulletins en PDF           |
+| Justificatifs              | `…/justificatifs` (lecture au dépôt), `…/relire`, `…/ocr/:fichier`, `…/ia/lire`, `…/banque/releve` (relevé PDF), `…/rapprocher`      |
+| Articles d'une facture     | `…/articles/lire` (les lit et les rend, sans rien enregistrer)                                                                       |
+| Banque Qonto               | `…/qonto` (état), `…/qonto/synchroniser`, `…/qonto/cle` (ajouter, retirer), `…/qonto/tester`                                         |
+| Fiche d'entreprise         | `/entreprise?q=` (recherche par SIRET sur recherche-entreprises.api.gouv.fr)                                                         |
+| Surveillance               | `/health`                                                                                                                            |
 
 Toutes les données d'une société passent par `/societes/:id/…` : c'est là que l'accès est
 vérifié.
@@ -163,10 +164,10 @@ vérifié.
 Dans cet ordre, pour chaque requête (`src/commun/garde.ts`) :
 
 1. pas plus de 900 requêtes par minute et par adresse ;
-2. une session valide (sauf connexion, création de compte et surveillance) : le jeton est relu
+2. une session valide (sauf connexion, création de compte, liens temporaires et surveillance) : le jeton est relu
    dans la base à chaque fois, donc une session fermée ou révoquée est refusée tout de suite ;
 3. l'en-tête `X-Compta: 1` sur toute écriture (protection CSRF) ;
-4. le rôle, pour ce qui est réservé aux super administrateurs, ou aux administrateurs ;
+4. le rôle, pour ce qui est réservé aux super administrateurs, aux administrateurs ou aux comptables ;
 5. la société demandée : il faut y avoir accès, sinon « Tu n'as pas accès à cette société »
    (même réponse si la société n'existe pas : on ne peut pas deviner lesquelles existent) ;
 6. pas d'écriture pour un compte en lecture seule.
@@ -196,12 +197,12 @@ compte en lecture seule, avec l'administrateur test. Une adresse ajoutée sans �
 
 Elles passent par BullMQ, dans Redis, et tournent dans le même programme que l'API :
 
-| File            | Ce qu'elle fait                                                                   |
-| --------------- | --------------------------------------------------------------------------------- |
-| `lecture`       | lit les justificatifs : texte des PDF, factures électroniques, OCR, IA en secours |
-| `rapprochement` | rattache factures et paiements après chaque écriture, et toutes les heures        |
-| `qonto`         | synchronise la banque de chaque société reliée, toutes les 30 minutes             |
-| `entretien`     | chaque jour, efface les sessions expirées et le journal de plus de 12 mois        |
+| File            | Ce qu'elle fait                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `lecture`       | lit les justificatifs : texte des PDF, factures électroniques, OCR, IA en secours           |
+| `rapprochement` | rattache factures et paiements après chaque écriture, et toutes les heures                  |
+| `qonto`         | synchronise la banque de chaque société reliée, toutes les 30 minutes                       |
+| `entretien`     | chaque jour, efface les sessions expirées, les liens finis et le journal de plus de 12 mois |
 
 À l'arrêt du serveur, la tâche en cours va au bout avant que la base ne soit fermée.
 
@@ -673,7 +674,7 @@ La v1 n'avait qu'un compte pour tout faire. La v2 sépare celui qui **gère** de
 | **Super admin**         | tous les comptes, toutes les sociétés | tout, depuis son tableau de bord (`/admin`)                                          |
 | **Administrateur test** | ses sociétés seulement                | toutes les fonctions : ajouter une société, corriger un champ définitif d'un salarié |
 | **Client**              | ses sociétés seulement                | tenir sa comptabilité                                                                |
-| **Comptable**           | ses sociétés seulement                | la même chose                                                                        |
+| **Comptable**           | les dossiers de ses clients           | la même chose, plus créer un dossier et inviter ses clients (`/cabinet`)             |
 
 Un client ou un comptable peut aussi être mis en lecture seule.
 
@@ -703,6 +704,38 @@ si deux d'entre eux se retirent au même instant), et `admin` ne peut pas être 
 
 **Clé de secours** : si tu perds le compte super admin, change `COMPTA_PASSWORD` sur le serveur et
 redéploie. `admin` retrouve tous ses droits, et le journal le note.
+
+### Le comptable et ses clients (nouveau, absent de la v1)
+
+Une société a **un seul comptable à la fois** (table `rattachements`), ou aucun : elle tient alors sa
+comptabilité elle-même. Le comptable arrive sur **Mes clients** (`/cabinet`) : pour chaque dossier, ce
+qui manque (les mêmes contrôles que Justificatifs › À vérifier), la TVA du trimestre en cours, et qui
+l'ouvre.
+
+- **Nouveau client** crée un dossier vide, puis propose d'inviter le client à l'ouvrir.
+- **Inviter un client déjà inscrit** donne un lien à une entreprise qui utilise déjà Ma compta : elle
+  se connecte et choisit la société qu'elle lui confie. Elle est prévenue de ce qu'il verra.
+- Le client voit le nom de son comptable dans Société › Utilisateurs et sécurité.
+- **Changer de comptable** : seul un super admin le peut, depuis le profil de la société. L'ancien
+  n'ouvre plus le dossier et ses invitations s'éteignent ; le dossier et les comptes du client ne
+  bougent pas.
+- Supprimer le compte d'un comptable n'efface aucun dossier.
+
+**Les invitations** (`apps/api/src/cabinet/invitations.service.ts`). Un comptable invite ses clients,
+un super admin invite un comptable. La personne choisit elle-même son mot de passe : ni le comptable
+ni le super admin ne le connaît.
+
+- Le lien marche sept jours et une seule fois. On peut l'arrêter avant.
+- Le jeton (256 bits) est après le « # » de l'adresse, puis dans un en-tête : il n'arrive dans aucun
+  journal. La base n'en garde que l'empreinte ; le lien n'est donc montré qu'à sa création.
+- Expiré, arrêté, déjà utilisé ou inventé : même réponse. Au bout de 20 essais ratés en 15 minutes,
+  l'adresse est bloquée.
+- Une invitation marche même si la création de compte publique est fermée (`COMPTA_INSCRIPTION=0`).
+- Création, arrêt et utilisation sont notés dans le journal.
+
+**À la mise à jour**, une société ouverte à un seul compte comptable lui est rattachée toute seule. S'il
+y en a plusieurs, chacun garde son accès et le super admin choisit le comptable dans le profil de la
+société. La reprise de la v1 suit la même règle.
 
 ### Comment le site parle à l'API
 

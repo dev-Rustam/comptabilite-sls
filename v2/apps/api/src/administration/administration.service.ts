@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { Role } from '@prisma/client';
-import { introuvable } from '../commun/erreurs';
-import { type Compte, type NomRole, nomRole } from '../commun/requete';
+import { nomDuCompte, rattacher, verrouillerSocietes } from '../cabinet/rattachement';
+import { introuvable, invalide } from '../commun/erreurs';
+import { type Compte, type ContexteRequete, type NomRole, nomRole } from '../commun/requete';
 import { Configuration } from '../config/configuration';
 import { PrismaService } from '../prisma/prisma.service';
 import { type LigneJournal, Journal } from '../securite/journal.service';
@@ -19,6 +20,7 @@ export const RESULTATS_MAX = 100;
 export const MESSAGES_ADMINISTRATION = {
   compte: 'Compte introuvable',
   societe: 'Société introuvable',
+  comptable: 'Choisis un compte comptable.',
 } as const;
 
 /** Une société, en bref. */
@@ -54,6 +56,8 @@ export interface FicheSociete extends SocieteLiee {
   active: boolean;
   /** Les comptes qui la gèrent (les super administrateurs, qui voient tout, n'y sont pas). */
   comptes: { id: string; login: string; nom: string; role: NomRole; lecture: boolean }[];
+  /** Son comptable : un seul à la fois. */
+  comptable: { id: string; nom: string } | null;
 }
 
 export interface TableauDeBord {
@@ -102,6 +106,8 @@ export interface ProfilSociete extends FicheSociete {
   dirigeant: string;
   creation: string;
   qonto: boolean;
+  /** Les comptes comptables du logiciel, pour en choisir un autre. */
+  comptables: { id: string; nom: string; login: string }[];
   contenu: { ventes: number; achats: number; justificatifs: number; salaries: number };
 }
 
@@ -131,6 +137,7 @@ const CHAMPS_SOCIETE = {
   dirigeant: true,
   creeLe: true,
   modifieLe: true,
+  rattachement: { select: { comptableId: true } },
 } as const;
 
 interface LigneUtilisateur {
@@ -192,7 +199,9 @@ export class AdministrationService {
         else parSociete.set(societeId, [u]);
       }
     }
+    const parCompte = new Map(utilisateurs.map((u) => [u.id, u]));
     const societes = lignes.map((s): SocieteLue => {
+      const comptable = parCompte.get(s.rattachement?.comptableId ?? '');
       const gerants = parSociete.get(s.id) ?? [];
       // l'administrateur test essaie le logiciel : ses connexions ne disent rien de l'activité
       const connexions = gerants
@@ -229,6 +238,7 @@ export class AdministrationService {
               lecture: u.lecture,
             }))
             .sort((a, b) => a.login.localeCompare(b.login)),
+          comptable: comptable ? { id: comptable.id, nom: nomDuCompte(comptable) } : null,
         },
       };
     });
@@ -359,7 +369,7 @@ export class AdministrationService {
   }
 
   async societe(id: string): Promise<ProfilSociete> {
-    const [{ societes }, s] = await Promise.all([
+    const [{ societes, comptes }, s] = await Promise.all([
       this.tout(),
       this.prisma.societe.findUnique({
         where: { id },
@@ -390,6 +400,10 @@ export class AdministrationService {
       dirigeant: s.dirigeant ?? '',
       creation: s.creation ?? '',
       qonto: !!s.qontoCle,
+      comptables: comptes
+        .filter((c) => c.role === 'comptable')
+        .map(({ id, nom, login }) => ({ id, nom, login }))
+        .sort((a, b) => (a.nom || a.login).localeCompare(b.nom || b.login, 'fr')),
       contenu: {
         ventes: s._count.factures,
         achats: s._count.achats,
@@ -397,5 +411,56 @@ export class AdministrationService {
         salaries: s._count.salaries,
       },
     };
+  }
+  /**
+   * Donne une société à un autre comptable, ou à aucun. Le dossier ne bouge pas : seul l'accès
+   * change de main. L'ancien comptable ne l'ouvre plus, les comptes du client si.
+   */
+  async confier(
+    societeId: string,
+    comptableId: string | null,
+    acteur: Compte,
+    origine: ContexteRequete,
+  ): Promise<void> {
+    const { avant, apres } = await this.prisma.$transaction(async (tx) => {
+      await verrouillerSocietes(tx, [societeId]);
+      const societe = await tx.societe.findUnique({
+        where: { id: societeId },
+        select: {
+          acces: {
+            where: { utilisateur: { role: 'COMPTABLE' } },
+            select: { utilisateur: { select: { id: true, identifiant: true } } },
+          },
+        },
+      });
+      if (!societe) throw introuvable(MESSAGES_ADMINISTRATION.societe);
+      const nouveau = comptableId
+        ? await tx.utilisateur.findFirst({ where: { id: comptableId, role: 'COMPTABLE' } })
+        : null;
+      if (comptableId && !nouveau) throw invalide(MESSAGES_ADMINISTRATION.comptable);
+      await tx.accesSociete.deleteMany({
+        where: {
+          societeId,
+          utilisateur: { role: 'COMPTABLE', ...(nouveau ? { id: { not: nouveau.id } } : {}) },
+        },
+      });
+      if (nouveau)
+        await rattacher(tx, nouveau.id, [societeId], () => MESSAGES_ADMINISTRATION.comptable);
+      return {
+        avant: societe.acces.map((a) => a.utilisateur.identifiant).sort(),
+        apres: nouveau?.identifiant ?? '',
+      };
+    });
+    await this.journal.noter(
+      {
+        type: 'societe',
+        motif: `comptable : ${avant.join(', ') || 'aucun'} → ${apres || 'aucun'}`,
+        identifiant: acteur.identifiant,
+        utilisateurId: acteur.id,
+        societeId,
+        details: { avant, apres },
+      },
+      origine,
+    );
   }
 }

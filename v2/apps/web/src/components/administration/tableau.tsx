@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { NouvelleSociete } from '@/components/cadre/nouvelle-societe';
+import { FenetreInvitation } from '@/components/liens';
 import { Tuiles } from '@/components/phrase';
 import { Button } from '@/components/ui/button';
 import { Card, Vide } from '@/components/ui/card';
@@ -16,6 +17,7 @@ import {
   nombre,
   societesSansClient,
 } from '@/lib/administration';
+import type { Invitation } from '@/lib/cabinet';
 import { ErreurApi, appel } from '@/lib/client/api';
 import { useDonnees } from '@/lib/client/donnees';
 import type { Moi, NomRole } from '@/lib/types';
@@ -88,6 +90,24 @@ function Etapes({
   );
 }
 
+const INVITATIONS = '/administration/invitations';
+
+/** « Inviter un comptable » : il crée son compte lui-même, avec son mot de passe. */
+function InviterComptable({ fermer }: { fermer: () => void }) {
+  const { donnees, relire } = useDonnees<Invitation[]>(INVITATIONS);
+  return (
+    <FenetreInvitation
+      titre="Inviter un comptable"
+      aide="Il reçoit un lien, crée son compte et choisit son mot de passe. Il pourra ensuite créer les dossiers de ses clients et les inviter."
+      qui="Nom du comptable ou du cabinet"
+      chemin={INVITATIONS}
+      invitations={donnees ?? []}
+      change={relire}
+      fermer={fermer}
+    />
+  );
+}
+
 /** Une liste trouvée, avec son nombre. */
 function Resultats({
   titre,
@@ -128,6 +148,7 @@ export function EcranTableau({ moi }: { moi: Moi }) {
   const [tour, setTour] = useState(0);
   const [fenetre, setFenetre] = useState<FenetreOuverte | null>(null);
   const [societe, setSociete] = useState(false);
+  const [invitation, setInvitation] = useState(false);
 
   useEffect(() => {
     let actif = true;
@@ -229,6 +250,9 @@ export function EcranTableau({ moi }: { moi: Moi }) {
           />
         </label>
         <Button onClick={() => setFenetre({ compte: null })}>Créer un compte</Button>
+        <Button variant="outline" onClick={() => setInvitation(true)}>
+          Inviter un comptable
+        </Button>
         <Button variant="outline" onClick={() => setSociete(true)}>
           Ajouter une société
         </Button>
@@ -266,6 +290,7 @@ export function EcranTableau({ moi }: { moi: Moi }) {
           }}
         />
       )}
+      {invitation && <InviterComptable fermer={() => setInvitation(false)} />}
       <NouvelleSociete ouverte={societe} fermer={() => setSociete(false)} />
     </>
   );

@@ -21,6 +21,7 @@ const RELAYEES = new Set([
   'securite',
   'comptes',
   'administration',
+  'cabinet',
   'societes',
   'fichiers',
   'entreprise',

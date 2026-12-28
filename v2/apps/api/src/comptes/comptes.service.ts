@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, type Role } from '@prisma/client';
 import { z } from 'zod';
+import { rattacher } from '../cabinet/rattachement';
 import { invalide } from '../commun/erreurs';
 import {
   type Compte,
@@ -30,6 +31,8 @@ export const MESSAGES_COMPTES = {
   rolePrincipal: 'Le compte « admin » est super admin ou administrateur test, rien d’autre.',
   motDePassePrincipal:
     'Le mot de passe du compte « admin » se change sur le serveur, avec COMPTA_PASSWORD.',
+  comptable: (societe: string, comptable: string) =>
+    `${societe} a déjà un comptable : ${comptable}. Pour en changer, ouvre le profil de la société.`,
 } as const;
 
 /** Un compte dans l'écran « Comptes et sociétés » (mêmes noms qu'en v1). */
@@ -167,6 +170,18 @@ export class ComptesService {
           data: societes.map((societeId) => ({ utilisateurId: u.id, societeId })),
           skipDuplicates: true,
         });
+        // une société n'a qu'un comptable à la fois ; les accès qu'il avait déjà ne changent pas
+        if (role === 'COMPTABLE') {
+          const avant = ancien?.role === 'COMPTABLE' ? ancien.acces.map((a) => a.societeId) : [];
+          await rattacher(
+            tx,
+            u.id,
+            societes.filter((s) => !avant.includes(s)),
+            MESSAGES_COMPTES.comptable,
+          );
+        } else if (ancien?.role === 'COMPTABLE') {
+          await tx.rattachement.deleteMany({ where: { comptableId: u.id } });
+        }
         return u.id;
       });
     } catch (erreur) {

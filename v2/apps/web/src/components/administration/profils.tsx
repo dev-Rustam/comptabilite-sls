@@ -8,6 +8,9 @@ import { TableJournal } from '@/components/ecrans/societe/securite';
 import { Tuiles } from '@/components/phrase';
 import { Button } from '@/components/ui/button';
 import { Card, Vide } from '@/components/ui/card';
+import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
+import { Select } from '@/components/ui/input';
+import { Champ } from '@/components/ui/label';
 import { Table, Td, Th } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
 import {
@@ -17,6 +20,7 @@ import {
   adresseProfilSociete,
   jourFr,
 } from '@/lib/administration';
+import { ErreurApi, appel } from '@/lib/client/api';
 import { useDonnees } from '@/lib/client/donnees';
 import type { Moi } from '@/lib/types';
 import { FenetreCompte } from './fenetre-compte';
@@ -172,6 +176,75 @@ export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
   );
 }
 
+/** Donne la société à un autre comptable. Seul l'accès change de main : le dossier ne bouge pas. */
+function ChoixComptable({
+  s,
+  fermer,
+  fait,
+}: {
+  s: ProfilSociete;
+  fermer: () => void;
+  fait: () => void;
+}) {
+  const dire = useMessage();
+  const [choisi, setChoisi] = useState(s.comptable?.id ?? '');
+  const [envoi, setEnvoi] = useState(false);
+  // des comptes repris de la v1 : plusieurs comptables ouvrent la société, aucun n'est désigné
+  const perdent = s.comptes.filter((c) => c.role === 'comptable' && c.id !== choisi);
+  const enregistrer = async (): Promise<void> => {
+    setEnvoi(true);
+    try {
+      await appel(`/administration/societes/${encodeURIComponent(s.id)}/comptable`, {
+        methode: 'PUT',
+        corps: { compte: choisi || null },
+      });
+      dire(choisi ? 'Comptable enregistré' : 'Cette société n’a plus de comptable');
+      fait();
+    } catch (e) {
+      dire(e instanceof ErreurApi && e.message ? e.message : 'Enregistrement impossible');
+      setEnvoi(false);
+    }
+  };
+  return (
+    <Fenetre titre={`Comptable de ${s.nom}`} ouverte fermer={fermer}>
+      <p className="aide mt-0">
+        Une société a un seul comptable à la fois. Le dossier reste tel quel, et le client garde son
+        accès.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void enregistrer();
+        }}
+      >
+        <Champ libelle="Comptable">
+          <Select value={choisi} onChange={(e) => setChoisi(e.target.value)}>
+            <option value="">Aucun</option>
+            {s.comptables.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nom ? `${c.nom} · ${c.login}` : c.login}
+              </option>
+            ))}
+          </Select>
+        </Champ>
+        {perdent.length > 0 && (
+          <p className="alerte" data-testid="perdent-acces">
+            {perdent.map((c) => c.nom || c.login).join(', ')} n’ouvrira plus ce dossier.
+          </p>
+        )}
+        <BoutonsFenetre>
+          <Button type="submit" disabled={envoi}>
+            Enregistrer
+          </Button>
+          <Button type="button" variant="outline" onClick={fermer}>
+            Annuler
+          </Button>
+        </BoutonsFenetre>
+      </form>
+    </Fenetre>
+  );
+}
+
 /** Le profil d'une société : son identité, ce qu'elle contient, et qui la gère. */
 export function EcranProfilSociete({ id }: { id: string }) {
   const dire = useMessage();
@@ -181,6 +254,7 @@ export function EcranProfilSociete({ id }: { id: string }) {
     relire,
   } = useDonnees<ProfilSociete>('/administration/societes/' + encodeURIComponent(id));
   const [ouverte, setOuverte] = useState(false);
+  const [choix, setChoix] = useState(false);
   if (!s || erreur) return <EnAttente erreur={erreur} />;
 
   return (
@@ -227,6 +301,25 @@ export function EcranProfilSociete({ id }: { id: string }) {
           ]}
         />
       </Card>
+      <Card data-testid="comptable">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="mb-1">Comptable</h3>
+            <p className="m-0">
+              {s.comptable ? (
+                <Link href={adresseCompte(s.comptable.id)}>{s.comptable.nom}</Link>
+              ) : s.comptes.some((c) => c.role === 'comptable') ? (
+                'Plusieurs comptables ouvrent cette société : choisis le sien.'
+              ) : (
+                'Aucun : la société tient sa comptabilité elle-même.'
+              )}
+            </p>
+          </div>
+          <Button variant="outline" onClick={() => setChoix(true)}>
+            {s.comptable ? 'Changer de comptable' : 'Choisir un comptable'}
+          </Button>
+        </div>
+      </Card>
       <Card data-testid="comptes">
         <h3 className="mb-2">Comptes qui la gèrent ({s.comptes.length})</h3>
         {s.comptes.length ? (
@@ -262,6 +355,16 @@ export function EcranProfilSociete({ id }: { id: string }) {
           clique sur Modifier l&apos;accès.
         </p>
       </Card>
+      {choix && (
+        <ChoixComptable
+          s={s}
+          fermer={() => setChoix(false)}
+          fait={() => {
+            setChoix(false);
+            relire();
+          }}
+        />
+      )}
       {ouverte && (
         <FenetreCompte
           compte={null}
