@@ -152,7 +152,8 @@ test('un comptable installe le code avant tout le reste, change de téléphone, 
   // 3. téléphone perdu : le super admin retire le code, le comptable en installe un autre
   await chef.goto('/admin');
   await chef.getByRole('searchbox').fill(mail);
-  await chef.getByTestId('comptes').getByRole('link', { name: 'Cabinet Martin' }).click();
+  const ligne = chef.getByTestId('comptes').getByRole('row').filter({ hasText: mail });
+  await ligne.getByRole('link', { name: 'Cabinet Martin' }).click();
   await chef.getByRole('button', { name: 'Téléphone perdu' }).click();
   await chef.getByRole('button', { name: 'Retirer son code' }).click();
   await dit(chef, 'Code retiré');
