@@ -54,8 +54,9 @@ const PARTIES: Readonly<Record<string, readonly [groupe: string, boutons: readon
   ],
 };
 
-/** Les pages des onglets qui ont un menu à gauche. */
+/** Les pages des onglets qui ont un menu. */
 const PAGES: Readonly<Record<string, readonly string[]>> = {
+  Accueil: ['Résumé', 'Schéma des connexions'],
   Ventes: ['Factures', 'Devis', 'Clients', 'Comptes clients', 'Relances'],
   'Achats et imports': ['Achats', 'Fournisseurs', 'Comptes fournisseurs'],
   Banque: ['Transactions', 'Relevés bancaires', 'Comptes', 'Règles'],
@@ -76,7 +77,8 @@ const PAGES: Readonly<Record<string, readonly string[]>> = {
  * noms dans la page). Une liste vide : seul le titre est attendu.
  */
 const BLOCS: Readonly<Record<string, readonly string[]>> = {
-  Accueil: ['tva-montant'],
+  'Accueil · Résumé': ['tva-montant'],
+  'Accueil · Schéma des connexions': ['resume-connexions'],
   'Ventes · Factures': ['liste-factures'],
   'Ventes · Devis': ['liste-devis'],
   'Ventes · Clients': ['liste-clients'],
@@ -423,11 +425,13 @@ async function ouvrirDocuments(
     ['Ventes', 'liste-factures', 'Menuiserie Exemple', true],
     ['Achats et imports', 'liste-achats', 'Usine Exemple', false],
     ['Justificatifs', 'liste-pieces', 'facture-garage.pdf', true],
+    ['Banque', 'liste-banque', 'CB GARAGE DU CENTRE', true],
   ] as const;
   for (const [rang, [onglet, liste, texte, avecPdf]] of DOCUMENTS.entries()) {
     await ouvrirOnglet(page, onglet);
     const ligne = page.getByTestId(liste).locator('tbody tr', { hasText: texte });
     await ligne.getByRole('link').first().click();
+    await expect(page.getByTestId('relie-a')).toBeVisible();
     await expect(page.getByTestId('ventilation')).toBeVisible();
     await expect(page.getByTestId('ecritures')).toBeVisible();
     if (onglet === 'Justificatifs') {

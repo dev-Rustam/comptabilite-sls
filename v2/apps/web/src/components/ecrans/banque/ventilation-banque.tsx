@@ -47,10 +47,30 @@ export function VentilationBanque({ b }: { b: LigneBanque }) {
   );
 }
 
-/** « Ventiler » depuis la liste des transactions. */
-export function FenetreVentilation({ b, fermer }: { b: LigneBanque; fermer: () => void }) {
+/** La ventilation d'une opération ; si elle paie une facture, elle se fait sur la page de celle-ci. */
+export function VentilationOperation({ b }: { b: LigneBanque }) {
   const { societeId } = useDossier();
   const { lien } = b;
+  if (lien?.type !== 'inv' && lien?.type !== 'buy') return <VentilationBanque b={b} />;
+  return (
+    <p className="mt-4">
+      Cette opération paie {lien.type === 'inv' ? 'une facture de vente' : 'un achat'} : la
+      ventilation se fait sur sa page.{' '}
+      <Link
+        href={
+          lien.type === 'inv'
+            ? adressePage(societeId, 'ventes', 'facture', lien.id)
+            : adressePage(societeId, 'achats', 'achat', lien.id)
+        }
+      >
+        L&apos;ouvrir
+      </Link>
+    </p>
+  );
+}
+
+/** « Ventiler » depuis la liste des transactions. */
+export function FenetreVentilation({ b, fermer }: { b: LigneBanque; fermer: () => void }) {
   return (
     <Fenetre titre="Ventiler l'opération" ouverte fermer={fermer}>
       <p className="m-0 text-sm">
@@ -60,23 +80,7 @@ export function FenetreVentilation({ b, fermer }: { b: LigneBanque; fermer: () =
           · {frDate(b.date)} · {eur(num(b.montant))}
         </span>
       </p>
-      {lien?.type === 'inv' || lien?.type === 'buy' ? (
-        <p className="mt-4">
-          Cette opération paie {lien.type === 'inv' ? 'une facture de vente' : 'un achat'} : la
-          ventilation se fait sur sa page.{' '}
-          <Link
-            href={
-              lien.type === 'inv'
-                ? adressePage(societeId, 'ventes', 'facture', lien.id)
-                : adressePage(societeId, 'achats', 'achat', lien.id)
-            }
-          >
-            L&apos;ouvrir
-          </Link>
-        </p>
-      ) : (
-        <VentilationBanque b={b} />
-      )}
+      <VentilationOperation b={b} />
     </Fenetre>
   );
 }

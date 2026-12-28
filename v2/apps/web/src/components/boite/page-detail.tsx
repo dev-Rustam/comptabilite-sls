@@ -15,6 +15,7 @@ import { Champ } from '@/components/ui/label';
 import { useMessage } from '@/components/ui/toast';
 import { appel, cheminSociete } from '@/lib/client/api';
 import { useDossier } from '@/lib/client/dossier';
+import { Chaine } from '@/components/connexions/chaine';
 import { actionsRangement, useRangement } from './boite-documents';
 import { type ActionMenu, MenuActions } from './menu-actions';
 
@@ -156,6 +157,7 @@ export function PageDetail({
   suivi,
   remarque,
   position,
+  archiveSeule = false,
   actions = [],
   apercu,
   children,
@@ -168,6 +170,8 @@ export function PageDetail({
   suivi: SuiviLu;
   remarque: string | undefined;
   position: Voisins | null;
+  /** En banque, on range seulement dans les archives. */
+  archiveSeule?: boolean;
   /** Actions propres à ce document, en tête du menu « Actions ». */
   actions?: readonly ActionMenu[];
   apercu: ReactNode;
@@ -178,13 +182,14 @@ export function PageDetail({
   const rangerIds = useRangement(collection);
   const ranger = (s: Parameters<typeof rangerIds>[1]): void => void rangerIds([id], s);
   const archive = suivi.etat === 'archive';
+  const rangements = actionsRangement(ranger);
 
   const boutons = !moi.lecture && (
     <>
       <Button variant="outline" size="sm" onClick={() => ranger(archive ? '' : 'archive')}>
         {archive ? 'Désarchiver' : 'Archiver'}
       </Button>
-      {suivi.etat !== 'pret' && (
+      {suivi.etat !== 'pret' && !archiveSeule && (
         <Button size="sm" onClick={() => ranger('pret')}>
           Déplacer vers Prêt
         </Button>
@@ -202,7 +207,11 @@ export function PageDetail({
             </Link>
           </Button>
           {boutons}
-          {!moi.lecture && <MenuActions actions={[...actions, ...actionsRangement(ranger)]} />}
+          {!moi.lecture && (
+            <MenuActions
+              actions={[...actions, ...(archiveSeule ? rangements.slice(2) : rangements)]}
+            />
+          )}
         </div>
         {position && position.total > 1 && (
           <div className="flex items-center gap-2 text-sm">
@@ -226,6 +235,7 @@ export function PageDetail({
         <h2 className="m-0 break-words">{titre}</h2>
         <Etiquette e={etiquetteSuivi(suivi)} />
       </div>
+      <Chaine collection={collection} id={id} />
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 max-[1100px]:grid-cols-1">
         <div>{apercu}</div>
         <Tabs.Root defaultValue="details">

@@ -20,7 +20,16 @@ import type { Etiquette } from './social';
 import { normTxt } from './texte';
 import { buyT, invT } from './totaux';
 import { ventilationPerimee } from './ventilation';
-import type { Achat, ConfigSociete, Dossier, Facture, Piece, RegleBanque } from './types';
+import { bankJustified, needsJustif } from './rapprochement';
+import type {
+  Achat,
+  ConfigSociete,
+  Dossier,
+  Facture,
+  LigneBanque,
+  Piece,
+  RegleBanque,
+} from './types';
 
 /** Ce qu'on peut enregistrer dans `suivi` (vide : de retour dans la boîte de réception). */
 export const SUIVIS = ['', 'pret', 'a_valider', 'archive'] as const;
@@ -101,6 +110,15 @@ export function suiviPiece(p: Piece): SuiviLu {
     if (p.ttc == null) A.push('Montant manquant');
   }
   return lire(p.suivi, A, p.status === 'a_lire');
+}
+
+/** Une opération de la banque : son compte, et sa facture quand il en faut une. */
+export function suiviBanque(d: Dossier, b: LigneBanque): SuiviLu {
+  const A: string[] = [];
+  if (!b.lien) A.push('À classer dans un compte');
+  if (needsJustif(b) && !bankJustified(d, b)) A.push('Facture manquante');
+  // en banque, seules les archives se rangent à la main
+  return lire(b.suivi === 'archive' ? b.suivi : '', A);
 }
 
 /** Les onglets d'une liste de documents. */

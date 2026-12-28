@@ -371,7 +371,9 @@ export function Transactions() {
                       {etat}
                     </Badge>,
                     undefined,
-                    undefined,
+                    <Link key="l" href={adressePage(societeId, 'banque', 'operation', b.id)}>
+                      {b.libelle || 'Opération'}
+                    </Link>,
                     undefined,
                     <b key="cr">{m > 0 ? eur(m) : ''}</b>,
                     celluleCompte(l),

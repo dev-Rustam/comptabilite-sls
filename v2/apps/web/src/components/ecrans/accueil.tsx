@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { BarresMois } from '@/components/graphiques/barres-mois';
 import { Phrase, Tuiles } from '@/components/phrase';
 import { useDossier } from '@/lib/client/dossier';
+import { PagesAccueil } from './pages-accueil';
 
 /** Accueil : la TVA de la période dans le grand aplat menthe, la TVA mois par mois, les chiffres clés, et ce qui reste à faire. */
 export function EcranAccueil() {
@@ -17,6 +18,7 @@ export function EcranAccueil() {
 
   return (
     <section aria-label="Accueil">
+      <PagesAccueil page="" />
       <div className="border-border grid grid-cols-2 border max-[760px]:grid-cols-1">
         <div className="bg-accent text-accent-foreground p-7">
           <div className="font-semibold" data-testid="tva-titre">

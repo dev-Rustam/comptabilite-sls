@@ -11,7 +11,7 @@ import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, appelSession } from '@/lib/client/api';
 import { useAutomatismes } from '@/lib/client/automatismes';
 import { MESSAGES_DOSSIER, useDossier } from '@/lib/client/dossier';
-import { ONGLETS, estAdministrateur } from '@/lib/types';
+import { ONGLETS, estAdministrateur, ongletCourant } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { NouvelleSociete } from './nouvelle-societe';
 
@@ -41,7 +41,9 @@ export function Cadre({ children }: { children: ReactNode }) {
   if (!annees.includes(y)) annees.push(y);
 
   const racine = `/s/${societeId}`;
-  const courant = chemin === racine ? '' : (chemin.slice(racine.length + 1).split('/')[0] ?? '');
+  const courant = ongletCourant(
+    chemin === racine ? '' : (chemin.slice(racine.length + 1).split('/')[0] ?? ''),
+  );
 
   // les listes à menu latéral ont besoin de largeur
   const large = ['ventes', 'achats', 'banque', 'justificatifs'].includes(courant);
