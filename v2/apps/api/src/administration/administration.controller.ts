@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
-import { CompteConnecte, SansEcriture, SuperAdmin } from '../commun/decorateurs';
-import type { Compte } from '../commun/requete';
+import { InvitationsService, type VueInvitation } from '../cabinet/invitations.service';
+import { CompteConnecte, Contexte, SansEcriture, SuperAdmin } from '../commun/decorateurs';
+import type { Compte, ContexteRequete } from '../commun/requete';
 import { valider } from '../commun/validation';
 import {
   AdministrationService,
@@ -12,12 +13,17 @@ import {
 } from './administration.service';
 
 const schemaRecherche = z.object({ q: z.string().max(500) });
+const schemaComptable = z.object({ compte: z.string().max(60).nullable() });
+const schemaInvitation = z.object({ nom: z.string().max(2000).default('') });
 
 /** L'espace du super administrateur. Aucun autre compte n'y entre, administrateur test compris. */
 @SuperAdmin()
 @Controller('administration')
 export class AdministrationController {
-  constructor(private readonly administration: AdministrationService) {}
+  constructor(
+    private readonly administration: AdministrationService,
+    private readonly invitations: InvitationsService,
+  ) {}
 
   @Get()
   tableau(@CompteConnecte() compte: Compte): Promise<TableauDeBord> {
@@ -40,5 +46,44 @@ export class AdministrationController {
   @Get('societes/:id')
   societe(@Param('id') id: string): Promise<ProfilSociete> {
     return this.administration.societe(id);
+  }
+
+  /** Change le comptable d'une société, ou l'enlève. */
+  @Put('societes/:id/comptable')
+  async confier(
+    @Param('id') id: string,
+    @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<{ ok: true }> {
+    await this.administration.confier(id, valider(schemaComptable, corps).compte, compte, origine);
+    return { ok: true };
+  }
+
+  /** Les invitations de comptables en attente. */
+  @Get('invitations')
+  invitationsEnAttente(): Promise<VueInvitation[]> {
+    return this.invitations.deComptables();
+  }
+
+  @Post('invitations')
+  @HttpCode(200)
+  inviter(
+    @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<VueInvitation & { jeton: string }> {
+    const { nom } = valider(schemaInvitation, corps ?? {});
+    return this.invitations.creer({ role: 'COMPTABLE' }, nom, compte, origine);
+  }
+
+  @Delete('invitations/:id')
+  async arreterInvitation(
+    @Param('id') id: string,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<{ ok: true }> {
+    await this.invitations.arreter(id, { role: 'COMPTABLE' }, compte, origine);
+    return { ok: true };
   }
 }

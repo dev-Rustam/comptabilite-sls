@@ -40,6 +40,10 @@ export const estSuper = (c: Pick<Compte, 'role'> | undefined): boolean => c?.rol
 export const estAdministrateur = (c: Pick<Compte, 'role'> | undefined): boolean =>
   estSuper(c) || c?.role === 'ADMIN_TEST';
 
+/** Un comptable : il ouvre les dossiers de ses clients et peut en inviter. */
+export const estComptable = (c: Pick<Compte, 'role'> | undefined): boolean =>
+  c?.role === 'COMPTABLE';
+
 /** Ce compte a-t-il le droit d'ouvrir cette société ? */
 export const peutVoir = (c: Compte | undefined, societeId: string): boolean =>
   !!c && (estSuper(c) || (c.societes ?? []).includes(societeId));

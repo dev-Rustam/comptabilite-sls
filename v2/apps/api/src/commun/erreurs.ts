@@ -40,6 +40,7 @@ export const MESSAGES = {
   lectureSeule: 'Accès en lecture seule',
   superAdmin: 'Réservé aux super administrateurs',
   administrateur: 'Réservé aux administrateurs',
+  comptable: 'Réservé aux comptables',
   societeIntrouvable: 'Société introuvable',
   societeInterdite: "Tu n'as pas accès à cette société",
 } as const;

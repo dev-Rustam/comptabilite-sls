@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AdministrationModule } from './administration/administration.module';
 import { AnnuaireModule } from './annuaire/annuaire.module';
 import { AuthModule } from './auth/auth.module';
+import { CabinetModule } from './cabinet/cabinet.module';
 import { CalculsModule } from './calculs/calculs.module';
 import { CommunModule } from './commun/commun.module';
 import { ConfigurationModule } from './config/configuration';
@@ -28,6 +29,7 @@ import { TachesModule } from './taches/taches.module';
     SecuriteModule,
     SanteModule,
     AuthModule,
+    CabinetModule,
     AdministrationModule,
     DossierModule,
     FichiersModule,

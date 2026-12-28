@@ -34,6 +34,7 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
   const { d, moi, pret, societeId } = useDossier();
   const [partie = '', suite = ''] = chemin;
   const page = PAGES.some(([p]) => p === partie) ? partie : '';
+  const comptable = moi.societes.find((s) => s.id === societeId)?.comptable;
   // la fiche repart de ce qui est enregistré dès que cela change (chargement, enregistrement)
   const cle = useMemo(() => (pret ? 'p' : 'c') + JSON.stringify(d.cfg), [pret, d.cfg]);
   const lien = (texte: string, onglet: 'banque' | 'social', ...suite: string[]): ReactNode => (
@@ -110,6 +111,15 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
       {page === 'utilisateurs' && (
         <>
           <BarreTitre titre="Utilisateurs et sécurité" />
+          {moi.role !== 'comptable' && comptable && (
+            <Card className="max-w-[760px]" data-testid="mon-comptable">
+              <h3 className="mb-1">Ton comptable : {comptable}</h3>
+              <p className="aide mb-0">
+                Il ouvre ce dossier et peut y travailler avec toi. Pour changer de comptable,
+                demande à l’administrateur du logiciel : rien n’est effacé.
+              </p>
+            </Card>
+          )}
           <SecuriteCompte moi={moi} />
           {moi.role === 'superadmin' && (
             <Card className="max-w-[980px]" data-testid="comptes">

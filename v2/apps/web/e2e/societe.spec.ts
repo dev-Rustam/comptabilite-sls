@@ -6,6 +6,7 @@ import {
   choixSociete,
   compteInvente,
   connecter,
+  connecterComptable,
   deposer,
   dit,
   expect,
@@ -148,10 +149,16 @@ test.describe('société', () => {
     await expect(ligne).toContainText('Comptable');
     await expect(ligne).toContainText('lecture seule');
 
-    // le comptable se connecte : il arrive dans cette société, et seulement celle-là
+    // le comptable se connecte : il voit ce client, et seulement celui-là
     const comptable = await autreNavigateur(browser);
-    await connecter(comptable.page, mail, 'Tournesol-Bleu-4812');
-    expect(societeOuverte(comptable.page)).toBe(societe);
+    await connecterComptable(comptable.page, mail, 'Tournesol-Bleu-4812');
+    const clients = comptable.page.getByTestId('liste-clients-cabinet').locator('tbody tr');
+    await expect(clients).toHaveCount(1);
+    await expect(clients).toContainText(nom);
+    // en lecture seule, il n'invite personne
+    await expect(comptable.page.getByRole('button', { name: 'Nouveau client' })).toHaveCount(0);
+    await clients.getByRole('link', { name: 'Ouvrir le dossier' }).click();
+    await expect(comptable.page).toHaveURL(new RegExp(`/s/${societe}$`));
     await expect(comptable.page.getByTestId('lecture-seule')).toContainText(
       'Accès en lecture seule',
     );

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { nomDuCompte } from '../cabinet/rattachement';
 import { invalide } from '../commun/erreurs';
 import { type Compte, estSuper, peutVoir } from '../commun/requete';
 import { PrismaService } from '../prisma/prisma.service';
@@ -15,6 +16,8 @@ export interface ResumeSociete {
   id: string;
   nom: string;
   siret: string;
+  /** Le nom de son comptable, si elle en a un. */
+  comptable?: string;
 }
 
 type Client = PrismaService | Prisma.TransactionClient;
@@ -74,7 +77,17 @@ export class SocietesService {
   /** Toutes les sociétés : la principale d'abord, puis dans l'ordre de création. */
   async toutes(): Promise<ResumeSociete[]> {
     const liste = await this.prisma.societe.findMany({
-      select: { id: true, nom: true, nomProvisoire: true, siret: true },
+      select: {
+        id: true,
+        nom: true,
+        nomProvisoire: true,
+        siret: true,
+        rattachement: {
+          select: {
+            acces: { select: { utilisateur: { select: { nom: true, identifiant: true } } } },
+          },
+        },
+      },
       orderBy: [{ creeLe: 'asc' }, { id: 'asc' }],
     });
     return liste
@@ -83,6 +96,7 @@ export class SocietesService {
         id: s.id,
         nom: s.nom || s.nomProvisoire || 'Société sans nom',
         siret: s.siret ?? '',
+        ...(s.rattachement ? { comptable: nomDuCompte(s.rattachement.acces.utilisateur) } : {}),
       }));
   }
 

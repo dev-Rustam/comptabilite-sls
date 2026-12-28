@@ -57,6 +57,9 @@ const PUBLIQUES = [
   // le jeton d'un lien temporaire donne le seul droit de déposer : vérifié dans `depots.spec.ts`
   'GET /depot',
   'POST /depot',
+  // le jeton d'une invitation donne le seul droit de créer un compte : vérifié dans `cabinet.spec.ts`
+  'GET /invitation',
+  'POST /invitation/compte',
 ];
 /** Réservées aux super administrateurs. */
 const SUPER_ADMIN = [
@@ -68,9 +71,22 @@ const SUPER_ADMIN = [
   'POST /administration/recherche',
   'GET /administration/comptes/:id',
   'GET /administration/societes/:id',
+  'PUT /administration/societes/:id/comptable',
+  'GET /administration/invitations',
+  'POST /administration/invitations',
+  'DELETE /administration/invitations/:id',
 ];
 /** Ouvertes aussi à l'administrateur test. */
 const ADMINISTRATEUR = ['POST /societes'];
+/** Réservées aux comptables : leurs clients et leurs invitations. */
+const CABINET = [
+  'GET /cabinet',
+  'GET /cabinet/clients/:societeId/etat',
+  'POST /cabinet/clients',
+  'DELETE /cabinet/clients/:societeId/acces/:compteId',
+  'POST /cabinet/invitations',
+  'DELETE /cabinet/invitations/:id',
+];
 /** Son propre compte, et ce qui ne dépend d'aucune société en particulier. */
 const CONNECTE = [
   'POST /auth/deconnexion',
@@ -86,6 +102,8 @@ const CONNECTE = [
   // chaque fichier appartient à une société : vérifié à part, plus bas
   'GET /fichiers/:id',
   'GET /fichiers/:id/lisible',
+  // se servir d'une invitation avec son compte : vérifié dans `cabinet.spec.ts`
+  'POST /invitation/accepter',
 ];
 /** Lecture d'une société (un calcul envoyé en POST n'enregistre rien). */
 const LECTURE = [
@@ -160,7 +178,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
   let proprietaire: Visiteur;
   /** Comptable de la société A, en lecture seule. */
   let lecteur: Visiteur;
-  /** Client, comptable, comptable en lecture seule et administrateur test de la société B. */
+  /** Client, comptable, client en lecture seule et administrateur test de la société B. */
   let voisins: { nom: string; visiteur: Visiteur }[];
 
   /** L'adresse d'une route, avec de vraies valeurs de la société visée. */
@@ -176,6 +194,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
       .replace(':fileId', fichierA)
       .replace(':pieceId', 'piece-marquee')
       .replace(':identifiant', 'client-a@exemple.test')
+      .replace(':compteId', 'compte-inconnu')
       .replace(/\/factures\/:id/, `/factures/${dossierA.factures[0]?.id}`)
       .replace(/\/devis\/:id/, `/devis/${dossierA.devis[0]?.id}`)
       .replace(
@@ -286,7 +305,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
       },
       {
         nom: 'lecteur de B',
-        visiteur: await compte('lecteur-b@exemple.test', 'comptable', [b], true, '203.0.113.17'),
+        visiteur: await compte('lecteur-b@exemple.test', 'client', [b], true, '203.0.113.17'),
       },
       {
         nom: ADMIN_TEST_B,
@@ -312,11 +331,12 @@ describe('contrôle d’accès sur toutes les routes', () => {
     await appli.fermer();
   });
 
-  it('chaque route du serveur est rangée dans une des six familles', () => {
+  it('chaque route du serveur est rangée dans une des sept familles', () => {
     const rangees = [
       ...PUBLIQUES,
       ...SUPER_ADMIN,
       ...ADMINISTRATEUR,
+      ...CABINET,
       ...CONNECTE,
       ...LECTURE,
       ...ECRITURE,
@@ -334,7 +354,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
     expect(ECRITURE.filter((nom) => nom.startsWith('GET '))).toEqual([]);
   });
 
-  it('sans connexion : rien, sauf les sept routes publiques', async () => {
+  it('sans connexion : rien, sauf les neuf routes publiques', async () => {
     const avant = await etat();
     const fauxJeton = appli.visiteur('203.0.113.18');
     fauxJeton.jeton = 'jeton-invente-0123456789abcdefghij';
@@ -367,6 +387,8 @@ describe('contrôle d’accès sur toutes les routes', () => {
       'POST /auth/inscription': 400,
       'GET /depot': 410,
       'POST /depot': 400,
+      'GET /invitation': 410,
+      'POST /invitation/compte': 410,
     });
     expect(await etat()).toEqual(avant);
   });
@@ -563,6 +585,45 @@ describe('contrôle d’accès sur toutes les routes', () => {
         }).toEqual({ route: route.nom, statut: 403, erreur: 'forbidden' });
         expect(r.texte).not.toContain(MARQUE);
       }
+    }
+    expect(await etat()).toEqual(avant);
+  });
+
+  it('les routes du comptable sont fermées à tous les autres, et ne montrent que ses clients', async () => {
+    const avant = await etat();
+    const comptableB = voisins.find((v) => v.nom === 'comptable de B')?.visiteur as Visiteur;
+    for (const { nom, visiteur } of [
+      { nom: 'client de A', visiteur: proprietaire },
+      { nom: 'super administrateur', visiteur: admin },
+      ...voisins.filter((v) => v.visiteur !== comptableB),
+    ]) {
+      for (const route of de(CABINET)) {
+        const r = await essai(visiteur, route, a);
+        expect({ qui: nom, route: route.nom, statut: r.statut, corps: r.corps }).toEqual({
+          qui: nom,
+          route: route.nom,
+          statut: 403,
+          corps: { error: 'forbidden', message: 'Réservé aux comptables' },
+        });
+      }
+    }
+    for (const route of de(CABINET.filter((nom) => nom.includes(':societeId')))) {
+      const r = await essai(comptableB, route, a);
+      expect({ route: route.nom, statut: r.statut, corps: r.corps }).toEqual({
+        route: route.nom,
+        statut: 403,
+        corps: REFUS_SOCIETE,
+      });
+    }
+    // un comptable en lecture seule voit ses clients, sans rien changer
+    for (const route of de(CABINET)) {
+      const r = await essai(lecteur, route, a);
+      if (route.methode === 'get') expect(r.statut, route.nom).toBe(200);
+      else
+        expect({ route: route.nom, corps: r.corps }).toEqual({
+          route: route.nom,
+          corps: REFUS_LECTURE_SEULE,
+        });
     }
     expect(await etat()).toEqual(avant);
   });

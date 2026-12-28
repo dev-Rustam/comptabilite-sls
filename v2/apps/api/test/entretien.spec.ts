@@ -51,6 +51,7 @@ describe('ménage quotidien', () => {
       sessions: 1,
       journal: 2,
       liens: 0,
+      invitations: 0,
     });
 
     expect(
@@ -70,6 +71,7 @@ describe('ménage quotidien', () => {
       sessions: 0,
       journal: 0,
       liens: 0,
+      invitations: 0,
     });
   });
 

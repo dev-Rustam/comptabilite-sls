@@ -26,12 +26,14 @@ export interface FicheCompte {
 }
 
 /** Une société et les comptes qui la gèrent. */
-export interface FicheSociete extends ResumeSociete {
+export interface FicheSociete extends Omit<ResumeSociete, 'comptable'> {
   ville: string;
   cree: string;
   activite: string;
   active: boolean;
   comptes: { id: string; login: string; nom: string; role: NomRole; lecture: boolean }[];
+  /** Son comptable : un seul à la fois. */
+  comptable: { id: string; nom: string } | null;
 }
 
 export interface TableauDeBord {
@@ -73,6 +75,8 @@ export interface ProfilSociete extends FicheSociete {
   dirigeant: string;
   creation: string;
   qonto: boolean;
+  /** Les comptes comptables du logiciel, pour en choisir un autre. */
+  comptables: { id: string; nom: string; login: string }[];
   contenu: { ventes: number; achats: number; justificatifs: number; salaries: number };
 }
 

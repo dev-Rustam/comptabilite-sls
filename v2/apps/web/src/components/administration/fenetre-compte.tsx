@@ -175,6 +175,12 @@ export function FenetreCompte({
         ) : (
           <fieldset className="border-border mb-3.5 rounded-lg border px-3.5 py-2.5">
             <legend className="px-1 text-sm font-medium">Sociétés qu&apos;il peut ouvrir</legend>
+            {role === 'comptable' && (
+              <p className="aide mt-0">
+                Il devient le comptable des sociétés cochées. Une société n&apos;en a qu&apos;un à
+                la fois.
+              </p>
+            )}
             {(societes?.length ?? 0) > FILTRE_DES && (
               <Input
                 type="search"

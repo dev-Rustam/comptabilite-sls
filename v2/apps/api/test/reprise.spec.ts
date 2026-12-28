@@ -587,6 +587,17 @@ describe('reprise des données de la v1', () => {
       [INSCRITE.login, 'client', false, true],
       [PATRON.login, 'superadmin', false, false],
     ]);
+    // la v1 n'a pas de comptable désigné : le seul compte comptable d'une société le devient
+    const rattachements = await appli.prisma.rattachement.findMany({
+      select: { societeId: true, acces: { select: { utilisateur: true } } },
+    });
+    expect(rattachements.length).toBeGreaterThan(0);
+    expect(rattachements.map((r) => r.societeId).sort()).toEqual(
+      comptes.find((c) => c.login === COMPTABLE.login)?.societes,
+    );
+    expect(new Set(rattachements.map((r) => r.acces.utilisateur.identifiant))).toEqual(
+      new Set([COMPTABLE.login]),
+    );
   });
 
   it('chacun garde son mot de passe, haché à nouveau en argon2id à la première connexion', async () => {

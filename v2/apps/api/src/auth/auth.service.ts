@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type Utilisateur } from '@prisma/client';
+import { Prisma, type Role, type Utilisateur } from '@prisma/client';
 import { z } from 'zod';
 import { ADMIN, IDENTIFIANT } from '../comptes/comptes.service';
 import { Configuration } from '../config/configuration';
@@ -36,6 +36,7 @@ export const MESSAGES_AUTH = {
   ferme: "La création de compte n'est pas ouverte.",
   tropDeComptes: 'Trop de comptes créés depuis cette connexion. Réessaie plus tard.',
   noms: 'Indique ton nom et le nom de ta société.',
+  nom: 'Indique ton nom.',
   email: 'Adresse e-mail invalide.',
   existe: 'Un compte existe déjà avec cet e-mail.',
   differents: 'Les deux mots de passe ne sont pas identiques.',
@@ -68,6 +69,24 @@ export const schemaInscription = z.object({
   motDePasse: champ,
   motDePasse2: champ,
 });
+
+/** Ce qui change d'une création de compte à l'autre (inscription, invitation). */
+export interface CreationDeCompte {
+  role: Role;
+  /** La personne crée aussi sa société : son nom est obligatoire. */
+  avecSociete: boolean;
+  /**
+   * Écrit, dans la même transaction que le compte, ce qui va avec : sa société, son accès. Rend
+   * l'identifiant de la société qu'il ouvre, vide s'il n'en ouvre aucune.
+   */
+  relier: (
+    tx: Prisma.TransactionClient,
+    u: Utilisateur,
+    saisie: { societe: string; siret: string },
+  ) => Promise<string>;
+  /** Ce que dit le journal, à partir du nom de société tapé. */
+  motif: (societe: string) => string;
+}
 
 export const schemaMotDePasse = z.object({ actuel: champ, nouveau: champ });
 
@@ -229,18 +248,41 @@ export class AuthService {
     return utilise.count === 1;
   }
 
-  /**
-   * Création de compte publique : un compte « client » et sa société.
-   *
-   * Limite suivie : 5 par heure et par adresse (celle du cahier des charges et
-   * de SECURITE.md ; le code de la v1 comptait sur 15 minutes).
-   */
+  /** Création de compte publique : un compte « client » et sa société. */
   async inscription(
     saisie: z.infer<typeof schemaInscription>,
     origine: ContexteRequete,
   ): Promise<SessionOuverte & { societe: string }> {
     if (!this.configuration.inscriptionOuverte)
       throw new ErreurApi(403, 'ferme', MESSAGES_AUTH.ferme);
+    return this.creerCompte(
+      saisie,
+      {
+        role: 'CLIENT',
+        avecSociete: true,
+        relier: async (tx, u, { societe, siret }) => {
+          const societeId = await this.societes.creer(societe, { nom: societe, siret }, tx);
+          await tx.accesSociete.create({ data: { utilisateurId: u.id, societeId } });
+          return societeId;
+        },
+        motif: (societe) => `compte créé (${societe})`,
+      },
+      origine,
+    );
+  }
+
+  /**
+   * Crée le compte de la personne qui le demande, avec le mot de passe qu'elle choisit, et la
+   * connecte.
+   *
+   * Limite suivie : 5 par heure et par adresse (celle du cahier des charges et
+   * de SECURITE.md ; le code de la v1 comptait sur 15 minutes).
+   */
+  async creerCompte(
+    saisie: z.infer<typeof schemaInscription>,
+    creation: CreationDeCompte,
+    origine: ContexteRequete,
+  ): Promise<SessionOuverte & { societe: string }> {
     if (await this.limites.inscriptionBloquee(origine.ip)) {
       throw new ErreurApi(429, 'rate', MESSAGES_AUTH.tropDeComptes);
     }
@@ -254,7 +296,8 @@ export class AuthService {
     const refus = robustesse(motDePasse, { identifiant: v.email, nom: v.nom, societe: v.societe });
 
     let erreur = '';
-    if (!v.nom || !v.societe) erreur = MESSAGES_AUTH.noms;
+    if (creation.avecSociete && (!v.nom || !v.societe)) erreur = MESSAGES_AUTH.noms;
+    else if (!v.nom) erreur = MESSAGES_AUTH.nom;
     else if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(v.email) || !IDENTIFIANT.test(v.email)) {
       erreur = MESSAGES_AUTH.email;
     } else if (
@@ -271,23 +314,17 @@ export class AuthService {
       const hachage = await hacher(motDePasse);
       try {
         cree = await this.prisma.$transaction(async (tx) => {
-          const societeId = await this.societes.creer(
-            v.societe,
-            { nom: v.societe, siret: v.siret },
-            tx,
-          );
           const u = await tx.utilisateur.create({
             data: {
               identifiant: v.email,
               nom: v.nom,
-              role: 'CLIENT',
+              role: creation.role,
               lecture: false,
               inscrit: true,
               motDePasse: hachage,
-              acces: { create: { societeId } },
             },
           });
-          return { u, societeId };
+          return { u, societeId: await creation.relier(tx, u, v) };
         });
       } catch (e) {
         // deux inscriptions avec le même e-mail au même moment
@@ -304,10 +341,10 @@ export class AuthService {
     await this.journal.noter(
       {
         type: 'inscription',
-        motif: `compte créé (${v.societe})`,
+        motif: creation.motif(v.societe),
         identifiant: v.email,
         utilisateurId: cree.u.id,
-        societeId: cree.societeId,
+        ...(cree.societeId ? { societeId: cree.societeId } : {}),
       },
       origine,
     );

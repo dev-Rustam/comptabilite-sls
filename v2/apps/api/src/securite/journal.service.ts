@@ -11,6 +11,8 @@ export type TypeEvenement =
   | 'mot_de_passe'
   | 'compte'
   | 'societe'
+  /** Lien d'invitation créé, arrêté ou utilisé. */
+  | 'invitation'
   | 'fichier'
   /** Clé Qonto d'une société ajoutée ou retirée. */
   | 'qonto'

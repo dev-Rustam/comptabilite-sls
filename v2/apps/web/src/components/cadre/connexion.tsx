@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Champ } from '@/components/ui/label';
@@ -12,7 +13,19 @@ const message = (e: unknown): string =>
   e instanceof ErreurApi ? e.message : 'Connexion impossible';
 
 /** Page de connexion de la v1 : identifiant et mot de passe, puis le code si la double authentification est active. */
-export function Connexion({ inscription }: { inscription: boolean }) {
+export function Connexion({
+  inscription = false,
+  titre = 'Ma compta',
+  suite = () => window.location.assign('/'),
+  pied,
+}: {
+  /** Proposer de créer un compte. */
+  inscription?: boolean;
+  titre?: string;
+  /** Une fois connecté. Rechargement complet : la page est servie avec la nouvelle session. */
+  suite?: () => void;
+  pied?: ReactNode;
+}) {
   const [etape, setEtape] = useState<'motDePasse' | 'code'>('motDePasse');
   const [identifiant, setIdentifiant] = useState('');
   const [motDePasse, setMotDePasse] = useState('');
@@ -30,8 +43,7 @@ export function Connexion({ inscription }: { inscription: boolean }) {
         setEnvoi(false);
         return;
       }
-      // rechargement complet : la page suivante est servie avec la nouvelle session
-      window.location.assign('/');
+      suite();
     } catch (e) {
       setErreur(message(e));
       setEnvoi(false);
@@ -89,7 +101,7 @@ export function Connexion({ inscription }: { inscription: boolean }) {
   }
 
   return (
-    <PageMenthe titre="Ma compta">
+    <PageMenthe titre={titre}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -134,6 +146,7 @@ export function Connexion({ inscription }: { inscription: boolean }) {
             <Link href="/inscription">Créer un compte</Link>
           </p>
         )}
+        {pied}
       </form>
     </PageMenthe>
   );

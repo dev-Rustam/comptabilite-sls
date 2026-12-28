@@ -1,4 +1,5 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { InvitationsService } from '../cabinet/invitations.service';
 import { DepotsService } from '../depots/depots.service';
 import { Journal } from '../securite/journal.service';
 import { Sessions } from '../securite/sessions.service';
@@ -13,6 +14,8 @@ export interface BilanMenage {
   journal: number;
   /** Liens de dépôt éteints depuis un mois. */
   liens: number;
+  /** Invitations finies depuis un mois. */
+  invitations: number;
 }
 
 /**
@@ -29,6 +32,7 @@ export class EntretienService implements OnApplicationBootstrap {
     private readonly sessions: Sessions,
     private readonly journal: Journal,
     private readonly depots: DepotsService,
+    private readonly invitations: InvitationsService,
     private readonly taches: Taches,
   ) {}
 
@@ -45,10 +49,11 @@ export class EntretienService implements OnApplicationBootstrap {
       sessions: await this.sessions.purger(maintenant),
       journal: await this.journal.purger(maintenant),
       liens: await this.depots.purger(maintenant),
+      invitations: await this.invitations.purger(maintenant),
     };
-    if (bilan.sessions || bilan.journal || bilan.liens) {
+    if (bilan.sessions || bilan.journal || bilan.liens || bilan.invitations) {
       this.console.log(
-        `Ménage : ${bilan.sessions} session(s) expirée(s), ${bilan.journal} ligne(s) de journal et ${bilan.liens} lien(s) de dépôt effacés`,
+        `Ménage : ${bilan.sessions} session(s) expirée(s), ${bilan.journal} ligne(s) de journal, ${bilan.liens} lien(s) de dépôt et ${bilan.invitations} invitation(s) effacés`,
       );
     }
     return bilan;

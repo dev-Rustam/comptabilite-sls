@@ -77,6 +77,11 @@ export function Cadre({ children }: { children: ReactNode }) {
                   Super admin
                 </Link>
               )}
+              {moi.role === 'comptable' && (
+                <Link href="/cabinet" className="mr-1.5 font-medium">
+                  Mes clients
+                </Link>
+              )}
               {moi.role === 'admintest' && <Badge className="mr-1.5">Administrateur test</Badge>}
               <Select
                 aria-label="Société"

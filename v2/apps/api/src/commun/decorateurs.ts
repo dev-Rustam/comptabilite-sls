@@ -4,6 +4,7 @@ import type { Compte, ContexteRequete, RequeteCompta } from './requete';
 export const CLE_PUBLIC = 'compta:public';
 export const CLE_SUPER = 'compta:super';
 export const CLE_ADMIN = 'compta:administrateur';
+export const CLE_CABINET = 'compta:cabinet';
 export const CLE_COMPTE = 'compta:reglage-du-compte';
 export const CLE_SANS_DEBIT = 'compta:sans-debit';
 export const CLE_CALCUL = 'compta:calcul';
@@ -22,6 +23,9 @@ export const SuperAdmin = (message?: string): MethodDecorator & ClassDecorator =
 /** Route réservée aux administrateurs : super administrateurs et administrateurs test. */
 export const Administrateur = (message?: string): MethodDecorator & ClassDecorator =>
   SetMetadata(CLE_ADMIN, message ?? true);
+
+/** Route réservée aux comptables : la liste de leurs clients et leurs invitations. */
+export const Cabinet = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_CABINET, true);
 
 /**
  * Réglage de son propre compte (double authentification, mot de passe,

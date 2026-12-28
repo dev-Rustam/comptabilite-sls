@@ -84,7 +84,7 @@ test('le super admin se sépare du compte « admin », retrouve tout, et « admi
     await ecran.getByLabel('Mot de passe').fill(MOT_DE_PASSE);
     await ecran.getByRole('button', { name: 'Se connecter' }).click();
     await expect(ecran).toHaveURL(/\/admin$/);
-    await expect(ecran.getByTestId('compte-admin')).toContainText(mailChef);
+    await expect(ecran.getByTestId('compte-espace')).toContainText(mailChef);
     await expect(ecran.getByTestId('conseil-double-auth')).toBeVisible();
     const comptesAvant = await tuile(ecran, 'Comptes');
     const actives = await tuile(ecran, 'Sociétés actives');
