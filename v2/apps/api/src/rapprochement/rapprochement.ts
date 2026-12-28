@@ -1,4 +1,10 @@
-import type { Dossier, LigneBanque, Modification, Piece } from '@compta/engine';
+import {
+  type Dossier,
+  type LigneBanque,
+  type Modification,
+  type Piece,
+  payeParPersonne,
+} from '@compta/engine';
 
 /**
  * Rapprochement automatique fait par le serveur : il fait concorder les
@@ -97,6 +103,8 @@ export function rapprocher(d: Dossier): { modifications: Modification[]; rattach
   const modifications: Modification[] = [];
   let n = 0;
   for (const p of d.pieces) {
+    // ajouté par la v2 : payé par quelqu'un avec son argent, il n'est dans aucun relevé
+    if (payeParPersonne(p)) continue;
     if (p.bankId || p.sens === 'vente' || !(p.status === 'lue' || p.status === 'a_saisir'))
       continue;
     const C: { bid: string; sc: number }[] = [];

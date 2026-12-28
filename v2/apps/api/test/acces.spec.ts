@@ -54,6 +54,9 @@ const PUBLIQUES = [
   'POST /auth/connexion',
   'POST /auth/code',
   'POST /auth/inscription',
+  // le jeton d'un lien temporaire donne le seul droit de déposer : vérifié dans `depots.spec.ts`
+  'GET /depot',
+  'POST /depot',
 ];
 /** Réservées aux super administrateurs. */
 const SUPER_ADMIN = [
@@ -103,6 +106,7 @@ const LECTURE = [
   'GET /societes/:societeId/ia',
   'GET /societes/:societeId/ocr/:fileId',
   'GET /societes/:societeId/qonto',
+  'GET /societes/:societeId/liens-depot',
 ];
 /** Écriture dans une société : interdite à un compte en lecture seule. */
 const ECRITURE = [
@@ -128,6 +132,8 @@ const ECRITURE = [
   'PUT /societes/:societeId/qonto/cle',
   'DELETE /societes/:societeId/qonto/cle',
   'POST /societes/:societeId/qonto/tester',
+  'POST /societes/:societeId/liens-depot',
+  'DELETE /societes/:societeId/liens-depot/:id',
 ];
 
 const ADMIN_TEST_B = 'administrateur test de B';
@@ -328,7 +334,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
     expect(ECRITURE.filter((nom) => nom.startsWith('GET '))).toEqual([]);
   });
 
-  it('sans connexion : rien, sauf les cinq routes publiques', async () => {
+  it('sans connexion : rien, sauf les sept routes publiques', async () => {
     const avant = await etat();
     const fauxJeton = appli.visiteur('203.0.113.18');
     fauxJeton.jeton = 'jeton-invente-0123456789abcdefghij';
@@ -359,6 +365,8 @@ describe('contrôle d’accès sur toutes les routes', () => {
       'POST /auth/connexion': 401,
       'POST /auth/code': 401,
       'POST /auth/inscription': 400,
+      'GET /depot': 410,
+      'POST /depot': 400,
     });
     expect(await etat()).toEqual(avant);
   });
@@ -385,7 +393,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
   it('un compte d’une autre société ne lit et n’écrit rien, sur aucune route d’une société', async () => {
     const avant = await etat();
     const visees = de([...LECTURE, ...ECRITURE]);
-    expect(visees.length).toBe(37);
+    expect(visees.length).toBe(40);
     for (const { nom, visiteur } of voisins) {
       for (const route of visees) {
         const r = await essai(visiteur, route, a);

@@ -128,7 +128,7 @@ const FENETRES: readonly (readonly [
   ['Achats et imports', '', ['Nouvel achat', 'Modifier']],
   ['Stock', '', ['Nouveau produit', 'Modifier']],
   ['Banque', '', ['Ventiler']],
-  ['Justificatifs', '', ['Corriger']],
+  ['Justificatifs', '', ['Créer un lien de 24 h', 'Corriger']],
   // un contrôle s'ouvre sur ses éléments (le texte de la ligne porte leur nombre)
   ['Justificatifs', 'À vérifier', [/dépenses? sans facture/]],
   [

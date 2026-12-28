@@ -15,6 +15,7 @@ import {
   messagesFrais,
   montantsNote,
   noteDepuis,
+  payeParSociete,
   numeroCompte,
   personnesEntreprise,
   texteCompte,
@@ -23,6 +24,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ChoixCompte } from '@/components/choix-compte';
 import { BoutonSupprimer, Etiquette, Grille } from '@/components/outils';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
 import { CHAMP, Checkbox, Input, Select } from '@/components/ui/input';
@@ -235,6 +237,33 @@ export function LienNotesFrais() {
     <Link href={adressePage(societeId, 'social')} onClick={() => choisir('frais')}>
       Voir les notes de frais
     </Link>
+  );
+}
+
+/** Un justificatif envoyé par un lien et payé par la personne : la note est à valider. */
+export function BlocFraisAValider({ piece: p }: { piece: Piece }) {
+  const { moi, valider } = useDossier();
+  const [ouverte, setOuverte] = useState(false);
+  return (
+    <div className="mt-3 mb-4 text-sm" data-testid="frais-a-valider">
+      <p className="mt-0 mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span>
+          <b>{p.depot?.qui.nom}</b> dit avoir payé avec son argent.
+        </span>
+        <Badge variant="no">Note de frais à valider</Badge>
+      </p>
+      {!moi.lecture && (
+        <span className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => setOuverte(true)}>
+            Valider la note
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void valider(payeParSociete(p))}>
+            Payé par la société
+          </Button>
+        </span>
+      )}
+      {ouverte && <FenetreNoteFrais piece={p} fermer={() => setOuverte(false)} />}
+    </div>
   );
 }
 

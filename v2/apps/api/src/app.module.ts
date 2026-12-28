@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module';
 import { CalculsModule } from './calculs/calculs.module';
 import { CommunModule } from './commun/commun.module';
 import { ConfigurationModule } from './config/configuration';
+import { DepotsModule } from './depots/depots.module';
 import { DossierModule } from './dossier/dossier.module';
 import { EntretienModule } from './entretien/entretien.module';
 import { FichiersModule } from './fichiers/fichiers.module';
@@ -35,6 +36,7 @@ import { TachesModule } from './taches/taches.module';
     LectureModule,
     RapprochementModule,
     QontoModule,
+    DepotsModule,
     EntretienModule,
   ],
 })

@@ -9,9 +9,12 @@ import {
   cibleVentilation,
   creerAchatVentile,
   dansOnglet,
+  ecartDepot,
   estAvoir,
   etatHorsBanque,
+  fraisAValider,
   payable,
+  phraseDepot,
   proposerCompteAchat,
   reglementPiece,
   retirerPiece,
@@ -28,7 +31,7 @@ import { EditeurVentilation } from '@/components/boite/ventilation';
 import { Visionneuse } from '@/components/boite/visionneuse';
 import { VentilationAchat } from '@/components/ecrans/achats/detail-achat';
 import { VentilationBanque } from '@/components/ecrans/banque/ventilation-banque';
-import { BlocNoteFrais, FenetreNoteFrais } from '@/components/note-frais';
+import { BlocFraisAValider, BlocNoteFrais, FenetreNoteFrais } from '@/components/note-frais';
 import { BoutonSupprimer } from '@/components/outils';
 import { adresseFichier } from '@/lib/client/api';
 import { BlocReglement, FenetrePaiementsPiece } from '@/components/reglement';
@@ -72,6 +75,7 @@ function ReglementPiece({ piece: p }: { piece: Piece }) {
   if (p.status === 'lue' && estAvoir(p) && (!p.bankId || achat?.avoir))
     return <BlocAvoir piece={p} />;
   if (achat?.avance) return <BlocNoteFrais achat={achat} />;
+  if (fraisAValider(d, p)) return <BlocFraisAValider piece={p} />;
   const R = reglementPiece(d, p);
   if (!R.lignes.length && etatHorsBanque(d, p)) return <BlocAnnulee piece={p} />;
   if (!R.lignes.length && !payable(p)) return null;
@@ -95,7 +99,14 @@ function ReglementPiece({ piece: p }: { piece: Piece }) {
 }
 
 function VentilationPiece({ piece, cible }: { piece: Piece; cible: CibleVentilation | null }) {
-  const { societeId } = useDossier();
+  const { societeId, d } = useDossier();
+  if (fraisAValider(d, piece)) {
+    return (
+      <p className="aide mt-5" data-testid="sans-ventilation">
+        La dépense sera comptée quand tu valideras la note de frais.
+      </p>
+    );
+  }
   if (!cible) {
     return (
       <p className="aide mt-5" data-testid="sans-ventilation">
@@ -161,6 +172,11 @@ export function DetailPiece({
         />
       }
     >
+      {p.depot && (
+        <p className="aide mt-0" data-testid="depot-par-lien">
+          {[phraseDepot(p), ecartDepot(p)].filter(Boolean).join(' · ')}
+        </p>
+      )}
       <ReglementPiece piece={p} />
       <FormulairePiece
         key={JSON.stringify([

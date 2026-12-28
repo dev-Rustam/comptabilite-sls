@@ -13,6 +13,7 @@ import {
   lignesBanqueAVentiler,
   num,
   payable,
+  phraseDepot,
   phraseLecture,
   rattacherPiece,
   resumeVentilation,
@@ -46,6 +47,7 @@ import { Controles } from './controles';
 import { ACCEPTE_JUSTIFICATIFS, useDepot } from './depot';
 import { DetailPiece } from './detail-piece';
 import { FenetrePiece } from './fenetre-piece';
+import { FenetreLienDepot } from './lien-depot';
 
 /** Le compte où va un justificatif : celui de son achat ou de son paiement (vide s'il n'est pas encore rangé). */
 function comptePiece(d: Dossier, p: Piece, aujourdhui: string): string {
@@ -123,7 +125,7 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
             suivi: suiviPiece(p),
             adresse,
             cases: [
-              [p.name, l.lecture].filter(Boolean).join(' '),
+              [p.name, l.lecture, phraseDepot(p)].filter(Boolean).join(' '),
               l.etat ? l.etat.texte : [l.fournisseur, l.numero].filter(Boolean).join(' '),
               l.date,
               comptePiece(d, p, aujourdhui),
@@ -139,6 +141,9 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
                 </Link>
                 {l.lecture && (
                   <span className="text-muted-foreground block text-xs">{l.lecture}</span>
+                )}
+                {p.depot && (
+                  <span className="text-muted-foreground block text-xs">{phraseDepot(p)}</span>
                 )}
               </span>,
               l.etat ? (
@@ -307,6 +312,8 @@ function VentesEtEncaissements() {
 
 /** La part des dépenses qui ont leur facture, le dépôt, et les factures déposées. */
 function Deposees({ E, ia }: { E: EcranPieces; ia: boolean }) {
+  const { moi } = useDossier();
+  const [lien, setLien] = useState(false);
   const { enCours, deposer } = useDepot();
   const [survol, setSurvol] = useState(false);
   return (
@@ -381,6 +388,15 @@ function Deposees({ E, ia }: { E: EcranPieces; ia: boolean }) {
           </span>
         </label>
       </div>
+      {!moi.lecture && (
+        <p className="mt-3.5 mb-0 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+          Un salarié en déplacement ?
+          <Button size="sm" variant="outline" onClick={() => setLien(true)}>
+            Créer un lien de 24 h
+          </Button>
+        </p>
+      )}
+      {lien && <FenetreLienDepot fermer={() => setLien(false)} />}
       <h2 className="mt-7">Factures déposées</h2>
       <FacturesDeposees lignes={E.pieces} ia={ia} />
       <p className="note">

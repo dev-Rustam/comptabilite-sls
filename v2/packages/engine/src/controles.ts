@@ -4,6 +4,7 @@
  * nombres sont ceux de `controlesDetailles`).
  */
 import { frDate } from './dates';
+import { ecartDepot, phraseDepot } from './depot-lien';
 import { payT } from './ecritures';
 import { encaissementsFacture, reglementVente } from './reglements-ventes';
 import { supprimer, type Collection, type ResultatSaisie } from './modifications';
@@ -60,6 +61,12 @@ export const EXPLICATIONS: Readonly<Record<CleControle, { probleme: string; fair
     faire:
       "Vérifie sur ton relevé. Si c'est la même opération, supprime celle en trop. Si ce sont deux vrais paiements, il n'y a rien à faire.",
   },
+  'frais-a-valider': {
+    probleme:
+      'Quelqu’un a payé ces dépenses avec son argent et a envoyé le justificatif par un lien.',
+    faire:
+      'Vérifie le ticket et le montant, puis valide : la note de frais est créée et la somme est due à cette personne.',
+  },
   'pieces-doubles': {
     probleme:
       'Ces factures ont le même fournisseur et le même numéro : elle a été déposée deux fois.',
@@ -97,6 +104,7 @@ const COLLECTIONS: Readonly<Record<CleControle, ElementControle['collection']>> 
   'sans-facture': 'banque',
   'non-classees': 'banque',
   'sans-paiement': 'pieces',
+  'frais-a-valider': 'pieces',
   'a-saisir': 'pieces',
   'achats-impayes': 'achats',
   'ventes-sans-encaissement': 'factures',
@@ -154,6 +162,8 @@ export function elementsControle(
           p.numero ? 'n° ' + p.numero : '',
           p.fournisseur ? p.name : '',
           c.cle === 'a-saisir' && (p.err || 'montant à compléter'),
+          c.cle === 'frais-a-valider' && phraseDepot(p),
+          c.cle === 'frais-a-valider' && ecartDepot(p),
           c.cle === 'pieces-doubles' &&
             (b ? 'reliée au paiement du ' + frDate(b.date) : 'sans paiement'),
         ),

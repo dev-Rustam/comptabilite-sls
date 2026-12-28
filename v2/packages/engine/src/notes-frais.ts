@@ -59,7 +59,8 @@ export const messagesFrais = {
 export const clePersonne = (p: Personne): string =>
   `${p.genre}:${p.genre === 'salarie' && p.id ? p.id : cleTiers(p.nom)}`;
 
-const memeNom = (a: string, b: string): boolean => {
+/** Deux façons d'écrire le même nom, dans un ordre ou dans l'autre. */
+export const memeNom = (a: string, b: string): boolean => {
   const mots = (t: string): string => cleTiers(t).split(' ').sort().join(' ');
   return !!mots(a) && mots(a) === mots(b);
 };
@@ -171,10 +172,10 @@ export function noteDepuis(
   const t = buyT(achat);
   const deja = !!a?.avance;
   return {
-    personne: a?.avance ?? null,
+    personne: a?.avance ?? p?.depot?.qui ?? null,
     date: achat.date || aujourdhui,
     fournisseur: achat.fournisseur ?? '',
-    libelle: achat.libelle ?? '',
+    libelle: a ? (achat.libelle ?? '') : (p?.depot?.motif ?? achat.libelle ?? ''),
     compte: a ? (ventilationAchat(a)[0]?.compte ?? '') : compteReconnu(d, achat),
     ttc: (a ? t.paye : r2(num(p?.ttc))) || '',
     // une note comptée sans TVA garde celle lue sur la facture, au cas où elle serait récupérable

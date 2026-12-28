@@ -19,6 +19,7 @@ export * from './controles';
 export * from './conventions';
 export * from './dates';
 export * from './depart';
+export * from './depot-lien';
 export * from './documents';
 export * from './dossier-fiscal';
 export * from './dsn';

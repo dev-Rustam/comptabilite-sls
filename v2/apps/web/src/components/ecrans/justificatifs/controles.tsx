@@ -13,6 +13,7 @@ import {
   etatAvoir,
   EXPLICATIONS,
   messagesControles,
+  payeParSociete,
   retirerPiece,
   supprimerDoublon,
   textesPieces,
@@ -163,6 +164,22 @@ function BoutonsCorrection({
           C&apos;est un avoir
         </Button>,
         bouton('piece', 'Corriger', true),
+      ];
+    }
+    case 'frais-a-valider': {
+      const p = d.pieces.find((x) => x.id === e.id);
+      if (!p) return null;
+      return [
+        bouton('note', 'Valider la note'),
+        bouton('piece', 'Corriger', true),
+        <Button
+          key="societe"
+          size="sm"
+          variant="outline"
+          onClick={() => void valider(payeParSociete(p))}
+        >
+          Payé par la société
+        </Button>,
       ];
     }
     case 'a-saisir':

@@ -28,8 +28,8 @@ import {
   type Modification,
   type ResultatSaisie,
 } from './modifications';
-import { estAvoir, facturesAnnulees, sansPaiementAttendu } from './nature-piece';
-import { num, type Nombre } from './nombres';
+import { estAvoir, facturesAnnulees, payeParPersonne, sansPaiementAttendu } from './nature-piece';
+import { num, r2, type Nombre } from './nombres';
 import {
   etiquetteReglement,
   paiementsDepuis,
@@ -156,6 +156,25 @@ export const nouvellePiece = (
 });
 
 /**
+ * La lecture d'un document envoyé par un lien : ce qui n'a pas pu être lu est
+ * complété par ce que la personne a tapé (v2). Sans date lue, celle du dépôt
+ * évite de le rattacher à un vieux paiement du même montant.
+ */
+export function avecDepot(p: Piece, r: LecturePiece): LecturePiece {
+  if (!p.depot || r.status === 'lue') return r;
+  return {
+    ...r,
+    status: 'lue',
+    err: '',
+    sens: r.sens || 'achat',
+    ttc: r2(num(p.depot.ttc)),
+    date: r.date || p.ajoute || '',
+    par: r.par || 'la personne qui l’a déposé',
+    fiable: false,
+  };
+}
+
+/**
  * Après la lecture d'un justificatif déposé, le paiement auquel le rattacher :
  * celui depuis lequel il a été déposé, sinon celui que l'IA a reconnu (s'il
  * n'a pas déjà de justificatif), sinon celui retrouvé par le rapprochement.
@@ -168,6 +187,7 @@ export function paiementApresLecture(
   bankId?: string | null,
 ): LigneBanque | null {
   if (bankId) return d.banque.find((x) => x.id === bankId) ?? null;
+  if (payeParPersonne(p)) return null;
   const iaB = p.iaPaiement ? d.banque.find((x) => x.id === p.iaPaiement && !x.justif) : null;
   return iaB || matchBank(d, p);
 }
@@ -335,6 +355,7 @@ export function ecranPieces(d: Dossier, y: number, aujourdhui: string): EcranPie
           p.status === 'lue' &&
           !p.achatId &&
           p.sens !== 'vente' &&
+          !payeParPersonne(p) &&
           !estAvoir(p) &&
           !annulees.has(p.id),
         relire: p.status !== 'a_lire',
@@ -527,10 +548,11 @@ export function apresLectureIa(
  * ou que le rapprochement retrouve.
  */
 export function apresRelecture(d: Dossier, p: Piece, r: LecturePiece): ResultatSaisie {
+  r = avecDepot(p, r);
   const modifications: Modification[] = [modifier('pieces', p.id, r)];
   const np: Piece = { ...p, ...r };
   let message = r.status === 'lue' ? 'Document relu' : String(r.err);
-  if (!p.bankId) {
+  if (!p.bankId && !payeParPersonne(p)) {
     const b =
       (r.iaPaiement && d.banque.find((x) => x.id === r.iaPaiement && !x.justif)) ||
       matchBank(d, np);
@@ -639,11 +661,12 @@ export function apresDepot(
   r: LecturePiece,
   bankId?: string | null,
 ): { modifications: Modification[]; lue: boolean; rattachee: boolean } {
-  const np: Piece = { ...p, ...r };
-  const modifications: Modification[] = [modifier('pieces', p.id, r)];
+  const lu = avecDepot(p, r);
+  const np: Piece = { ...p, ...lu };
+  const modifications: Modification[] = [modifier('pieces', p.id, lu)];
   // un avoir n'est payé par aucune dépense : son remboursement se confirme à la main (v2)
   const paiement = estAvoir(np) && !bankId ? null : paiementApresLecture(d, np, bankId);
   const R = rattachementApresLecture(d, np, paiement, !!bankId);
   if (R) modifications.push(...R.modifications);
-  return { modifications, lue: r.status === 'lue', rattachee: !!R };
+  return { modifications, lue: lu.status === 'lue', rattachee: !!R };
 }

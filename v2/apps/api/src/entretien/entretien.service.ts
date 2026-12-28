@@ -1,4 +1,5 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { DepotsService } from '../depots/depots.service';
 import { Journal } from '../securite/journal.service';
 import { Sessions } from '../securite/sessions.service';
 import { Taches } from '../taches/taches';
@@ -10,6 +11,8 @@ export interface BilanMenage {
   sessions: number;
   /** Lignes du journal effacées (plus vieilles que la durée de garde). */
   journal: number;
+  /** Liens de dépôt éteints depuis un mois. */
+  liens: number;
 }
 
 /**
@@ -25,6 +28,7 @@ export class EntretienService implements OnApplicationBootstrap {
   constructor(
     private readonly sessions: Sessions,
     private readonly journal: Journal,
+    private readonly depots: DepotsService,
     private readonly taches: Taches,
   ) {}
 
@@ -40,10 +44,11 @@ export class EntretienService implements OnApplicationBootstrap {
     const bilan = {
       sessions: await this.sessions.purger(maintenant),
       journal: await this.journal.purger(maintenant),
+      liens: await this.depots.purger(maintenant),
     };
-    if (bilan.sessions || bilan.journal) {
+    if (bilan.sessions || bilan.journal || bilan.liens) {
       this.console.log(
-        `Ménage : ${bilan.sessions} session(s) expirée(s), ${bilan.journal} ligne(s) de journal effacée(s)`,
+        `Ménage : ${bilan.sessions} session(s) expirée(s), ${bilan.journal} ligne(s) de journal et ${bilan.liens} lien(s) de dépôt effacés`,
       );
     }
     return bilan;
