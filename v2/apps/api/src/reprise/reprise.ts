@@ -831,8 +831,8 @@ export class Reprise {
     const parRole = { superadmin: 0, client: 0, comptable: 0 };
     for (const c of comptes) {
       const role = nomRole(c.role);
-      // (la v1 n'a pas d'administrateur test)
-      if (role !== 'admintest') parRole[role]++;
+      // (la v1 n'a ni administrateur test, ni collaborateur)
+      if (role !== 'admintest' && role !== 'collaborateur') parRole[role]++;
     }
     const de = (action: ActionCompte): string[] =>
       plan.comptes.filter((p) => p.action === action).map((p) => p.v1.identifiant);

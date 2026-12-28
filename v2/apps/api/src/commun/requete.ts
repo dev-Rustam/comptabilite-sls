@@ -15,10 +15,13 @@ export interface Compte {
   /** Sociétés autorisées ; `null` pour un super administrateur, qui les voit toutes. */
   societes: string[] | null;
   /**
-   * Les autorisations choisies par le comptable, société par société. Une société absente de cette
-   * liste est ouverte en entier.
+   * Les autorisations, société par société : choisies par le comptable pour un client ou un
+   * collaborateur, par le client pour un sous-compte. Une société absente de cette liste est ouverte
+   * en entier.
    */
   droits: Readonly<Record<string, Droits>>;
+  /** Le nom de la personne qui a donné l'accès, pour un sous-compte ou un collaborateur. */
+  donnePar: Readonly<Record<string, string>>;
 }
 
 /** Ce que la garde d'entrée attache à chaque requête. */
@@ -52,6 +55,10 @@ export const estAdministrateur = (c: Pick<Compte, 'role'> | undefined): boolean 
 export const estComptable = (c: Pick<Compte, 'role'> | undefined): boolean =>
   c?.role === 'COMPTABLE';
 
+/** Un comptable, ou un collaborateur de son cabinet. */
+export const estDuCabinet = (c: Pick<Compte, 'role'> | undefined): boolean =>
+  estComptable(c) || c?.role === 'COLLABORATEUR';
+
 /** Ce compte a-t-il le droit d'ouvrir cette société ? */
 export const peutVoir = (c: Compte | undefined, societeId: string): boolean =>
   !!c && (estSuper(c) || (c.societes ?? []).includes(societeId));
@@ -63,12 +70,13 @@ export const droitsSur = (c: Compte, societeId: string): Droits | null =>
 /** Identifiant d'une société : `main` pour la première, sinon des lettres et des chiffres (comme en v1). */
 export const ID_SOCIETE = /^(main|[a-z0-9]{6,24})$/;
 
-/** Les rôles écrits comme en v1, plus `admintest` (v2). */
+/** Les rôles écrits comme en v1, plus `admintest` et `collaborateur` (v2). */
 const NOMS_ROLES = {
   SUPERADMIN: 'superadmin',
   CLIENT: 'client',
   COMPTABLE: 'comptable',
   ADMIN_TEST: 'admintest',
+  COLLABORATEUR: 'collaborateur',
 } as const satisfies Record<Role, string>;
 export type NomRole = (typeof NOMS_ROLES)[Role];
 

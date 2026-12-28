@@ -1,8 +1,8 @@
-import { type Controle, type Droits, accueil, checks } from '@compta/engine';
+import { type Controle, type Droits, type Rubrique, accueil, checks, permet } from '@compta/engine';
 import { Injectable } from '@nestjs/common';
-import { interdit, invalide, introuvable } from '../commun/erreurs';
+import { interdit, invalide } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
-import type { Compte, ContexteRequete } from '../commun/requete';
+import { type Compte, type ContexteRequete, estComptable } from '../commun/requete';
 import { DossierService } from '../dossier/dossier.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
@@ -10,7 +10,7 @@ import { Journal } from '../securite/journal.service';
 import { SocietesService } from '../societes/societes.service';
 import { AutorisationsService, droitsEnBase } from './autorisations.service';
 import { InvitationsService, type VueInvitation, vueInvitation } from './invitations.service';
-import { rattacher } from './rattachement';
+import { nomDuCompte, rattacher } from './rattachement';
 
 /** Garde-fou contre un compte qui créerait des dossiers sans fin. */
 export const CLIENTS_MAX = 200;
@@ -21,7 +21,6 @@ export const MESSAGES_CABINET = {
   deja: (nom: string) => `Tu as déjà un client avec ce SIRET : ${nom}.`,
   trop: `${CLIENTS_MAX} clients au maximum par comptable.`,
   titulaire: 'Tu n’es pas le comptable de cette société : demande à l’administrateur du logiciel.',
-  acces: 'Ce compte n’ouvre pas cette société.',
 } as const;
 
 /** Un client dans la liste de son comptable. */
@@ -40,6 +39,10 @@ export interface ClientCabinet {
     derniere: string;
     /** Ce qu'il peut ouvrir ; `null` : tout. */
     droits: Droits | null;
+    /** Son accès est suspendu. */
+    bloque: boolean;
+    /** Sous-compte : le nom du client qui l'a ouvert, et qui choisit ce qu'il ouvre. */
+    donnePar?: string;
   }[];
   /** Les invitations envoyées pour ce dossier, pas encore utilisées. */
   invitations: VueInvitation[];
@@ -54,11 +57,20 @@ export interface Cabinet {
 /** Ce qui demande un geste chez un client. */
 export interface EtatClient {
   annee: number;
-  /** La TVA du trimestre en cours, comme sur l'accueil du dossier. */
-  tva: { titre: string; montant: number; echeance: string };
+  /** La TVA du trimestre en cours, comme sur l'accueil du dossier ; `null` : pas pour ce compte. */
+  tva: { titre: string; montant: number; echeance: string } | null;
   /** Les contrôles du dossier, les plus graves d'abord, avec l'onglet où les régler. */
   points: Pick<Controle, 'lvl' | 'txt' | 'go' | 'n'>[];
 }
+
+/** La rubrique où se règle chaque point. */
+const RUBRIQUE_POINT: Readonly<Record<Controle['go'], Rubrique>> = {
+  pieces: 'justificatifs',
+  banque: 'banque',
+  achats: 'achats',
+  ventes: 'ventes',
+  paie: 'bulletins',
+};
 
 const nomSociete = (s: { nom: string | null; nomProvisoire: string | null }): string =>
   s.nom || s.nomProvisoire || 'Société sans nom';
@@ -77,7 +89,9 @@ export class CabinetService {
     private readonly horloge: Horloge,
   ) {}
 
+  /** Les clients du comptable. Un collaborateur lit les siens, sans les comptes ni les invitations. */
   async lire(compte: Compte): Promise<Cabinet> {
+    const gere = estComptable(compte);
     const attente = {
       where: { comptableId: compte.id, role: 'CLIENT' as const, ...this.invitations.enAttente() },
       orderBy: { creeLe: 'desc' as const },
@@ -96,6 +110,8 @@ export class CabinetService {
             where: { utilisateur: { role: 'CLIENT' } },
             select: {
               droits: true,
+              bloqueLe: true,
+              donnePar: { select: { utilisateur: { select: { nom: true, identifiant: true } } } },
               utilisateur: {
                 select: { id: true, identifiant: true, nom: true, derniereConnexion: true },
               },
@@ -117,13 +133,15 @@ export class CabinetService {
           siret: s.siret ?? '',
           ville: s.ville ?? '',
           titulaire: s.rattachement?.comptableId === compte.id,
-          comptes: s.acces
-            .map(({ utilisateur: u, droits }) => ({
+          comptes: (gere ? s.acces : [])
+            .map(({ utilisateur: u, droits, bloqueLe, donnePar }) => ({
               id: u.id,
               login: u.identifiant,
               nom: u.nom,
               derniere: u.derniereConnexion?.toISOString() ?? '',
               droits: droitsEnBase(droits),
+              bloque: !!bloqueLe,
+              ...(donnePar ? { donnePar: nomDuCompte(donnePar.utilisateur) } : {}),
             }))
             .sort((a, b) => a.login.localeCompare(b.login)),
           invitations: s.invitations.map(vueInvitation),
@@ -133,8 +151,19 @@ export class CabinetService {
     };
   }
 
-  /** Ce qui manque chez un client. Gardé sous le numéro de version du dossier, pour la journée. */
-  async etat(societeId: string): Promise<EtatClient> {
+  /** Ce qui manque chez un client, dans les seules rubriques ouvertes à ce compte. */
+  async etat(societeId: string, droits: Droits | null): Promise<EtatClient> {
+    const etat = await this.etatComplet(societeId);
+    if (!droits) return etat;
+    return {
+      ...etat,
+      tva: permet(droits, 'accueil', 'voir') ? etat.tva : null,
+      points: etat.points.filter((p) => permet(droits, RUBRIQUE_POINT[p.go], 'voir')),
+    };
+  }
+
+  /** Gardé sous le numéro de version du dossier, pour la journée. */
+  private async etatComplet(societeId: string): Promise<EtatClient> {
     const jour = this.horloge.aujourdhui();
     const version = await this.dossiers.version(societeId);
     const cle = `compta:etat-client:${societeId}:${version}:${jour}`;
@@ -215,47 +244,22 @@ export class CabinetService {
     return this.invitations.arreter(id, { comptableId: compte.id }, compte, origine);
   }
 
-  /** Choisit ce qu'un client peut ouvrir. Réservé au comptable de la société. */
-  async autoriser(
+  /** Choisit ce qu'un client peut ouvrir, ou bloque son accès. Réservé au comptable de la société. */
+  async reglerAcces(
     societeId: string,
     utilisateurId: string,
-    droits: Droits,
+    { droits, bloque }: { droits?: Droits | undefined; bloque?: boolean | undefined },
     compte: Compte,
     origine: ContexteRequete,
   ): Promise<void> {
     await this.exigerTitulaire(societeId, compte);
-    await this.autorisations.changer(societeId, utilisateurId, droits, compte, origine);
+    if (droits) await this.autorisations.changer(societeId, utilisateurId, droits, compte, origine);
+    if (bloque !== undefined)
+      await this.autorisations.bloquer(societeId, utilisateurId, bloque, {}, compte, origine);
   }
 
   private async exigerTitulaire(societeId: string, compte: Compte): Promise<void> {
     const r = await this.prisma.rattachement.findUnique({ where: { societeId } });
     if (r?.comptableId !== compte.id) throw interdit(MESSAGES_CABINET.titulaire);
-  }
-
-  /** Retire à un compte client l'accès à un dossier. Le compte et le dossier restent. */
-  async retirerAcces(
-    societeId: string,
-    utilisateurId: string,
-    compte: Compte,
-    origine: ContexteRequete,
-  ): Promise<void> {
-    await this.exigerTitulaire(societeId, compte);
-    const acces = await this.prisma.accesSociete.findFirst({
-      where: { societeId, utilisateurId, utilisateur: { role: 'CLIENT' } },
-      select: { utilisateur: { select: { identifiant: true } } },
-    });
-    if (!acces) throw introuvable(MESSAGES_CABINET.acces);
-    await this.prisma.accesSociete.deleteMany({ where: { societeId, utilisateurId } });
-    await this.journal.noter(
-      {
-        type: 'compte',
-        motif: 'accès à une société retiré par son comptable',
-        identifiant: acces.utilisateur.identifiant,
-        utilisateurId,
-        societeId,
-        details: { par: compte.identifiant },
-      },
-      origine,
-    );
   }
 }

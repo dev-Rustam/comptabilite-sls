@@ -1,8 +1,9 @@
+import { DROITS_DE_DEPART, type Droits } from '@compta/engine';
 import { Injectable } from '@nestjs/common';
 import type { Invitation, Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { AuthService, type schemaInscription } from '../auth/auth.service';
-import { ErreurApi, MESSAGES, introuvable, invalide } from '../commun/erreurs';
+import { ErreurApi, MESSAGES, interdit, introuvable, invalide } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
 import { type Compte, type ContexteRequete, type NomRole, nomRole } from '../commun/requete';
 import { PrismaService } from '../prisma/prisma.service';
@@ -23,7 +24,12 @@ export const MESSAGES_INVITATION = {
   pourClient: 'Cette invitation est pour un client. Déconnecte-toi, puis crée un compte client.',
   pourComptable:
     'Cette invitation crée un compte comptable. Déconnecte-toi, puis crée-le avec une autre adresse e-mail.',
+  pourCollaborateur:
+    'Cette invitation crée un compte de collaborateur. Déconnecte-toi, puis crée-le avec une autre adresse e-mail.',
   choisir: 'Choisis la société à relier à ton comptable.',
+  sousCompte: 'Seul le compte principal de la société peut choisir son comptable.',
+  dejaOuverte: 'Tu ouvres déjà cette société avec ce compte.',
+  bloque: 'Ton accès à cette société est bloqué. Demande qu’on te le débloque : rien n’est effacé.',
   dejaSuivie: (societe: string, comptable: string) =>
     `${societe} a déjà un comptable : ${comptable}. Pour en changer, demande à l’administrateur du logiciel.`,
 } as const;
@@ -42,15 +48,18 @@ export interface AccueilInvitation {
   role: NomRole;
   /** Le nom écrit par celui qui invite. */
   nom: string;
-  /** Le comptable qui invite ; vide pour l'invitation d'un comptable. */
+  /** La personne qui invite ; vide pour l'invitation d'un comptable. */
   comptable: string;
+  /** Invitation d'un client pour quelqu'un de son entreprise. */
+  sousCompte: boolean;
   /** La société à ouvrir ; vide : la personne indique la sienne. */
   societe: string;
   expireLe: string;
 }
 
 type Ouverte = Invitation & {
-  comptable: { id: string; nom: string; identifiant: string; role: string } | null;
+  comptable: { nom: string; identifiant: string } | null;
+  donnePar: { nom: string; identifiant: string } | null;
   societe: { nom: string | null; nomProvisoire: string | null } | null;
 };
 
@@ -64,12 +73,13 @@ export const vueInvitation = (i: Invitation): VueInvitation => ({
 const finie = (): ErreurApi => new ErreurApi(410, 'lien', MESSAGES_INVITATION.finie);
 
 /**
- * Les liens d'invitation. Un comptable invite ses clients, un super administrateur invite un
- * comptable. La personne choisit elle-même son mot de passe : personne d'autre ne le connaît.
+ * Les liens d'invitation. Un super administrateur invite un comptable, un comptable invite ses
+ * clients et ses collaborateurs, un client invite les gens de son entreprise. La personne choisit
+ * elle-même son mot de passe : personne d'autre ne le connaît.
  *
  * Le jeton est tiré au hasard (256 bits), seule son empreinte est gardée. Le lien s'éteint au bout
- * de sept jours, quand on l'arrête, dès qu'il a servi, ou quand le comptable qui l'a créé n'est
- * plus celui de la société.
+ * de sept jours, quand on l'arrête, dès qu'il a servi, ou quand la personne qui l'a créé n'ouvre
+ * plus elle-même la société.
  */
 @Injectable()
 export class InvitationsService {
@@ -90,7 +100,11 @@ export class InvitationsService {
   // ───────────── côté comptable ou super administrateur ─────────────
 
   async creer(
-    pour: { role: 'CLIENT'; comptableId: string; societeId: string | null } | { role: 'COMPTABLE' },
+    pour:
+      | { role: 'CLIENT'; comptableId: string; societeId: string | null }
+      | { role: 'CLIENT'; donneParId: string; societeId: string; droits: Droits }
+      | { role: 'COLLABORATEUR'; comptableId: string; droits: Droits }
+      | { role: 'COMPTABLE' },
     nom: string,
     acteur: Compte,
     origine: ContexteRequete,
@@ -169,7 +183,8 @@ export class InvitationsService {
       ? await this.prisma.invitation.findFirst({
           where: { empreinte: empreinte(jeton), ...this.enAttente() },
           include: {
-            comptable: { select: { id: true, nom: true, identifiant: true, role: true } },
+            comptable: { select: { nom: true, identifiant: true } },
+            donnePar: { select: { nom: true, identifiant: true } },
             societe: { select: { nom: true, nomProvisoire: true } },
           },
         })
@@ -181,18 +196,31 @@ export class InvitationsService {
     return i;
   }
 
-  /** Le comptable qui a invité est-il toujours comptable, et toujours celui de cette société ? */
+  /** La personne qui a invité peut-elle toujours donner cet accès ? */
   private async tientEncore(
     client: PrismaService | Prisma.TransactionClient,
     i: Invitation,
   ): Promise<boolean> {
     if (i.role === 'COMPTABLE') return true;
-    if (!i.comptableId) return false;
-    if (!i.societeId) {
+    if (i.donneParId && i.societeId) {
+      // un sous-compte : par le compte principal de la société, tant qu'il l'ouvre
       return (
-        (await client.utilisateur.count({ where: { id: i.comptableId, role: 'COMPTABLE' } })) > 0
+        (await client.accesSociete.count({
+          where: {
+            societeId: i.societeId,
+            utilisateurId: i.donneParId,
+            donneParId: null,
+            bloqueLe: null,
+            utilisateur: { role: 'CLIENT', bloqueLe: null },
+          },
+        })) > 0
       );
     }
+    if (!i.comptableId) return false;
+    const comptable = await client.utilisateur.count({
+      where: { id: i.comptableId, role: 'COMPTABLE', bloqueLe: null },
+    });
+    if (!comptable || !i.societeId) return comptable > 0;
     return (
       (await client.rattachement.count({
         where: { societeId: i.societeId, comptableId: i.comptableId },
@@ -205,7 +233,8 @@ export class InvitationsService {
     return {
       role: nomRole(i.role),
       nom: i.nom,
-      comptable: i.comptable ? nomDuCompte(i.comptable) : '',
+      comptable: i.comptable || i.donnePar ? nomDuCompte((i.comptable ?? i.donnePar)!) : '',
+      sousCompte: !!i.donneParId,
       societe: this.nomSociete(i),
       expireLe: i.expireLe.toISOString(),
     };
@@ -242,11 +271,21 @@ export class InvitationsService {
     const r = await this.auth.creerCompte(
       avecSociete ? saisie : { ...saisie, societe: this.nomSociete(i), siret: '' },
       {
-        role: client ? 'CLIENT' : 'COMPTABLE',
+        role: i.role,
         avecSociete,
         relier: async (tx, u, { societe, siret }) => {
           await this.consommer(tx, i, u.identifiant);
+          if (i.role === 'COLLABORATEUR') {
+            await tx.utilisateur.update({
+              where: { id: u.id },
+              data: { cabinetId: i.comptableId, droits: i.droits ?? {} },
+            });
+          }
           if (!client) return '';
+          if (i.donneParId && i.societeId) {
+            await this.ouvrirSousCompte(tx, u.id, i);
+            return i.societeId;
+          }
           const societeId =
             i.societeId ?? (await this.societes.creer(societe, { nom: societe, siret }, tx));
           if (!i.societeId)
@@ -256,12 +295,32 @@ export class InvitationsService {
         },
         motif: (societe) =>
           client
-            ? `compte créé sur invitation de ${i.creePar} (${societe})`
-            : `compte comptable créé sur invitation de ${i.creePar}`,
+            ? `${i.donneParId ? 'sous-compte' : 'compte'} créé sur invitation de ${i.creePar} (${societe})`
+            : `compte ${nomRole(i.role)} créé sur invitation de ${i.creePar}`,
       },
       origine,
     );
     return r;
+  }
+
+  /** Ouvre la société à quelqu'un de l'entreprise, avec ce que le client a choisi pour lui. */
+  private async ouvrirSousCompte(
+    tx: Prisma.TransactionClient,
+    utilisateurId: string,
+    i: Invitation,
+  ): Promise<void> {
+    const { count } = await tx.accesSociete.createMany({
+      data: [
+        {
+          utilisateurId,
+          societeId: i.societeId ?? '',
+          donneParId: i.donneParId,
+          droits: i.droits ?? {},
+        },
+      ],
+      skipDuplicates: true,
+    });
+    if (!count) throw invalide(MESSAGES_INVITATION.dejaOuverte, 'deja');
   }
 
   /**
@@ -275,14 +334,29 @@ export class InvitationsService {
     origine: ContexteRequete,
   ): Promise<{ societe: string }> {
     const i = await this.ouverte(jeton, origine.ip);
+    if (i.role === 'COLLABORATEUR') throw invalide(MESSAGES_INVITATION.pourCollaborateur, 'role');
     if (i.role !== 'CLIENT') throw invalide(MESSAGES_INVITATION.pourComptable, 'role');
     if (compte.role !== 'CLIENT') throw invalide(MESSAGES_INVITATION.pourClient, 'role');
     const societeId = i.societeId ?? choisie;
     if (!i.societeId && !(compte.societes ?? []).includes(societeId))
       throw invalide(MESSAGES_INVITATION.choisir, 'societe');
+    if (!i.societeId && compte.donnePar[societeId])
+      throw interdit(MESSAGES_INVITATION.sousCompte, 'societe');
     await this.prisma.$transaction(async (tx) => {
       await this.consommer(tx, i, compte.identifiant);
-      if (i.societeId) {
+      // une invitation envoyée avant ne sert pas à contourner un blocage
+      const bloque = await tx.accesSociete.count({
+        where: { utilisateurId: compte.id, societeId, bloqueLe: { not: null } },
+      });
+      if (bloque) throw interdit(MESSAGES_INVITATION.bloque, 'bloque');
+      if (i.donneParId) {
+        await this.ouvrirSousCompte(tx, compte.id, i);
+      } else if (i.societeId) {
+        // invité par le comptable, un sous-compte devient un compte principal de la société
+        await tx.accesSociete.updateMany({
+          where: { utilisateurId: compte.id, societeId, donneParId: { not: null } },
+          data: { donneParId: null, droits: DROITS_DE_DEPART },
+        });
         await ouvrirAuClient(tx, compte.id, [societeId]);
       } else {
         await rattacher(tx, i.comptableId ?? '', [societeId], MESSAGES_INVITATION.dejaSuivie);

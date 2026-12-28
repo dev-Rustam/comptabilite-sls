@@ -6,7 +6,8 @@ import { useMemo, useState } from 'react';
 import { FenetreAutorisations, nomAutorisations } from '@/components/autorisations';
 import { FenetreInvitation, quand } from '@/components/liens';
 import { Liste } from '@/components/liste';
-import { BarreTitre, BoutonSupprimer } from '@/components/outils';
+import { BoutonBloquer, LigneCompte, ListeComptes } from '@/components/comptes';
+import { BarreTitre } from '@/components/outils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Vide } from '@/components/ui/card';
@@ -33,17 +34,21 @@ type Ouverte =
 
 /** Où en est l'accès du client à son dossier. */
 function AccesClient({ c }: { c: ClientCabinet }) {
-  if (c.comptes.length) {
-    const derniere = c.comptes
+  // les gens de son entreprise se voient dans le détail
+  const siens = c.comptes.filter((x) => !x.donnePar);
+  if (siens.length) {
+    const derniere = siens
       .map((x) => x.derniere)
       .sort()
       .at(-1);
     return (
       <div className="min-w-0">
-        <span className="break-words">{c.comptes.map((x) => x.nom || x.login).join(', ')}</span>
+        <span className="break-words">{siens.map((x) => x.nom || x.login).join(', ')}</span>
         <span className="text-muted-foreground block text-[13px]">
-          {[...new Set(c.comptes.map((x) => nomAutorisations(x.droits)))].join(', ')} ·{' '}
-          {derniere ? `vu le ${jourFr(derniere)}` : 'jamais connecté'}
+          {siens.every((x) => x.bloque)
+            ? 'accès bloqué'
+            : [...new Set(siens.map((x) => nomAutorisations(x.droits)))].join(', ')}{' '}
+          · {derniere ? `vu le ${jourFr(derniere)}` : 'jamais connecté'}
         </span>
       </div>
     );
@@ -138,6 +143,7 @@ function NouveauClient({ fermer, fait }: { fermer: () => void; fait: (id: string
 function DetailClient({
   c,
   etat,
+  comptable,
   ecrit,
   inviter,
   autoriser,
@@ -146,6 +152,8 @@ function DetailClient({
 }: {
   c: ClientCabinet;
   etat: EtatClient | null | undefined;
+  /** Faux pour un collaborateur : les comptes du client restent à son comptable. */
+  comptable: boolean;
   /** Faux pour un compte en lecture seule. */
   ecrit: boolean;
   inviter: () => void;
@@ -153,16 +161,6 @@ function DetailClient({
   change: () => void;
   fermer: () => void;
 }) {
-  const dire = useMessage();
-  const retirer = async (compteId: string): Promise<void> => {
-    try {
-      await appel(`/cabinet/clients/${c.id}/acces/${compteId}`, { methode: 'DELETE' });
-      dire('Accès retiré');
-      change();
-    } catch (e) {
-      dire(e instanceof ErreurApi ? e.message : 'Retrait impossible');
-    }
-  };
   const gere = ecrit && c.titulaire;
   return (
     <Fenetre titre={c.nom} ouverte fermer={fermer}>
@@ -184,47 +182,47 @@ function DetailClient({
           ))}
         </ul>
       )}
-      <h3>Qui ouvre ce dossier</h3>
-      {c.comptes.length ? (
-        <ul className="border-border mt-0 mb-5 list-none border p-0" data-testid="comptes-client">
+      {comptable && <h3>Qui ouvre ce dossier</h3>}
+      {!comptable ? null : c.comptes.length ? (
+        <ListeComptes nom="comptes-client">
           {c.comptes.map((x) => (
-            <li
+            <LigneCompte
               key={x.id}
-              className="border-border flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-3.5 py-2.5 last:border-b-0"
+              compte={x}
+              actions={
+                gere && (
+                  <>
+                    {!x.donnePar && (
+                      <Button size="sm" variant="outline" onClick={() => autoriser(x.id)}>
+                        Autorisations
+                      </Button>
+                    )}
+                    <BoutonBloquer
+                      bloque={x.bloque}
+                      chemin={`/cabinet/clients/${c.id}/acces/${x.id}`}
+                      fait={change}
+                    />
+                  </>
+                )
+              }
             >
-              <span className="min-w-[180px] flex-1">
-                <b className="break-words">{x.nom || x.login}</b>
-                <span className="text-muted-foreground block text-[13px] break-words">
-                  {x.nom && `${x.login} · `}
-                  {x.derniere ? `vu le ${jourFr(x.derniere)}` : 'jamais connecté'}
-                </span>
-                <span className="block text-[13px]">
+              {x.donnePar ? (
+                <>Compte ouvert par {x.donnePar}, qui choisit ses autorisations</>
+              ) : (
+                <>
                   Autorisations : <b>{nomAutorisations(x.droits)}</b>
-                </span>
-              </span>
-              {gere && (
-                <span className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => autoriser(x.id)}>
-                    Autorisations
-                  </Button>
-                  <BoutonSupprimer
-                    petit
-                    texte="Retirer l’accès"
-                    confirmer="Confirmer"
-                    supprimer={() => retirer(x.id)}
-                  />
-                </span>
+                </>
               )}
-            </li>
+            </LigneCompte>
           ))}
-        </ul>
+        </ListeComptes>
       ) : (
         <p>
           Ton client n’a pas encore de compte.
           {c.invitations[0] && ` Invitation envoyée le ${quand(c.invitations[0].creeLe)}.`}
         </p>
       )}
-      {!c.titulaire && (
+      {comptable && !c.titulaire && (
         <p className="note">
           Tu ouvres ce dossier sans en être le comptable : c’est l’administrateur du logiciel qui
           choisit le comptable d’une société.
@@ -254,7 +252,8 @@ export function MesClients({ moi }: { moi: Moi }) {
   const ids = useMemo(() => donnees?.clients.map((c) => c.id) ?? AUCUN, [donnees]);
   const etats = useEtats(ids);
   const fermer = (): void => setOuverte(null);
-  const ecrit = !moi.lecture;
+  const comptable = moi.role === 'comptable';
+  const ecrit = comptable && !moi.lecture;
 
   if (erreur)
     return (
@@ -276,7 +275,7 @@ export function MesClients({ moi }: { moi: Moi }) {
         titre="Mes clients"
         sousTitre={
           clients.length
-            ? `${nombre(clients.length, 'dossier')}. Clique sur un client pour voir ce qui manque et qui l’ouvre.`
+            ? `${nombre(clients.length, 'dossier')}. Clique sur un client pour voir ce qui manque${comptable ? ' et qui l’ouvre' : ''}.`
             : undefined
         }
       >
@@ -302,7 +301,7 @@ export function MesClients({ moi }: { moi: Moi }) {
             { titre: 'Client' },
             { titre: 'À voir' },
             { titre: 'TVA du trimestre', droite: true },
-            { titre: 'Accès du client' },
+            ...(comptable ? [{ titre: 'Accès du client' }] : []),
             { titre: '' },
           ]}
           lignes={clients.map((c) => {
@@ -312,8 +311,8 @@ export function MesClients({ moi }: { moi: Moi }) {
               cases: [
                 `${c.nom} ${c.siret} ${c.ville}`,
                 etat ? String(etat.points.length) : '',
-                etat ? eur(etat.tva.montant) : '',
-                motAcces(c),
+                etat?.tva ? eur(etat.tva.montant) : '',
+                ...(comptable ? [motAcces(c)] : []),
                 '',
               ],
               ouvrir: () => setOuverte({ quoi: 'detail', client: c.id }),
@@ -333,7 +332,7 @@ export function MesClients({ moi }: { moi: Moi }) {
                   )}
                 </div>,
                 <AVoir key="v" etat={etat} />,
-                etat ? (
+                etat?.tva ? (
                   <div key="t">
                     <span className="num">{eur(etat.tva.montant)}</span>
                     <span className="text-muted-foreground block text-[13px]">
@@ -343,7 +342,7 @@ export function MesClients({ moi }: { moi: Moi }) {
                 ) : (
                   ''
                 ),
-                <AccesClient key="a" c={c} />,
+                ...(comptable ? [<AccesClient key="a" c={c} />] : []),
                 <Button key="o" asChild size="sm" variant="outline">
                   <Link href={`/s/${c.id}`}>Ouvrir le dossier</Link>
                 </Button>,
@@ -353,7 +352,9 @@ export function MesClients({ moi }: { moi: Moi }) {
         />
       ) : (
         <Vide titre="Pas encore de client">
-          Crée le dossier d’un nouveau client, ou invite une entreprise qui utilise déjà Ma compta.
+          {comptable
+            ? 'Crée le dossier d’un nouveau client, ou invite une entreprise qui utilise déjà Ma compta.'
+            : 'Ton comptable ne t’a pas encore confié de client. Dès qu’il le fait, le dossier apparaît ici.'}
         </Vide>
       )}
 
@@ -399,6 +400,7 @@ export function MesClients({ moi }: { moi: Moi }) {
         <DetailClient
           c={vu}
           etat={etats.get(vu.id)}
+          comptable={comptable}
           ecrit={ecrit}
           inviter={() => setOuverte({ quoi: 'inviter', client: vu.id })}
           autoriser={(compte) => setOuverte({ quoi: 'autoriser', client: vu.id, compte })}

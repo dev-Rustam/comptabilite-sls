@@ -25,6 +25,7 @@ import {
   refusModeles,
   refusVentilationBanque,
   refusVentilationHt,
+  seulementNotesFrais,
 } from '@compta/engine';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -415,10 +416,39 @@ export class DossierService {
       const p = (await this.fiche(societeId, 'pieces', m.id, tx)) as Partial<Piece> | null;
       if (p?.bankId || p?.achatId) throw new ErreurApi(403, 'droits', REFUS_DROITS.range);
     }
+    if (m.op !== 'regler' && seulementNotesFrais(droits))
+      await this.exigerNoteFrais(tx, societeId, m);
     if (m.op !== 'regler' || m.reglage !== 'societe') return m;
     const ligne = await table(tx, 'societe').findUnique({ where: { id: societeId } });
     const reelle = ligne ? (recomposer(REGLAGES.societe.forme, ligne) as ConfigSociete) : {};
     return { ...m, donnees: ficheSocietePermise(droits, reelle, m.donnees) };
+  }
+
+  /**
+   * Qui prépare la paie sans avoir les achats n'écrit que des notes de frais : l'achat déjà
+   * enregistré doit en être une, et une pièce ne se relie ou ne se détache que d'une note.
+   */
+  private async exigerNoteFrais(
+    tx: Prisma.TransactionClient,
+    societeId: string,
+    m: Exclude<Modification, { op: 'regler' }>,
+  ): Promise<void> {
+    const achat = async (id: string | null | undefined): Promise<Partial<Achat> | null> =>
+      id ? await this.fiche(societeId, 'achats', id, tx) : null;
+    const refuser = (): never => {
+      throw new ErreurApi(403, 'droits', REFUS_DROITS.rien('achats'));
+    };
+    if (m.collection === 'achats' && m.op !== 'ajouter') {
+      const a = await achat(m.id);
+      if (a && !a.avance) refuser();
+    }
+    if (m.collection === 'pieces' && m.op === 'modifier') {
+      const p = (await this.fiche(societeId, 'pieces', m.id, tx)) as Partial<Piece> | null;
+      const avant = await achat(p?.achatId);
+      const { achatId } = m.donnees as Partial<Piece>;
+      const apres = await achat(achatId);
+      if (p?.bankId || (avant && !avant.avance) || (achatId && !apres?.avance)) refuser();
+    }
   }
 
   /** Vérifie la forme d'une modification et nettoie ses données (voir `nettoyer`). */

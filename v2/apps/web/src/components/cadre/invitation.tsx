@@ -60,8 +60,8 @@ function AvecMonCompte({ moi, i }: { moi: Moi; i: AccueilInvitation }) {
       )}
       {!possible ? (
         <p className="mb-4">
-          {i.role === 'comptable'
-            ? 'Cette invitation sert à créer un compte comptable. Déconnecte-toi, puis crée-le avec une autre adresse e-mail.'
+          {i.role !== 'client'
+            ? `Cette invitation sert à créer un compte ${i.role === 'comptable' ? 'comptable' : 'de collaborateur'}. Déconnecte-toi, puis crée-le avec une autre adresse e-mail.`
             : 'Cette invitation est pour un client. Déconnecte-toi, puis crée un compte client ou connecte-toi avec le bon compte.'}
         </p>
       ) : i.societe ? (
@@ -165,9 +165,11 @@ export function PageInvitation({ moi }: { moi: Moi | null }) {
         <>
           {i.role === 'comptable'
             ? 'Crée ton compte pour ouvrir les dossiers de tes clients et les inviter. '
-            : i.societe
-              ? `${i.comptable} t’invite à ouvrir le dossier «\u00a0${i.societe}\u00a0». `
-              : `${i.comptable} t’invite sur Ma compta. Ton compte et ta société sont créés tout de suite. ${verra(i.comptable)} `}
+            : i.role === 'collaborateur'
+              ? `${i.comptable} t’invite dans son équipe. Les clients qu’on te confie apparaîtront dans ta liste. `
+              : i.societe
+                ? `${i.comptable} t’invite à ouvrir le dossier «\u00a0${i.societe}\u00a0». `
+                : `${i.comptable} t’invite sur Ma compta. Ton compte et ta société sont créés tout de suite. ${verra(i.comptable)} `}
           Ton mot de passe n’est connu que de toi.
         </>
       }

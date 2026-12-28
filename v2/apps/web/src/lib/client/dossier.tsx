@@ -8,7 +8,6 @@ import {
   type ResultatSaisie,
   type Rubrique,
   dossierVide,
-  ecranSimple,
   permet,
 } from '@compta/engine';
 import {
@@ -22,7 +21,7 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { useMessage } from '@/components/ui/toast';
-import type { Moi } from '../types';
+import { type Moi, simplePour } from '../types';
 import { ErreurApi, appel, cheminSociete } from './api';
 import { aujourdhuiEnFrance, nouvelId, periodeDuJour } from './dates';
 
@@ -37,7 +36,7 @@ import { aujourdhuiEnFrance, nouvelId, periodeDuJour } from './dates';
 export interface EtatDossier {
   societeId: string;
   moi: Moi;
-  /** Ce que le comptable a ouvert à ce compte ; `null` : tout. L'API le vérifie à chaque demande. */
+  /** Ce qui est ouvert à ce compte ; `null` : tout. L'API le vérifie à chaque demande. */
   droits: Droits | null;
   /** L'écran simple d'un client, sans les mots ni les réglages du comptable. */
   simple: boolean;
@@ -256,7 +255,7 @@ export function FournisseurDossier({
       societeId,
       moi,
       droits,
-      simple: ecranSimple(droits),
+      simple: simplePour(droits, moi.role),
       peut,
       d: charge.d,
       pret: charge.pret,

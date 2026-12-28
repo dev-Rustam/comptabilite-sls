@@ -3,7 +3,6 @@ import type { Page } from '@playwright/test';
 import {
   appeler,
   autreNavigateur,
-  choixSociete,
   compteInvente,
   connecter,
   connecterComptable,
@@ -268,24 +267,19 @@ test('une entreprise déjà inscrite se connecte depuis l’invitation et confie
   await L.reload();
   await expect(L.getByTestId('invitations-libres')).toHaveCount(0);
   await expect(clients(L)).toContainText(compte.societe);
-  // il retire l'accès du compte client, puis l'invite de nouveau : le dossier n'a pas bougé
+  // il bloque l'accès du compte client, puis le lui rend : le dossier n'a pas bougé
   await clients(L).getByRole('button', { name: compte.societe }).click();
   const detail = L.getByRole('dialog');
-  await detail.getByRole('button', { name: 'Retirer l’accès' }).click();
+  await detail.getByRole('button', { name: 'Bloquer' }).click();
   await detail.getByRole('button', { name: 'Confirmer' }).click();
-  await dit(L, 'Accès retiré');
-  await expect(detail).toContainText('Ton client n’a pas encore de compte');
+  await dit(L, 'Accès bloqué');
+  await expect(detail.getByTestId('comptes-client')).toContainText('Bloqué');
   expect((await appeler(P, `/api/compta/societes/${societe}/dossier`)).statut).toBe(403);
   await silence(L);
-  await detail.getByRole('button', { name: 'Inviter' }).click();
-  await L.getByRole('dialog').getByRole('button', { name: 'Créer l’invitation' }).click();
-  const retour = await lienNeuf(L);
-  await P.goto(retour);
-  await P.getByRole('button', { name: 'Ouvrir ce dossier avec mon compte' }).click();
-  await P.waitForURL(new RegExp(`/s/${societe}$`));
+  await detail.getByRole('button', { name: 'Débloquer' }).click();
+  await dit(L, 'Accès débloqué');
+  await P.goto(`/s/${societe}`);
   await pret(P);
-  // une seule société : rien à choisir
-  await expect(choixSociete(P)).toHaveCount(0);
   await expect(P.getByTestId('nom-societe')).toContainText(compte.societe);
 
   for (const v of [patron, leroy]) {

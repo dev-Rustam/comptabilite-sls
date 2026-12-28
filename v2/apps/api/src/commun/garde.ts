@@ -11,6 +11,7 @@ import {
   CLE_CALCUL,
   CLE_COMPTE,
   CLE_DROIT,
+  CLE_EQUIPE,
   CLE_PUBLIC,
   CLE_SANS_DEBIT,
   CLE_SUPER,
@@ -23,6 +24,7 @@ import {
   droitsSur,
   estAdministrateur,
   estComptable,
+  estDuCabinet,
   estSuper,
   peutVoir,
 } from './requete';
@@ -39,7 +41,7 @@ export const ENTETE_ECRITURE = 'x-compta';
  * 4. le rôle, pour les routes réservées aux administrateurs ou aux comptables ;
  * 5. la société visée (`/societes/:societeId/…`) : il faut y avoir accès ;
  * 6. pas d'écriture pour un compte en lecture seule ;
- * 7. les autorisations choisies par le comptable : rien, voir ou faire, rubrique par rubrique.
+ * 7. les autorisations du compte sur cette société : rien, voir ou faire, rubrique par rubrique.
  *
  * Rien n'est laissé au site : une requête envoyée directement à l'API passe
  * par les mêmes contrôles.
@@ -93,7 +95,7 @@ export class GardeAcces implements CanActivate {
     for (const [cle, permis, refus] of [
       [CLE_SUPER, estSuper, MESSAGES.superAdmin],
       [CLE_ADMIN, estAdministrateur, MESSAGES.administrateur],
-      [CLE_CABINET, estComptable, MESSAGES.comptable],
+      [CLE_CABINET, marque(CLE_EQUIPE) ? estDuCabinet : estComptable, MESSAGES.comptable],
     ] as const) {
       const reserve = this.reflector.getAllAndOverride<string | boolean | undefined>(cle, cibles);
       if (reserve && !permis(compte)) {
@@ -136,7 +138,7 @@ export class GardeAcces implements CanActivate {
 /** Pourquoi ces autorisations n'ouvrent pas la route, ou `null`. Une route sans règle reste fermée. */
 function refuser(droits: Droits, demande: DroitDemande | undefined): string | null {
   if (demande === 'verifie-sur-place') return null;
-  if (!demande || demande === 'jamais') return REFUS_DROITS.paie;
+  if (!demande) return REFUS_DROITS.rien('accueil');
   const { niveau } = demande;
   if ('toutes' in demande) {
     const manque = demande.toutes.find((r) => !permet(droits, r, niveau));

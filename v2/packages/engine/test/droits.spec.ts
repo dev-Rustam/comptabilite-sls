@@ -4,6 +4,7 @@ import {
   type Dossier,
   type Droits,
   MAXIMUM_CLIENT,
+  PROFILS_CABINET,
   PROFILS_CLIENT,
   REFUS_DROITS,
   RUBRIQUES,
@@ -34,7 +35,10 @@ import {
   listeFactures,
   modifier,
   permet,
+  plafonner,
   profilDe,
+  profilParmi,
+  profilsSousCompte,
   refusModification,
   regler,
   relances,
@@ -69,7 +73,7 @@ const ECRANS: Partial<Record<Rubrique, (d: Dossier) => unknown>> = {
     // le formulaire prévient quand il n'y a plus assez de stock
     Object.values(stockAt(d, '9999-12-31')).map((m) => [m.p.id, m.p.nom, m.stock]),
   ],
-  banque: (d) => ecranBanque(d, 2026, 0).lignes.map((l) => l.b.id),
+  banque: (d) => [ecranBanque(d, 2026, 0).lignes.map((l) => l.b.id)],
   achats: (d) => listeAchats(d, 2026, 0),
   stock: (d) => ecranStock(d),
   resultat: (d) => [
@@ -142,6 +146,18 @@ describe('ce que lit un compte limité', () => {
         if (s.secu) expect(texte).not.toContain(s.secu);
       }
     }
+  });
+
+  it('la banque seule sait quels virements sont des salaires, sans aucun montant de paie', () => {
+    const paie = [
+      { id: 'p1', mois: '2026-03', salarie: 'Dupont Marie', net: 1500, virements: ['b1'] },
+      { id: 'p2', mois: '2026-04', salarie: 'Dupont Marie', net: 1510 },
+    ];
+    const d: Dossier = { ...DOSSIERS[0], paie } as Dossier;
+    expect(dossierVisible(d, avec({ banque: 'faire' })).paie).toEqual([
+      { id: 'p1', virements: ['b1'] },
+    ]);
+    expect(dossierVisible(d, avec({ ventes: 'faire' })).paie).toEqual([]);
   });
 
   it('un fichier se voit quand un écran ouvert le montre', () => {
@@ -273,5 +289,67 @@ describe('l’espace du client', () => {
     expect(Object.keys(espaceClient(d, avec({ bulletins: 'voir' }), 2026, 0, JOUR))).toEqual([
       'bulletins',
     ]);
+  });
+});
+
+describe('les équipes', () => {
+  const { saisie, paie, revision } = PROFILS_CABINET;
+
+  it('le profil Paie : salariés, bulletins et notes de frais, rien d’autre', () => {
+    const d = structuredClone(jeuComplet(7));
+    const [achat] = d.achats;
+    if (!achat) throw new Error('jeu sans achat');
+    d.achats.push({ ...achat, id: 'note', avance: { genre: 'autre', id: '', nom: 'Dupont' } });
+    const vu = dossierVisible(d, paie.droits);
+    expect(vu.paie).toEqual(d.paie);
+    expect(vu.salaries).toEqual(d.salaries);
+    expect(vu.taux).toEqual(d.taux);
+    expect(vu.achats.every((a) => a.avance)).toBe(true);
+    expect(vu.achats.map((a) => a.id)).toContain('note');
+    for (const liste of ['factures', 'devis', 'clients', 'produits', 'immos', 'documents'] as const)
+      expect(vu[liste], liste).toEqual([]);
+    expect(vu.cfg.soldeBanque).toBeUndefined();
+  });
+
+  it('le profil Paie écrit les bulletins et les notes de frais, pas les autres achats', () => {
+    const avance = { genre: 'autre', id: '', nom: 'Dupont' } as const;
+    const permis = [
+      ajouter('paie', {}),
+      modifier('salaries', 'x', {}),
+      regler('taux', {}),
+      ajouter('achats', { avance }),
+      modifier('pieces', 'p', { achatId: 'note' }),
+    ];
+    for (const m of permis) expect(refusModification(paie.droits, m), JSON.stringify(m)).toBeNull();
+    const refuses = [
+      ajouter('achats', {}),
+      modifier('achats', 'x', { avance: undefined }),
+      modifier('pieces', 'p', { status: 'lue' }),
+      ajouter('factures', {}),
+      modifier('banque', 'b', {}),
+      regler('societe', { nom: 'Autre' }),
+    ];
+    for (const m of refuses)
+      expect(refusModification(paie.droits, m), JSON.stringify(m)).not.toBeNull();
+    // la saisie et la révision
+    expect(refusModification(saisie.droits, ajouter('achats', {}))).toBeNull();
+    expect(refusModification(saisie.droits, ajouter('paie', {}))).toBe(REFUS_DROITS.paie);
+    expect(refusModification(revision.droits, ajouter('paie', {}))).toBeNull();
+  });
+
+  it('un sous-compte ne dépasse jamais ce que son client ouvre lui-même', () => {
+    for (const { droits: plafond } of Object.values(PROFILS_CLIENT))
+      for (const { droits } of Object.values(profilsSousCompte(plafond)))
+        for (const r of RUBRIQUES)
+          expect(permet(plafond, r, droits[r]), `${r} ${droits[r]}`).toBe(true);
+    const { associe, assistante, vendeur } = profilsSousCompte(null);
+    expect(associe.droits).toEqual({
+      ...Object.fromEntries(RUBRIQUES.map((r) => [r, 'voir'])),
+      bulletins: 'rien',
+    });
+    expect(assistante.droits).toEqual(avec({ ventes: 'faire', justificatifs: 'faire' }));
+    expect(vendeur.droits).toEqual(avec({ ventes: 'faire' }));
+    expect(profilParmi(profilsSousCompte(null), vendeur.droits)).toBe('vendeur');
+    expect(plafonner(revision.droits, MAXIMUM_CLIENT).bulletins).toBe('voir');
   });
 });

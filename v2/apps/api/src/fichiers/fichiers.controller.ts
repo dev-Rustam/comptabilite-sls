@@ -50,7 +50,16 @@ export class FichiersController {
    * La garde d'accès a déjà vérifié la session, la société et la lecture
    * seule : le corps n'est lu qu'après.
    */
-  @PeutFaire('justificatifs', 'ventes', 'achats', 'banque', 'documents', 'societe', 'resultat')
+  @PeutFaire(
+    'justificatifs',
+    'ventes',
+    'achats',
+    'banque',
+    'documents',
+    'societe',
+    'resultat',
+    'bulletins',
+  )
   @Post('societes/:societeId/fichiers')
   @HttpCode(200)
   async deposer(

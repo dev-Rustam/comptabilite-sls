@@ -140,22 +140,23 @@ moteur et lance les tâches de fond. Le site ne fait que lui parler.
 
 ### Ce qu'elle sait faire
 
-| Sujet                      | Adresses                                                                                                                                                             |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connexion                  | `/auth/connexion`, `/auth/code` (double authentification), `/auth/inscription`, `/auth/deconnexion`, `/auth/reglages`                                                |
-| Mon compte                 | `/moi`, `/securite` (double authentification, mot de passe, « déconnecter tous mes autres appareils »)                                                               |
-| Comptes et sociétés        | `/comptes`, `/societes`, `/securite/journal` (réservés aux super administrateurs, sauf la liste de ses propres sociétés)                                             |
-| Tableau de bord            | `/administration` (chiffres), `…/recherche`, `…/comptes/:id`, `…/societes/:id`, `…/invitations` (réservés aux super administrateurs)                                 |
-| Comptable et clients       | `/cabinet` (ses clients), `…/clients`, `…/clients/:id/etat`, `…/clients/:id/acces/:compte` (autorisations), `…/invitations` ; `/invitation` pour la personne invitée |
-| Données d'une société      | `/societes/:id/dossier`, `…/modifications`, `…/donnees/:liste`, `…/reglages/:reglage`, `…/version`, `…/historique/:liste/:id`                                        |
-| Écran simple d'un client   | `/societes/:id/espace` (sa TVA, ses factures à encaisser, ses tickets, ses bulletins)                                                                                |
-| Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                                                          |
-| Calculs et téléchargements | `…/calculs/:nom` (TVA, résultat, bilan, journal…), `…/exports/:document` (PDF ou CSV), factures, devis et bulletins en PDF                                           |
-| Justificatifs              | `…/justificatifs` (lecture au dépôt), `…/relire`, `…/ocr/:fichier`, `…/ia/lire`, `…/banque/releve` (relevé PDF), `…/rapprocher`                                      |
-| Articles d'une facture     | `…/articles/lire` (les lit et les rend, sans rien enregistrer)                                                                                                       |
-| Banque Qonto               | `…/qonto` (état), `…/qonto/synchroniser`, `…/qonto/cle` (ajouter, retirer), `…/qonto/tester`                                                                         |
-| Fiche d'entreprise         | `/entreprise?q=` (recherche par SIRET sur recherche-entreprises.api.gouv.fr)                                                                                         |
-| Surveillance               | `/health`                                                                                                                                                            |
+| Sujet                      | Adresses                                                                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connexion                  | `/auth/connexion`, `/auth/code` (double authentification), `/auth/inscription`, `/auth/deconnexion`, `/auth/reglages`                                                         |
+| Mon compte                 | `/moi`, `/securite` (double authentification, mot de passe, « déconnecter tous mes autres appareils »)                                                                        |
+| Comptes et sociétés        | `/comptes`, `/societes`, `/securite/journal` (réservés aux super administrateurs, sauf la liste de ses propres sociétés)                                                      |
+| Tableau de bord            | `/administration` (chiffres), `…/recherche`, `…/comptes/:id`, `…/comptes/:id/blocage`, `…/societes/:id`, `…/invitations` (réservés aux super administrateurs)                 |
+| Comptable et clients       | `/cabinet` (ses clients), `…/clients`, `…/clients/:id/etat`, `…/clients/:id/acces/:compte` (autorisations, blocage), `…/invitations` ; `/invitation` pour la personne invitée |
+| Équipes                    | `/cabinet/equipe`, `…/invitations`, `…/:compte` (collaborateurs du comptable) ; `/societes/:id/sous-comptes`, `…/invitations`, `…/:compte` (gens de l'entreprise d'un client) |
+| Données d'une société      | `/societes/:id/dossier`, `…/modifications`, `…/donnees/:liste`, `…/reglages/:reglage`, `…/version`, `…/historique/:liste/:id`                                                 |
+| Écran simple d'un client   | `/societes/:id/espace` (sa TVA, ses factures à encaisser, ses tickets, ses bulletins)                                                                                         |
+| Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                                                                   |
+| Calculs et téléchargements | `…/calculs/:nom` (TVA, résultat, bilan, journal…), `…/exports/:document` (PDF ou CSV), factures, devis et bulletins en PDF                                                    |
+| Justificatifs              | `…/justificatifs` (lecture au dépôt), `…/relire`, `…/ocr/:fichier`, `…/ia/lire`, `…/banque/releve` (relevé PDF), `…/rapprocher`                                               |
+| Articles d'une facture     | `…/articles/lire` (les lit et les rend, sans rien enregistrer)                                                                                                                |
+| Banque Qonto               | `…/qonto` (état), `…/qonto/synchroniser`, `…/qonto/cle` (ajouter, retirer), `…/qonto/tester`                                                                                  |
+| Fiche d'entreprise         | `/entreprise?q=` (recherche par SIRET sur recherche-entreprises.api.gouv.fr)                                                                                                  |
+| Surveillance               | `/health`                                                                                                                                                                     |
 
 Toutes les données d'une société passent par `/societes/:id/…` : c'est là que l'accès est
 vérifié.
@@ -172,8 +173,8 @@ Dans cet ordre, pour chaque requête (`src/commun/garde.ts`) :
 5. la société demandée : il faut y avoir accès, sinon « Tu n'as pas accès à cette société »
    (même réponse si la société n'existe pas : on ne peut pas deviner lesquelles existent) ;
 6. pas d'écriture pour un compte en lecture seule ;
-7. la rubrique demandée, pour un client dont le comptable a choisi les onglets : elle doit être
-   ouverte à voir, ou à faire (voir « Ce qu'un client peut ouvrir »).
+7. la rubrique demandée, pour un compte limité (client, sous-compte, collaborateur) : elle doit être
+   ouverte à voir, ou à faire (voir « Ce qu'un client peut ouvrir » et « Les équipes »).
 
 Et aussi :
 
@@ -673,12 +674,13 @@ vraie facture à côté de sa ventilation : vendeur, client, lignes, TVA, totaux
 
 La v1 n'avait qu'un compte pour tout faire. La v2 sépare celui qui **gère** de celui qui **essaie** :
 
-| Rôle                    | Ce qu'il voit                         | Ce qu'il peut faire                                                                  |
-| ----------------------- | ------------------------------------- | ------------------------------------------------------------------------------------ |
-| **Super admin**         | tous les comptes, toutes les sociétés | tout, depuis son tableau de bord (`/admin`)                                          |
-| **Administrateur test** | ses sociétés seulement                | toutes les fonctions : ajouter une société, corriger un champ définitif d'un salarié |
-| **Client**              | ses sociétés seulement                | tenir sa comptabilité                                                                |
-| **Comptable**           | les dossiers de ses clients           | la même chose, plus créer un dossier et inviter ses clients (`/cabinet`)             |
+| Rôle                    | Ce qu'il voit                            | Ce qu'il peut faire                                                                  |
+| ----------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| **Super admin**         | tous les comptes, toutes les sociétés    | tout, depuis son tableau de bord (`/admin`)                                          |
+| **Administrateur test** | ses sociétés seulement                   | toutes les fonctions : ajouter une société, corriger un champ définitif d'un salarié |
+| **Client**              | ses sociétés seulement                   | tenir sa comptabilité                                                                |
+| **Comptable**           | les dossiers de ses clients              | la même chose, plus créer un dossier et inviter ses clients (`/cabinet`)             |
+| **Collaborateur**       | les clients que son comptable lui confie | ce que son comptable a choisi (`/cabinet`)                                           |
 
 Un client ou un comptable peut aussi être mis en lecture seule.
 
@@ -725,9 +727,9 @@ l'ouvre.
   bougent pas.
 - Supprimer le compte d'un comptable n'efface aucun dossier.
 
-**Les invitations** (`apps/api/src/cabinet/invitations.service.ts`). Un comptable invite ses clients,
-un super admin invite un comptable. La personne choisit elle-même son mot de passe : ni le comptable
-ni le super admin ne le connaît.
+**Les invitations** (`apps/api/src/cabinet/invitations.service.ts`). Un super admin invite un
+comptable, un comptable invite ses clients et ses collaborateurs, un client invite les gens de son
+entreprise. La personne choisit elle-même son mot de passe : personne d'autre ne le connaît.
 
 - Le lien marche sept jours et une seule fois. On peut l'arrêter avant.
 - Le jeton (256 bits) est après le « # » de l'adresse, puis dans un en-tête : il n'arrive dans aucun
@@ -775,6 +777,42 @@ existaient déjà gardent tous leurs onglets tant que personne ne choisit pour e
 comptable ouvre toujours tout ; si elle perd le sien, elle retrouve tout. Un super admin peut changer
 les autorisations depuis le profil de la société, ou rendre tous les onglets. Des autorisations
 illisibles dans la base ferment tout.
+
+### Les équipes (nouveau, absent de la v1)
+
+**Les collaborateurs du cabinet.** Le comptable les invite depuis **Mon équipe** (`/cabinet/equipe`).
+Au départ, un collaborateur ne voit aucun client : le comptable les lui confie un par un. Il garde les
+écrans complets, limités à ce que son profil ouvre, le même chez tous ses clients.
+
+| Profil       | Ce qu'il fait                                                          |
+| ------------ | ---------------------------------------------------------------------- |
+| **Saisie**   | ventes, achats, stock, justificatifs, banque et rapprochement          |
+| **Paie**     | salariés, bulletins et notes de frais, rien d'autre                    |
+| **Révision** | voit tout et corrige les écritures, sans créer de compte ni de dossier |
+
+**Les sous-comptes d'un client.** Le client invite les gens de son entreprise depuis **Mon compte**
+(ou Société › Utilisateurs et sécurité). Seul le compte principal de la société le peut.
+
+| Profil         | Ce qu'il ouvre                                                                |
+| -------------- | ----------------------------------------------------------------------------- |
+| **Associé**    | regarde la même chose que le client, sans rien modifier ni voir les bulletins |
+| **Assistante** | factures, devis et justificatifs                                              |
+| **Vendeur**    | factures et devis                                                             |
+
+- **Personne ne donne plus que ce qu'il a.** Les droits d'un sous-compte sont ramenés à ceux de son
+  client à chaque demande (`accesOuverts`, dans `sessions.service.ts`) : si le comptable referme un
+  onglet au client, ses sous-comptes le perdent au même moment, et le retrouvent s'il le rouvre.
+- **Un accès donné finit avec celui de la personne qui l'a donné.** Client bloqué, changement de
+  comptable, compte supprimé : ceux qui en dépendent n'ouvrent plus le dossier.
+- **Bloquer au lieu d'effacer.** Le comptable bloque un collaborateur, ou l'accès d'un client et de
+  ses sous-comptes ; le client bloque ses sous-comptes ; le super admin bloque n'importe quel compte,
+  sauf le sien, `admin` et le dernier super admin. C'est immédiat, et rien n'est effacé.
+- Le comptable voit les sous-comptes de ses clients et peut les bloquer ; c'est le client qui choisit
+  ce qu'ils ouvrent.
+- Qui a la paie sans les achats n'écrit dans les achats que des notes de frais ; l'API relit la fiche
+  enregistrée avant de l'accepter.
+- Invitations, droits changés, clients confiés ou repris, blocages : tout est noté dans le journal.
+- Au plus 50 collaborateurs par comptable et 20 sous-comptes par société, invitations comprises.
 
 ### Comment le site parle à l'API
 
@@ -837,6 +875,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                            |
 | `super-admin`             | compte super admin séparé, recherche (e-mail, nom, SIREN), profils reliés, `admin` devenu administrateur test et limité à ses sociétés, écran de 390 px                                                       |
 | `autorisations`           | écran simple d'un client (facture, ticket manquant, bulletin), paie refusée par l'écran et par l'API ; son comptable passe d'« Essentiel » à « Suivi », « Sur mesure », « Autonome » ; téléphone              |
+| `equipes`                 | un collaborateur « Paie » invité, sans client puis avec un seul ; un vendeur invité par le client, vu par le comptable, puis bloqué ; téléphone                                                               |
 | `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque                                                                              |
 | `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone                                                               |
 

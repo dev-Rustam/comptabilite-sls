@@ -92,12 +92,13 @@ export async function ouvrirAuClient(
 
 /**
  * Une société qui n'a plus de comptable se débrouille seule : ses comptes ouvrent de nouveau tous
- * les onglets. À appeler après tout ce qui peut retirer un comptable.
+ * les onglets. Ses sous-comptes gardent ce que le client a choisi pour eux. À appeler après tout ce
+ * qui peut retirer un comptable.
  */
 export async function rouvrirSansComptable(tx: Prisma.TransactionClient): Promise<void> {
   await tx.$executeRaw`
     UPDATE "acces_societes" a SET "droits" = NULL
-    WHERE a."droits" IS NOT NULL
+    WHERE a."droits" IS NOT NULL AND a."donneParId" IS NULL
       AND NOT EXISTS (SELECT 1 FROM "rattachements" r WHERE r."societeId" = a."societeId")`;
 }
 

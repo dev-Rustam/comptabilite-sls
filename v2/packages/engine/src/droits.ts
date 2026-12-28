@@ -1,8 +1,9 @@
 /**
  * Ce qu'un compte peut ouvrir dans une société : rien, voir ou faire, rubrique par rubrique.
  *
- * C'est le comptable qui choisit pour ses clients. L'API applique ces règles à chaque demande ; le
- * site s'en sert seulement pour ne montrer que ce qui est ouvert. Un compte sans autorisations
+ * C'est le comptable qui choisit pour ses clients et pour ses collaborateurs, et le client pour les
+ * gens de son entreprise : personne ne donne plus que ce qu'il a. L'API applique ces règles à chaque
+ * demande ; le site s'en sert seulement pour ne montrer que ce qui est ouvert. Un compte sans autorisations
  * (`null`) ouvre tout, comme en v1 : une entreprise qui tient seule sa comptabilité, un comptable,
  * un administrateur.
  */
@@ -73,6 +74,22 @@ export const MAXIMUM_CLIENT: Droits = {
   societe: 'faire',
 };
 
+/** Le plus qu'un collaborateur du cabinet peut avoir : tout ce que fait son comptable, paie comprise. */
+export const MAXIMUM_CABINET: Droits = { ...MAXIMUM_CLIENT, bulletins: 'faire' };
+
+const RIEN: Droits = {
+  accueil: 'rien',
+  ventes: 'rien',
+  justificatifs: 'rien',
+  bulletins: 'rien',
+  banque: 'rien',
+  achats: 'rien',
+  stock: 'rien',
+  resultat: 'rien',
+  documents: 'rien',
+  societe: 'rien',
+};
+
 const ESSENTIEL: Droits = {
   accueil: 'voir',
   ventes: 'faire',
@@ -86,7 +103,8 @@ const ESSENTIEL: Droits = {
   societe: 'rien',
 };
 
-export interface ProfilClient {
+/** Un choix tout prêt : un nom, ce qu'il permet, et les autorisations. */
+export interface ProfilDroits {
   nom: string;
   texte: string;
   droits: Droits;
@@ -109,23 +127,91 @@ export const PROFILS_CLIENT = {
     texte: 'Tout, sauf la paie : pour un client qui tient lui-même sa compta.',
     droits: MAXIMUM_CLIENT,
   },
-} as const satisfies Record<string, ProfilClient>;
+} as const satisfies Record<string, ProfilDroits>;
 export type NomProfil = keyof typeof PROFILS_CLIENT;
 
 /** Ce qu'un client invité par son comptable peut ouvrir au départ. */
 export const DROITS_DE_DEPART: Droits = ESSENTIEL;
 
+/** Les trois profils tout prêts d'un collaborateur du cabinet. Son comptable peut les ajuster. */
+export const PROFILS_CABINET = {
+  saisie: {
+    nom: 'Saisie',
+    texte: 'Les achats, les justificatifs, la banque et le rapprochement.',
+    // rapprocher un encaissement marque la facture comme payée ; un achat peut entrer en stock
+    droits: {
+      ...RIEN,
+      accueil: 'voir',
+      ventes: 'faire',
+      justificatifs: 'faire',
+      banque: 'faire',
+      achats: 'faire',
+      stock: 'faire',
+    },
+  },
+  paie: {
+    nom: 'Paie',
+    texte: 'Les salariés, les bulletins et les notes de frais, rien d’autre.',
+    droits: { ...RIEN, bulletins: 'faire' },
+  },
+  revision: {
+    nom: 'Révision',
+    texte: 'Voir tout et corriger les écritures, sans créer de compte.',
+    droits: MAXIMUM_CABINET,
+  },
+} as const satisfies Record<string, ProfilDroits>;
+
 const rang = (n: Niveau): number => NIVEAUX.indexOf(n);
+
+/** Ces autorisations, sans jamais dépasser le plafond : personne ne donne plus que ce qu'il a. */
+export const plafonner = (droits: Droits, plafond: Droits | null): Droits =>
+  plafond
+    ? (Object.fromEntries(
+        RUBRIQUES.map((r) => [r, rang(droits[r]) > rang(plafond[r]) ? plafond[r] : droits[r]]),
+      ) as Record<Rubrique, Niveau>)
+    : droits;
+
+const TOUT_VOIR = Object.fromEntries(RUBRIQUES.map((r) => [r, 'voir'])) as Record<Rubrique, Niveau>;
+
+/**
+ * Les profils tout prêts des gens de l'entreprise d'un client, dans la limite de ce que ce client
+ * ouvre lui-même.
+ */
+export const profilsSousCompte = (
+  plafond: Droits | null,
+): Record<'associe' | 'assistante' | 'vendeur', ProfilDroits> => ({
+  associe: {
+    nom: 'Associé',
+    texte:
+      'Regarde la même chose que toi, sans rien modifier. Les bulletins de paie restent fermés.',
+    droits: plafonner({ ...TOUT_VOIR, bulletins: 'rien' }, plafond),
+  },
+  assistante: {
+    nom: 'Assistante',
+    texte:
+      'Fait les factures et les devis, dépose les tickets. Ne voit ni les bulletins ni la banque.',
+    droits: plafonner({ ...RIEN, ventes: 'faire', justificatifs: 'faire' }, plafond),
+  },
+  vendeur: {
+    nom: 'Vendeur',
+    texte: 'Fait des devis et des factures. Ne voit ni la TVA ni les chiffres de la société.',
+    droits: plafonner({ ...RIEN, ventes: 'faire' }, plafond),
+  },
+});
 
 /** Ces autorisations permettent-elles de voir (ou de faire) dans cette rubrique ? */
 export const permet = (droits: Droits | null, rubrique: Rubrique, niveau: Niveau): boolean =>
   !droits || rang(droits[rubrique]) >= rang(niveau);
 
 /** Le profil qui correspond exactement à ces autorisations, s'il y en a un. */
-export const profilDe = (droits: Droits): NomProfil | null =>
-  (Object.keys(PROFILS_CLIENT) as NomProfil[]).find((p) =>
-    RUBRIQUES.every((r) => PROFILS_CLIENT[p].droits[r] === droits[r]),
+export const profilParmi = <P extends string>(
+  profils: Readonly<Record<P, ProfilDroits>>,
+  droits: Droits,
+): P | null =>
+  (Object.keys(profils) as P[]).find((p) =>
+    RUBRIQUES.every((r) => profils[p].droits[r] === droits[r]),
   ) ?? null;
+export const profilDe = (droits: Droits): NomProfil | null => profilParmi(PROFILS_CLIENT, droits);
 
 /**
  * Des autorisations lues dans la base ou reçues d'un navigateur. Une rubrique absente ou illisible
@@ -186,6 +272,10 @@ export function dossierVisible(d: Dossier, droits: Droits | null): Dossier {
   const voit = (r: Rubrique): boolean => permet(droits, r, 'voir');
   // le journal et la balance montrent toute la comptabilité
   const compta = voit('resultat');
+  // préparer la paie : les salariés, leurs bulletins, leurs notes de frais, et leurs virements déjà reliés
+  const paye = permet(droits, 'bulletins', 'faire');
+  const virementsPaie = new Set(paye ? d.paie.flatMap((p) => p.virements ?? []) : []);
+  const notesFrais = new Set(paye ? d.achats.flatMap((a) => (a.avance ? [a.id] : [])) : []);
   // relier un paiement demande de voir tout ce qu'il peut régler
   const rapproche = permet(droits, 'banque', 'faire');
 
@@ -204,7 +294,10 @@ export function dossierVisible(d: Dossier, droits: Droits | null): Dossier {
     voit('achats') || compta || rapproche
       ? d.achats
       : d.achats.filter(
-          (a) => achatsRegles.has(a.id) || (voit('stock') && !!a.produits?.some((l) => l.pid)),
+          (a) =>
+            achatsRegles.has(a.id) ||
+            notesFrais.has(a.id) ||
+            (voit('stock') && !!a.produits?.some((l) => l.pid)),
         );
 
   const mesFactures = new Set(voit('ventes') ? d.factures.map((f) => f.id) : []);
@@ -214,6 +307,8 @@ export function dossierVisible(d: Dossier, droits: Droits | null): Dossier {
     ? d.banque
     : d.banque.filter(
         (b) =>
+          virementsPaie.has(b.id) ||
+          (paye && !!b.frais) ||
           idsDuLien(b, 'inv').some((id) => mesFactures.has(id)) ||
           idsDuLien(b, 'buy').some((id) => mesAchats.has(id)),
       );
@@ -245,17 +340,27 @@ export function dossierVisible(d: Dossier, droits: Droits | null): Dossier {
         : voit('ventes') || voit('achats')
           ? produitsSansCout(d, factures, achats)
           : [],
-    paie: compta ? paieSansNom(d.paie) : [],
+    // avec la banque seule : quels virements sont des salaires, sans aucun montant de paie
+    paie: paye
+      ? d.paie
+      : compta
+        ? paieSansNom(d.paie)
+        : voit('banque')
+          ? d.paie.flatMap(({ id, virements }) => (virements?.length ? [{ id, virements }] : []))
+          : [],
     // l'effectif se compte dans les comptes annuels : ni nom, ni salaire, ni numéro de sécurité sociale
-    salaries: compta
-      ? d.salaries.map(({ id, entree, sortie, contrat }) => ({ id, entree, sortie, contrat }))
-      : [],
+    salaries: paye
+      ? d.salaries
+      : compta
+        ? d.salaries.map(({ id, entree, sortie, contrat }) => ({ id, entree, sortie, contrat }))
+        : [],
     documents: voit('documents') || voit('societe') ? d.documents : [],
     immos: compta || voit('societe') ? d.immos : [],
     odinv: compta ? d.odinv : [],
     ouv: compta || voit('societe') ? d.ouv : {},
     fiscal: compta || voit('societe') ? d.fiscal : {},
-    soc: voit('societe') ? d.soc : {},
+    soc: voit('societe') || paye ? d.soc : {},
+    taux: paye ? d.taux : {},
     modeles: voit('ventes') || voit('societe') ? d.modeles : {},
     cfg: sansChamps(d.cfg, champsCaches(droits)),
   };
@@ -266,7 +371,9 @@ const champsCaches = (droits: Droits): (keyof ConfigSociete)[] => [
   ...(permet(droits, 'banque', 'voir') || permet(droits, 'resultat', 'voir')
     ? []
     : (['soldeBanque', 'soldeDate', 'regles'] as const)),
-  ...(permet(droits, 'societe', 'voir') ? [] : (['prevNc', 'prevCa', 'matricule'] as const)),
+  ...(permet(droits, 'societe', 'voir') || permet(droits, 'bulletins', 'faire')
+    ? []
+    : (['prevNc', 'prevCa', 'matricule'] as const)),
 ];
 
 const sansChamps = (c: ConfigSociete, champs: readonly (keyof ConfigSociete)[]): ConfigSociete =>
@@ -278,8 +385,12 @@ export function fichiersVisibles(d: Dossier, droits: Droits | null): Set<string>
   const voit = (...R: Rubrique[]): boolean => R.some((r) => permet(droits, r, 'voir'));
   // le journal cite les achats et leurs justificatifs, il n'ouvre pas leurs fichiers
   const justifs = voit('justificatifs', 'achats', 'banque');
+  const notes = permet(droits, 'bulletins', 'faire') ? v.achats.filter((a) => a.avance) : [];
+  const idsNotes = new Set(notes.map((a) => a.id));
   const F = [
     ...v.factures.map((f) => f.fichier?.id),
+    ...notes.map((a) => a.justif?.id),
+    ...v.pieces.filter((p) => idsNotes.has(p.achatId ?? '')).map((p) => p.fileId),
     ...(justifs
       ? [
           ...v.achats.map((a) => a.justif?.id),
@@ -295,7 +406,7 @@ export function fichiersVisibles(d: Dossier, droits: Droits | null): Set<string>
 
 // ───────────── Ce qui s'écrit ─────────────
 
-/** La rubrique à avoir « à faire » pour écrire dans chaque liste ; aucune : jamais pour un client. */
+/** La rubrique à avoir « à faire » pour écrire dans chaque liste. Un client n'a jamais la paie « à faire ». */
 const ECRIRE_LISTE: Readonly<Record<Collection, readonly Rubrique[]>> = {
   factures: ['ventes'],
   devis: ['ventes'],
@@ -307,16 +418,16 @@ const ECRIRE_LISTE: Readonly<Record<Collection, readonly Rubrique[]>> = {
   documents: ['documents', 'societe'],
   immos: ['resultat', 'societe'],
   odinv: ['resultat'],
-  paie: [],
-  salaries: [],
+  paie: ['bulletins'],
+  salaries: ['bulletins'],
 };
 const ECRIRE_REGLAGE: Readonly<Record<Reglage, readonly Rubrique[]>> = {
   societe: ['societe'],
-  social: ['societe'],
+  social: ['societe', 'bulletins'],
   fiscal: ['societe', 'resultat'],
   ouverture: ['societe', 'resultat'],
   modeles: ['ventes', 'societe'],
-  taux: [],
+  taux: ['bulletins'],
 };
 
 /** Les champs de la fiche de la société qu'une autre rubrique met à jour en passant : les compteurs, le solde… */
@@ -333,19 +444,44 @@ const champsPermis = (droits: Droits): (keyof ConfigSociete)[] =>
 export const REFUS_DROITS = {
   paie: 'C’est ton comptable qui prépare la paie : tu peux voir et télécharger les bulletins.',
   voir: (r: Rubrique): string =>
-    `Tu peux regarder « ${TEXTES_RUBRIQUES[r].nom} », pas modifier. Demande à ton comptable de te l’ouvrir.`,
+    `Tu peux regarder « ${TEXTES_RUBRIQUES[r].nom} », pas modifier. Demande à la personne qui règle tes accès.`,
   range: 'Ton comptable a déjà rangé ce document : demande-lui de le changer.',
   rien: (r: Rubrique): string =>
-    `« ${TEXTES_RUBRIQUES[r].nom} » n’est pas ouvert pour toi. Demande à ton comptable.`,
+    `« ${TEXTES_RUBRIQUES[r].nom} » n’est pas ouvert pour toi. Demande à la personne qui règle tes accès.`,
 } as const;
 
 /** Pourquoi ces autorisations ne suffisent pas : la rubrique est fermée, ou ouverte seulement à la lecture. */
 export const refusDroit = (droits: Droits, r: Rubrique, voulu: Niveau): string =>
-  voulu === 'faire' && permet(droits, r, 'voir') ? REFUS_DROITS.voir(r) : REFUS_DROITS.rien(r);
+  voulu === 'faire' && r === 'bulletins'
+    ? REFUS_DROITS.paie
+    : voulu === 'faire' && permet(droits, r, 'voir')
+      ? REFUS_DROITS.voir(r)
+      : REFUS_DROITS.rien(r);
+
+/**
+ * Une note de frais est un achat avancé par quelqu'un : qui prépare la paie peut l'écrire sans avoir
+ * les achats. L'API vérifie en plus que la fiche déjà enregistrée en est bien une.
+ */
+const toucheNoteFrais = (m: Modification): boolean => {
+  if (m.op === 'regler') return false;
+  if (m.collection === 'pieces')
+    return (
+      m.op === 'modifier' && Object.keys(m.donnees).every((k) => k === 'achatId' || k === 'sens')
+    );
+  if (m.collection !== 'achats') return false;
+  if (m.op === 'supprimer') return true;
+  const { avance } = m.donnees as Partial<Achat>;
+  return m.op === 'modifier' ? !Object.hasOwn(m.donnees, 'avance') || !!avance : !!avance;
+};
+
+/** Ces autorisations n'ouvrent dans les achats que les notes de frais. */
+export const seulementNotesFrais = (droits: Droits): boolean =>
+  permet(droits, 'bulletins', 'faire') && !permet(droits, 'achats', 'faire');
 
 /** Le refus d'une modification, ou `null` si ces autorisations la permettent. */
 export function refusModification(droits: Droits | null, m: Modification): string | null {
   if (!droits) return null;
+  if (seulementNotesFrais(droits) && toucheNoteFrais(m)) return null;
   const R = m.op === 'regler' ? ECRIRE_REGLAGE[m.reglage] : ECRIRE_LISTE[m.collection];
   if (R.some((r) => permet(droits, r, 'faire'))) {
     // l'écran simple dépose un document et retire celui envoyé par erreur : le reste est au comptable
@@ -355,8 +491,7 @@ export function refusModification(droits: Droits | null, m: Modification): strin
       : null;
   }
   if (m.op === 'regler' && m.reglage === 'societe' && champsPermis(droits).length) return null;
-  const r = R[0];
-  return r ? refusDroit(droits, r, 'faire') : REFUS_DROITS.paie;
+  return refusDroit(droits, R[0] ?? 'bulletins', 'faire');
 }
 
 /**

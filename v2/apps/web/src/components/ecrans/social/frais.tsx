@@ -23,6 +23,7 @@ import {
 } from '@compta/engine';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ChoixPaiements } from '@/components/choix-paiements';
 import { FenetreNoteFrais } from '@/components/note-frais';
 import { BarreTitre, BoutonSupprimer, Etiquette } from '@/components/outils';
@@ -38,6 +39,27 @@ import { FenetreFeuille } from './feuille';
 /** « 1 250,5 » : une distance ou une indemnité, écrite à la française. */
 const enFrancais = (v: string | number | null | undefined): string =>
   num(v).toLocaleString('fr-FR', { maximumFractionDigits: 4 });
+
+/** Un lien, ou le même texte quand l'onglet où il mène est fermé à ce compte. */
+function Ouvrable({
+  si,
+  href,
+  className,
+  children,
+}: {
+  si: boolean;
+  href: string;
+  className: string;
+  children: ReactNode;
+}) {
+  return si ? (
+    <Link href={href} className={className}>
+      {children}
+    </Link>
+  ) : (
+    <span className={className}>{children}</span>
+  );
+}
 
 /** Notes montrées d'un coup pour une personne. */
 const LOT = 20;
@@ -73,7 +95,7 @@ function FenetreRemboursement({ c, fermer }: { c: CompteFrais; fermer: () => voi
 
 /** Les notes d'une personne, ce qui lui est dû, et ses remboursements. */
 function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) => void }) {
-  const { societeId, d, moi, valider } = useDossier();
+  const { societeId, d, moi, valider, peut } = useDossier();
   const [relie, setRelie] = useState(false);
   const [feuille, setFeuille] = useState(false);
   const [montres, setMontres] = useState(LOT);
@@ -96,14 +118,14 @@ function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) 
           <Button size="sm" variant="outline" onClick={() => setFeuille(true)}>
             Note de frais en PDF
           </Button>
-          {!moi.lecture && (
+          {peut('banque') && (
             <Button size="sm" variant="outline" onClick={() => setRelie(true)}>
               {c.remboursements.length ? 'Changer les remboursements' : 'Relier un remboursement'}
             </Button>
           )}
         </span>
       </div>
-      {conseil && !moi.lecture && (
+      {conseil && peut('banque') && (
         <p
           className="bg-muted mt-3 mb-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md px-3.5 py-2.5 text-sm"
           data-testid="remboursement-conseille"
@@ -145,12 +167,13 @@ function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) 
               <tr key={n.a.id}>
                 <Td titre="Date">{frDate(n.a.date)}</Td>
                 <Td titre="Dépense">
-                  <Link
+                  <Ouvrable
+                    si={peut('achats', 'voir')}
                     href={adressePage(societeId, 'achats', 'achat', n.a.id)}
                     className="font-bold"
                   >
                     {n.a.fournisseur || 'Sans nom'}
-                  </Link>
+                  </Ouvrable>
                   {n.a.libelle && (
                     <span className="text-muted-foreground block text-[13px]">{n.a.libelle}</span>
                   )}
@@ -232,7 +255,7 @@ function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) 
  * aux associés qui ont payé pour elle, et les virements qui les remboursent.
  */
 export function NotesFrais() {
-  const { societeId, d, moi } = useDossier();
+  const { societeId, d, moi, peut } = useDossier();
   const [ouverte, setOuverte] = useState<{ achat: Achat | null; piece?: Piece } | null>(null);
   const L = useMemo(() => comptesFrais(d), [d]);
   const aValider = useMemo(() => d.pieces.filter((p) => fraisAValider(d, p)), [d]);
@@ -257,12 +280,13 @@ export function NotesFrais() {
                 className="border-border flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-3.5 py-2.5 last:border-b-0"
               >
                 <span className="min-w-[180px] flex-1">
-                  <Link
+                  <Ouvrable
+                    si={peut('justificatifs', 'voir')}
                     href={adressePage(societeId, 'justificatifs', 'piece', p.id)}
                     className="font-medium break-words"
                   >
                     {p.fournisseur || p.name || 'Document'}
-                  </Link>
+                  </Ouvrable>
                   <span className="text-muted-foreground block text-[13px] break-words">
                     {[p.depot?.qui.nom, p.depot?.motif, ecartDepot(p)].filter(Boolean).join(' · ')}
                   </span>

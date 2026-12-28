@@ -57,6 +57,8 @@ export function FenetreCompte({
   const [envoi, setEnvoi] = useState(false);
   const principal = !!compte?.principal;
   const administrateur = estAdministrateur({ role });
+  // c'est son comptable qui règle ses clients et ce qu'il peut faire
+  const collaborateur = role === 'collaborateur';
 
   useEffect(() => {
     let actif = true;
@@ -145,30 +147,37 @@ export function FenetreCompte({
               />
             </Champ>
           )}
-          <Champ libelle="Rôle">
-            <Select value={role} onChange={(e) => setRole(e.target.value as NomRole)}>
-              {!principal && (
-                <>
-                  <option value="client">Client : voit seulement son dossier</option>
-                  <option value="comptable">Comptable</option>
-                </>
-              )}
-              <option value="admintest">
-                Administrateur test : toutes les fonctions, sur ses sociétés
-              </option>
-              <option value="superadmin">
-                Super admin : voit toutes les sociétés et tous les comptes
-              </option>
-            </Select>
-          </Champ>
-          {!administrateur && (
+          {!collaborateur && (
+            <Champ libelle="Rôle">
+              <Select value={role} onChange={(e) => setRole(e.target.value as NomRole)}>
+                {!principal && (
+                  <>
+                    <option value="client">Client : voit seulement son dossier</option>
+                    <option value="comptable">Comptable</option>
+                  </>
+                )}
+                <option value="admintest">
+                  Administrateur test : toutes les fonctions, sur ses sociétés
+                </option>
+                <option value="superadmin">
+                  Super admin : voit toutes les sociétés et tous les comptes
+                </option>
+              </Select>
+            </Champ>
+          )}
+          {!administrateur && !collaborateur && (
             <ChampCase className="tel:mt-6">
               <Checkbox checked={lecture} onChange={(e) => setLecture(e.target.checked)} />
               Lecture seule (consulter et télécharger, sans modifier)
             </ChampCase>
           )}
         </Grille>
-        {role === 'superadmin' ? (
+        {collaborateur ? (
+          <p className="aide">
+            Collaborateur d’un cabinet : c’est son comptable qui choisit ses clients et ce qu’il
+            peut faire.
+          </p>
+        ) : role === 'superadmin' ? (
           <p className="aide">
             Il ouvre toutes les sociétés, et gère tous les comptes depuis le tableau de bord.
           </p>

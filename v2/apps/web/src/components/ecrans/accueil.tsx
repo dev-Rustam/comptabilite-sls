@@ -16,8 +16,12 @@ export function EcranAccueil() {
 
 /** La TVA de la période dans le grand aplat menthe, la TVA mois par mois, les chiffres clés, et ce qui reste à faire. */
 function AccueilComplet() {
-  const { d, y, q, aujourdhui } = useDossier();
+  const { d, y, q, aujourdhui, peut } = useDossier();
   const a = useMemo(() => accueil(d, y, q, aujourdhui), [d, y, q, aujourdhui]);
+  // sans les salaires ni les comptes, le résultat serait faux : il ne se montre qu'à qui peut l'ouvrir
+  const tuiles = a.tuiles.filter(
+    (t) => peut('resultat', 'voir') || !t.libelle.startsWith('Résultat'),
+  );
   const mois = useMemo(
     () => a.mois.map((m) => ({ nom: m.nom, note: 'net ' + eur(m.net), a: m.coll, b: m.ded })),
     [a],
@@ -48,7 +52,7 @@ function AccueilComplet() {
           />
         </div>
       </div>
-      <Tuiles tuiles={a.tuiles} />
+      <Tuiles tuiles={tuiles} />
       <div className="mt-7">
         <h3>À faire</h3>
         <ul className="list-disc pl-5">

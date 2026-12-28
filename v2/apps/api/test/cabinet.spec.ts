@@ -123,6 +123,7 @@ describe('le comptable et ses clients', () => {
       role: 'client',
       nom: 'Camille Essai',
       comptable: 'martin@cabinet.test',
+      sousCompte: false,
       societe: 'Boulangerie Essai',
       expireLe: lien.expireLe,
     });
@@ -408,7 +409,7 @@ describe('le comptable et ses clients', () => {
     expect(await comptableDe(libre.id)).toBeUndefined();
   });
 
-  it('le comptable retire l’accès d’un compte client, jamais celui d’un autre comptable', async () => {
+  it('le comptable bloque l’accès d’un compte client, jamais celui d’un autre comptable', async () => {
     const id = await dossier('Coiffure Essai');
     const lien = await inviter(id);
     const r = await creerCompte(lien.jeton, { nom: 'Camille', email: mail('coiffure') }).expect(
@@ -416,16 +417,27 @@ describe('le comptable et ses clients', () => {
     );
     visiteur.jeton = (r.body as { jeton: string }).jeton;
     const [compte] = (await client(id)).comptes;
-    const retirer = (societe: string, compteId: string, v = martin): request.Test =>
-      v.delete(`/cabinet/clients/${societe}/acces/${compteId}`);
-    await retirer(id, compte?.id ?? '', durand).expect(403);
-    await retirer(id, await idDe('martin@cabinet.test')).expect(404);
-    await retirer(id, compte?.id ?? '').expect(200);
+    const bloquer = (bloque: boolean, compteId = compte?.id ?? '', v = martin): request.Test =>
+      v.put(`/cabinet/clients/${id}/acces/${compteId}`, { bloque });
+    await bloquer(true, compte?.id, durand).expect(403);
+    await bloquer(true, await idDe('martin@cabinet.test')).expect(404);
+    await bloquer(true).expect(200);
+    // tout de suite, sur l'appareil déjà connecté ; rien n'est effacé
     await visiteur.get(`/societes/${id}/dossier`).expect(403);
-    expect((await client(id)).comptes).toEqual([]);
-    // le compte existe toujours : il peut être invité de nouveau
-    await accepter((await inviter(id)).jeton, visiteur).expect(200);
+    expect((await visiteur.get('/societes').expect(200)).body).toEqual([]);
+    expect((await client(id)).comptes).toMatchObject([
+      { id: compte?.id, bloque: true, droits: compte?.droits },
+    ]);
+    await bloquer(false).expect(200);
     await visiteur.get(`/societes/${id}/dossier`).expect(200);
+    expect(
+      (
+        await appli.prisma.journalSecurite.findMany({
+          where: { utilisateurId: compte?.id ?? '', motif: { startsWith: 'accès à la société' } },
+          orderBy: { date: 'asc' },
+        })
+      ).map((x) => x.motif),
+    ).toEqual(['accès à la société bloqué', 'accès à la société débloqué']);
   });
 
   it('un comptable de la v1 qui partage une société ne peut pas inviter tant qu’il n’est pas désigné', async () => {
