@@ -519,7 +519,7 @@ elle-même sa base à jour. Tes données, dans les volumes, ne sont pas touchée
 | `REPRISE REFUSÉE`                                                                                     | Voir [Si la reprise est refusée](#si-la-reprise-est-refusée).                                                                    |
 | Après la reprise, le téléphone de double authentification n'est plus reconnu                          | `COMPTA_2FA` n'a pas la même valeur que dans la v1, ou `AUTH_SECRET` a été changé depuis la reprise : remets l'ancienne valeur.  |
 | Tu as oublié le mot de passe de l'administrateur principal                                            | Change `COMPTA_PASSWORD` dans **Environment Variables**, puis **Redeploy**.                                                      |
-| Tu n'arrives plus à entrer avec ton compte super admin                                                | Même chose : `admin` retrouve tous ses droits avec le nouveau mot de passe, et peut te redonner un accès.                        |
+| Tu n'arrives plus à entrer avec ton compte super admin (mot de passe ou téléphone perdu)              | Même chose : `admin` retrouve tous ses droits avec le nouveau mot de passe, et peut te redonner un accès.                        |
 
 ## Ce qui est vérifié automatiquement, et ce qui ne l'est pas
 

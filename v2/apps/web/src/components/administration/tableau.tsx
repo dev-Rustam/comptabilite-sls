@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { NouvelleSociete } from '@/components/cadre/nouvelle-societe';
 import { FenetreInvitation } from '@/components/liens';
