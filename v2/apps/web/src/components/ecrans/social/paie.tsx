@@ -41,6 +41,7 @@ import {
   suiviPaie,
   supprimer,
   tauxInfo,
+  tauxLisible,
   variablesSaisies,
   virementsBulletin,
   virementsPossibles,
@@ -729,11 +730,21 @@ export function Paie() {
           <p className="font-medium" data-testid="resume-dsn">
             {resumeImportDsn(ouverte.compte.lignes)}
           </p>
+          {ouverte.compte.tauxAt && (
+            <p data-testid="taux-at-dsn">
+              Taux accident du travail de la société : {tauxLisible(ouverte.compte.tauxAt.apres)},
+              comme dans la DSN (avant : {tauxLisible(ouverte.compte.tauxAt.avant)}).
+            </p>
+          )}
           <ul className="my-2 list-disc pl-5" data-testid="compte-rendu-dsn">
             {ouverte.compte.lignes.map((l, i) => (
               <li key={i}>
                 {l.message}
-                {l.avis && <span className="aide block">{l.avis}</span>}
+                {l.avis?.map((a) => (
+                  <span key={a} className="aide block">
+                    {a}
+                  </span>
+                ))}
               </li>
             ))}
           </ul>

@@ -20,6 +20,8 @@ interface Personne {
   naissance: string;
   nir?: string;
   base: number;
+  matricule?: string;
+  tauxAt?: string;
 }
 const LINA = '2000000000001';
 const MARC = '1000000000002';
@@ -32,8 +34,8 @@ const PERSONNES: Personne[] = [
 ];
 
 /** Une DSN dans l'ordre de la norme : chaque personne, son contrat, son versement, sa paie. */
-function dsn(personnes: readonly Personne[], paye = true): string {
-  const L = ["S20.G00.05.001,'01'", "S20.G00.05.005,'01032026'", "S21.G00.06.001,'123456789'"];
+function dsn(personnes: readonly Personne[], paye = true, mois = '03'): string {
+  const L = ["S20.G00.05.001,'01'", `S20.G00.05.005,'01${mois}2026'`, "S21.G00.06.001,'123456789'"];
   personnes.forEach((p, i) => {
     if (p.nir) L.push(`S21.G00.30.001,'${p.nir}'`);
     L.push(
@@ -41,17 +43,19 @@ function dsn(personnes: readonly Personne[], paye = true): string {
       `S21.G00.30.004,'${p.prenoms}'`,
       `S21.G00.30.005,'${p.sexe}'`,
       `S21.G00.30.006,'${p.naissance}'`,
+      ...(p.matricule ? [`S21.G00.30.019,'${p.matricule}'`] : []),
       `S21.G00.30.020,'NUMERO-TEMPORAIRE-${i}'`,
       "S21.G00.40.001,'01022026'",
       `S21.G00.40.006,'${p.nom === 'CHARLIE' ? 'COMPTABLE' : 'VENDEUR'}'`,
       "S21.G00.40.007,'01'",
+      ...(p.tauxAt ? [`S21.G00.40.043,'${p.tauxAt}'`] : []),
       "S21.G00.50.001,'31032026'",
       "S21.G00.50.006,'0.00'",
     );
     for (const type of ['001', '002', '003', '010']) {
       L.push(
-        "S21.G00.51.001,'01032026'",
-        "S21.G00.51.002,'31032026'",
+        `S21.G00.51.001,'01${mois}2026'`,
+        `S21.G00.51.002,'28${mois}2026'`,
         `S21.G00.51.011,'${type}'`,
         `S21.G00.51.013,'${(paye || type === '010' ? p.base : 0).toFixed(2)}'`,
       );
@@ -73,6 +77,10 @@ function importer(d: Dossier, texte: string, administrateur = true): Reussi {
 function apres(d: Dossier, lot: readonly Modification[]): Dossier {
   const suite = { ...d, salaries: [...d.salaries], paie: [...d.paie] };
   lot.forEach((m, i) => {
+    if (m.op === 'regler' && m.reglage === 'taux') {
+      suite.taux = m.donnees;
+      return;
+    }
     if (m.op !== 'ajouter' && m.op !== 'remplacer') throw new Error(m.op);
     const L = suite[m.collection as 'salaries' | 'paie'] as { id: string }[];
     const id = m.op === 'remplacer' ? m.id : 'b' + i;
@@ -189,9 +197,9 @@ describe('DSN avec des salariés sans numéro de Sécurité sociale', () => {
 
     it('un comptable ne peut pas effacer le numéro : le compte rendu le dit', () => {
       const R = importer(avant, dsn(PERSONNES), false);
-      expect(R.lignes[4]?.avis).toBe(
+      expect(R.lignes[4]?.avis).toEqual([
         "Sa fiche porte le numéro de Sécurité sociale de CHARLIE Lina : demande à un administrateur de l'effacer.",
-      );
+      ]);
       const s = apres(avant, enregistrerDsn(avant, R, false));
       expect(s.salaries.find((x) => x.id === 'echo')?.secu).toBe(LINA);
       // et l'import suivant ne les confond plus
@@ -199,6 +207,97 @@ describe('DSN avec des salariés sans numéro de Sécurité sociale', () => {
       expect(R2.lignes.every((l) => !l.salarie.creation)).toBe(true);
       expect(R2.lignes[2]?.salarie.donnees.nom).toBe('CHARLIE Lina');
       expect(R2.lignes[4]?.salarie.id).toBe('echo');
+    });
+  });
+
+  describe('matricules et taux accident du travail', () => {
+    // inventés : le logiciel de paie les numérote à l'envers de la DSN
+    const EBP = PERSONNES.map((p, i) => ({ ...p, matricule: `PAIE-00${5 - i}`, tauxAt: '2.50' }));
+    const matricules = (d: Dossier): (string | undefined)[] =>
+      NOMS.map((n) => d.salaries.find((x) => x.nom === n)?.matricule);
+    const ATTENDUS = EBP.map((p) => p.matricule);
+    const cotisationAt = (l: Reussi['lignes'][number] | undefined): number | null | undefined =>
+      l?.bulletin?.donnees.detail?.lignes?.find((x) => /Accidents du travail/.test(x.lab))?.tp;
+
+    it('ceux de la DSN sont repris, et les bulletins calculés avec', () => {
+      const d = dossierVide();
+      const R = importer(d, dsn(EBP), false);
+      expect(R.tauxAt).toEqual({ avant: 1.5, apres: 2.5 });
+      expect(cotisationAt(R.lignes[0])).toBe(2.5);
+      const s = apres(d, enregistrerDsn(d, R, false));
+      expect(matricules(s)).toEqual(ATTENDUS);
+      expect(s.taux).toMatchObject({ at: 2.5 });
+      expect(s.salaries.every((x) => x.at == null)).toBe(true);
+      expect(s.paie.map((p) => p.fiche?.matricule)).toEqual(ATTENDUS);
+      // une seconde fois : rien ne change
+      const R2 = importer(s, dsn(EBP), false);
+      expect(R2.tauxAt).toBeUndefined();
+      expect(matricules(apres(s, enregistrerDsn(s, R2, false)))).toEqual(ATTENDUS);
+    });
+
+    it('un administrateur aligne les fiches existantes, un comptable est prévenu', () => {
+      const avant = {
+        ...dossierVide(),
+        salaries: [
+          { id: 'a', nom: 'ALPHA BRUNO', matricule: 'PAIE-001' },
+          { id: 'e', nom: 'ECHO JEAN LUC', matricule: 'EMP002' },
+        ],
+      };
+      // ALPHA et ECHO échangent : ECHO reçoit le matricule qu'ALPHA laisse
+      const R = importer(avant, dsn(EBP));
+      expect(matricules(apres(avant, enregistrerDsn(avant, R, true)))).toEqual(ATTENDUS);
+      const C = importer(avant, dsn(EBP), false);
+      const s = apres(avant, enregistrerDsn(avant, C, false));
+      expect(matricules(s)).toEqual(['PAIE-001', ...ATTENDUS.slice(1, 4), 'EMP002']);
+      expect(C.lignes[0]?.avis?.join(' ')).toContain(
+        'Son matricule est PAIE-001 ici et PAIE-005 dans la DSN : seul un administrateur',
+      );
+    });
+
+    it('un matricule déjà porté par quelqu’un d’autre n’est pas donné deux fois', () => {
+      const avant: Dossier = {
+        ...dossierVide(),
+        salaries: [{ id: 'z', nom: 'ZOULOU Anne', matricule: 'paie-004' }],
+      };
+      const doublon = EBP.map((p, i) => (i === 4 ? { ...p, matricule: 'PAIE-005' } : p));
+      const R = importer(avant, dsn(doublon));
+      expect(R.lignes[1]?.avis).toEqual([
+        'Le matricule PAIE-004 de la DSN est déjà celui de ZOULOU Anne.',
+      ]);
+      expect(R.lignes[4]?.avis?.at(-1)).toBe(
+        'Le matricule PAIE-005 de la DSN est déjà celui de ALPHA BRUNO.',
+      );
+      const s = apres(avant, enregistrerDsn(avant, R, true));
+      expect(s.salaries).toHaveLength(6);
+      expect(new Set(s.salaries.map((x) => x.matricule?.toLowerCase())).size).toBe(6);
+    });
+
+    it('des taux différents : chacun a le sien dans sa fiche, celui de la société reste', () => {
+      const deux = EBP.map((p, i) => (i === 0 ? { ...p, tauxAt: '1.50' } : p));
+      const d = dossierVide();
+      const R = importer(d, dsn(deux));
+      expect(R.tauxAt).toBeUndefined();
+      expect(R.lignes.map(cotisationAt)).toEqual([1.5, 2.5, 2.5, 2.5, 2.5]);
+      expect(R.lignes[1]?.avis?.[0]).toMatch(/^Son taux accident du travail est 2,50.%/);
+      const s = apres(d, enregistrerDsn(d, R, true));
+      expect(s.salaries.map((x) => x.at ?? null)).toEqual([null, 2.5, 2.5, 2.5, 2.5]);
+      // le mois suivant, un seul taux : il redevient celui de la société
+      const R2 = importer(s, dsn(EBP, true, '04'));
+      expect(R2.tauxAt).toEqual({ avant: 1.5, apres: 2.5 });
+      const s2 = apres(s, enregistrerDsn(s, R2, true));
+      expect(s2.salaries.every((x) => x.at == null)).toBe(true);
+    });
+
+    it('une DSN plus ancienne garde son taux pour son bulletin, sans changer celui d’aujourd’hui', () => {
+      const d = dossierVide();
+      const s = apres(d, enregistrerDsn(d, importer(d, dsn(EBP)), true));
+      const ancienne = EBP.map((p) => ({ ...p, tauxAt: '2.00' }));
+      const R = importer(s, dsn(ancienne, true, '02'));
+      expect(R.tauxAt).toBeUndefined();
+      expect(cotisationAt(R.lignes[0])).toBe(2);
+      const s2 = apres(s, enregistrerDsn(s, R, true));
+      expect(s2.taux).toMatchObject({ at: 2.5 });
+      expect(s2.salaries.every((x) => x.at == null)).toBe(true);
     });
   });
 });

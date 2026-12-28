@@ -4,7 +4,13 @@
  * d'arriver dans le logiciel.
  */
 import type { ImportDsn } from './dsn';
-import { ajouter, remplacer, type Modification, type ResultatSaisie } from './modifications';
+import {
+  ajouter,
+  regler,
+  remplacer,
+  type Modification,
+  type ResultatSaisie,
+} from './modifications';
 import { num } from './nombres';
 import { enregistrerSalarie, ficheSalarie, type ChampRempli, type ChampSalarie } from './salaires';
 import {
@@ -173,7 +179,8 @@ export function enregistrerFiche(
 
 /**
  * Ce qu'il faut enregistrer pour une DSN importée. En plus de la v1 : un
- * matricule pour chaque nouveau salarié, les champs définitifs gardés tels
+ * matricule pour chaque nouveau salarié (celui de la DSN, sinon le suivant), le
+ * taux accident du travail de la société quand la DSN en donne un autre, les champs définitifs gardés tels
  * quels (sauf pour un administrateur), et, sur un bulletin déjà fait,
  * les congés du mois et les virements choisis.
  */
@@ -183,11 +190,16 @@ export function enregistrerDsn(
   superAdmin: boolean,
 ): Modification[] {
   const lot: Modification[] = [];
-  let suite = d;
+  if (R.tauxAt) lot.push(regler('taux', { ...d.taux, at: R.tauxAt.apres }));
+  // les matricules de la DSN sont tous réservés avant d'en inventer un
+  let suite: Dossier = {
+    ...d,
+    salaries: [...d.salaries, ...R.lignes.map((l) => ({ ...l.salarie.donnees, id: '' }))],
+  };
   for (const { salarie, bulletin } of R.lignes) {
     const ancienne = d.salaries.find((s) => s.id === salarie.id);
     let fiche: Omit<Salarie, 'id'> = salarie.donnees;
-    if (!ancienne) fiche = { ...fiche, matricule: matriculeSuivant(suite) };
+    if (!ancienne) fiche = { ...fiche, matricule: fiche.matricule || matriculeSuivant(suite) };
     else if (!superAdmin) fiche = garderDefinitifs(ancienne, fiche);
     const complete = { ...fiche, id: salarie.id };
     suite = {

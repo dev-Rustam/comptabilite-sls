@@ -94,7 +94,9 @@ Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
 1. **Import d'une DSN** : un salarié présent deux fois dans le fichier est reconnu la seconde
    fois (la v1 pouvait créer deux fiches). Un salarié qui n'a pas encore de numéro de Sécurité
    sociale a sa propre fiche (la v1 le versait dans celle de la personne d'avant, ou le sautait),
-   et importer de nouveau la même DSN remet chacun à sa place.
+   et importer de nouveau la même DSN remet chacun à sa place. Le matricule et le taux accident du
+   travail sont ceux de la DSN quand elle les donne : un matricule déjà enregistré n'est remplacé
+   que par un administrateur, et une DSN plus ancienne ne change pas les taux enregistrés.
 2. **Facture électronique dans un PDF** : un XML non compressé est relu avec ses accents.
 3. **Lecture d'un XML** : aucune entité déclarée par le fichier n'est suivie (sécurité).
 4. **Bulletin en PDF** : les anciens bulletins, enregistrés sous un autre format, s'ouvrent.

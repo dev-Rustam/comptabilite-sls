@@ -100,8 +100,10 @@ test('paie : 24 heures à 12,31 € donnent un net de 233,03 €, comme en v1', 
       ...(p.nir ? [`S21.G00.30.001,'${p.nir}'`] : []),
       `S21.G00.30.002,'${p.nom}'`,
       `S21.G00.30.004,'${p.prenom}'`,
+      `S21.G00.30.019,'PAIE-${p.nom}'`,
       "S21.G00.40.001,'01022026'",
       "S21.G00.40.007,'01'",
+      "S21.G00.40.043,'2.50'",
       "S21.G00.50.001,'31032026'",
       ...['001', '010'].flatMap((type) => [
         "S21.G00.51.001,'01032026'",
@@ -120,6 +122,7 @@ test('paie : 24 heures à 12,31 € donnent un net de 233,03 €, comme en v1', 
   await expect(fenetre.getByTestId('resume-dsn')).toHaveText(
     '3 salariés dans la DSN : 3 fiches créées.',
   );
+  await expect(fenetre.getByTestId('taux-at-dsn')).toContainText(/2,50.% .*avant : 1,50.%/);
   const lignes = fenetre.getByTestId('compte-rendu-dsn').locator('li');
   await expect(lignes).toHaveCount(3);
   await expect(lignes.filter({ hasText: 'Pas encore de numéro' })).toHaveCount(2);
@@ -130,7 +133,7 @@ test('paie : 24 heures à 12,31 € donnent un net de 233,03 €, comme en v1', 
   const fiches = page.getByTestId('liste-salaries').locator('tbody tr');
   await expect(fiches).toHaveCount(4);
   for (const p of personnes)
-    await expect(fiches.filter({ hasText: `${p.nom} ${p.prenom}` })).toHaveCount(1);
+    await expect(fiches.filter({ hasText: `${p.nom} ${p.prenom}` })).toContainText(`PAIE-${p.nom}`);
 
   await expect(paie).toHaveCount(1);
 
@@ -139,6 +142,7 @@ test('paie : 24 heures à 12,31 € donnent un net de 233,03 €, comme en v1', 
   await expect(fenetre.getByTestId('resume-dsn')).toHaveText(
     '3 salariés dans la DSN : 3 fiches mises à jour.',
   );
+  await expect(fenetre.getByTestId('taux-at-dsn')).toHaveCount(0);
   await fenetre.getByRole('button', { name: 'Fermer' }).last().click();
   await expect(fiches).toHaveCount(4);
 });
