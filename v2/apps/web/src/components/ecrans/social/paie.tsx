@@ -36,10 +36,12 @@ import {
   proposerVirements,
   relierVirements,
   remettreTauxParDefaut,
+  resumeImportDsn,
   resumeSuivi,
   suiviPaie,
   supprimer,
   tauxInfo,
+  tauxLisible,
   variablesSaisies,
   virementsBulletin,
   virementsPossibles,
@@ -510,12 +512,13 @@ export function Paie() {
   const importer = async (fichier: File | undefined): Promise<void> => {
     if (!fichier) return;
     const D = parseDsn(dsnTexte(new Uint8Array(await fichier.arrayBuffer())));
-    const R = importDsn(d, D, fichier.name, nouvelId);
+    const administrateur = estAdministrateur(moi);
+    const R = importDsn(d, D, fichier.name, nouvelId, administrateur);
     if (!R.ok) {
       dire(R.erreur);
       return;
     }
-    if (await enregistrer(enregistrerDsn(d, R, estAdministrateur(moi))))
+    if (await enregistrer(enregistrerDsn(d, R, administrateur)))
       setOuverte({ type: 'dsn', compte: R });
   };
 
@@ -724,9 +727,25 @@ export function Paie() {
             Les fiches salariés sont mises à jour et les bulletins sont faits d&apos;après la DSN.
             Télécharge chaque bulletin avec le bouton PDF de la liste.
           </p>
+          <p className="font-medium" data-testid="resume-dsn">
+            {resumeImportDsn(ouverte.compte.lignes)}
+          </p>
+          {ouverte.compte.tauxAt && (
+            <p data-testid="taux-at-dsn">
+              Taux accident du travail de la société : {tauxLisible(ouverte.compte.tauxAt.apres)},
+              comme dans la DSN (avant : {tauxLisible(ouverte.compte.tauxAt.avant)}).
+            </p>
+          )}
           <ul className="my-2 list-disc pl-5" data-testid="compte-rendu-dsn">
             {ouverte.compte.lignes.map((l, i) => (
-              <li key={i}>{l.message}</li>
+              <li key={i}>
+                {l.message}
+                {l.avis?.map((a) => (
+                  <span key={a} className="aide block">
+                    {a}
+                  </span>
+                ))}
+              </li>
             ))}
           </ul>
           <p className="note">

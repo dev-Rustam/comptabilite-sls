@@ -210,6 +210,22 @@ describe('import d’une DSN', () => {
     v1 = chargerV1();
   });
 
+  it('écart voulu : un salarié sans numéro a sa fiche (la v1 le versait dans la précédente)', () => {
+    v1 = v1 ?? chargerV1();
+    const texte = [
+      "S21.G00.30.002,'PREMIER'",
+      "S21.G00.40.001,'01062026'",
+      "S21.G00.30.001,'1000000000004'",
+      "S21.G00.30.002,'DEUXIEME'",
+      "S21.G00.40.001,'01062026'",
+      "S21.G00.30.002,'TROISIEME'",
+      "S21.G00.40.001,'01062026'",
+    ].join('\n');
+    const noms = (D: unknown): string[] => (D as { ind: { nom: string }[] }).ind.map((p) => p.nom);
+    expect(noms(v1.appeler('parseDsn', texte))).toEqual(['TROISIEME']);
+    expect(noms(parseDsn(texte))).toEqual(['PREMIER', 'DEUXIEME', 'TROISIEME']);
+  });
+
   it('fichier illisible ou DSN d’une autre société : refusé avec le même message', async () => {
     v1 = v1 ?? chargerV1();
     const d: Dossier = copieJson(jeuComplet(3));
