@@ -12,6 +12,7 @@ import {
   suiviAchat,
   ventilationAchat,
   ventilerAchat,
+  sansJustificatif,
 } from '@compta/engine';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -82,7 +83,7 @@ function ListeDesAchats() {
               ...(imports ? [t.droits ? eur(t.droits) : '—'] : []),
               eur(t.tva),
               ...(imports ? [t.auto ? eur(t.auto) : '—'] : []),
-              a.justif ? a.justif.name || 'Voir' : 'Manquant',
+              a.justif ? a.justif.name || 'Voir' : sansJustificatif(a) ? 'Manquant' : 'Trajet',
               rapproche.texte,
               '',
             ],
@@ -120,9 +121,9 @@ function ListeDesAchats() {
                   {a.justif.name || 'Voir'}
                 </a>
               ) : (
-                <Badge key="j" variant="no">
-                  Manquant
-                </Badge>
+                <span key="j">
+                  {sansJustificatif(a) ? <Badge variant="no">Manquant</Badge> : 'Trajet'}
+                </span>
               ),
               <Etiquette key="r" e={rapproche} />,
               <Actions key="a">

@@ -166,6 +166,23 @@ export interface Achat extends SuiviDocument {
   avoirDe?: string;
   /** Une note de frais : la personne qui a payé, à rembourser (v2). */
   avance?: Personne;
+  /** Ce que la feuille de note de frais montre en plus (v2). */
+  detailFrais?: DetailFrais;
+}
+
+/** Les tableaux d'une feuille de note de frais (v2). */
+export type RubriqueFrais = 'deplacement' | 'repas' | 'hebergement' | 'autres';
+
+/** Une note de frais : sa rubrique, sa quantité, ou le trajet fait en voiture (v2). */
+export interface DetailFrais {
+  /** Choisie à la main ; sinon elle est devinée. */
+  rubrique?: RubriqueFrais;
+  /** Nombre de repas, de nuits… ; 1 si rien n'est dit. */
+  quantite?: Nombre;
+  /** Trajet avec sa propre voiture : la distance et l'indemnité par kilomètre, tapées à la main. */
+  km?: Nombre;
+  taux?: Nombre;
+  vehicule?: string;
 }
 
 /** Une personne de l'entreprise qui avance des frais (v2). */

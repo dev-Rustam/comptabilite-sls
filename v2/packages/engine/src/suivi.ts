@@ -19,6 +19,7 @@ import { canonAcc, compteDe } from './plan-comptable';
 import type { Etiquette } from './social';
 import { normTxt } from './texte';
 import { buyT, invT } from './totaux';
+import { estTrajet, sansJustificatif } from './trajets';
 import { ventilationPerimee } from './ventilation';
 import { bankJustified, needsJustif } from './rapprochement';
 import type {
@@ -89,7 +90,7 @@ export function suiviFacture(f: Facture): SuiviLu {
 export function suiviAchat(a: Achat): SuiviLu {
   const t = buyT(a);
   const A: string[] = [];
-  if (!a.justif) A.push('Justificatif manquant');
+  if (sansJustificatif(a)) A.push('Justificatif manquant');
   if (!String(a.fournisseur ?? '').trim()) A.push('Fournisseur manquant');
   if (!a.date) A.push('Date manquante');
   if (!t.paye) A.push('Montant à zéro');
@@ -184,7 +185,8 @@ export interface LigneFournisseur {
 export function fournisseurs(d: Dossier, y: number): LigneFournisseur[] {
   const M = new Map<string, LigneFournisseur>();
   for (const a of d.achats) {
-    if (!inYear(a.date, y)) continue;
+    // l'indemnité d'un trajet est due à la personne : il n'y a pas de fournisseur
+    if (!inYear(a.date, y) || estTrajet(a)) continue;
     const nom = String(a.fournisseur ?? '').trim() || 'Sans nom';
     const cle = normTxt(nom);
     const l = M.get(cle) ?? { nom, n: 0, ht: 0, paye: 0, manquants: 0, dernier: '' };

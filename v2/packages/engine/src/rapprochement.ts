@@ -5,6 +5,7 @@
 import { inYear } from './dates';
 import { achatSansPaiement } from './liens-paiements';
 import { remboursementFrais } from './personnes';
+import { sansJustificatif } from './trajets';
 import {
   estAvoir,
   factureAnnuleePar,
@@ -627,7 +628,8 @@ export function controlesDetailles(
     badTva.length,
     badTva,
   );
-  const noJ = d.achats.filter((a) => inYear(a.date, y) && !a.justif);
+  // ajouté par la v2 : un trajet en voiture n'a pas de facture
+  const noJ = d.achats.filter((a) => inYear(a.date, y) && sansJustificatif(a));
   add(
     'achats-sans-justificatif',
     'warn',

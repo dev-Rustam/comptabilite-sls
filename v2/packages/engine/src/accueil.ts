@@ -9,6 +9,7 @@ import { resteAPayer } from './reglements-ventes';
 import { resultat } from './resultat';
 import { eur } from './texte';
 import { buyT } from './totaux';
+import { sansJustificatif } from './trajets';
 import { tvaAttenteTxt, tvaMonth, tvaQ, type Tva } from './tva';
 import type { Dossier } from './types';
 
@@ -74,7 +75,7 @@ export function accueil(d: Dossier, y: number, q: number, aujourdhui: string): A
   const aEnc = impay.reduce((s, f) => s + reste(f), 0);
   const late = impay.filter((f) => f.echeance && f.echeance < aujourdhui);
   const nonRap = d.banque.filter((b) => !b.lien && inQ(b.date, y, q));
-  const sansJ = d.achats.filter((a) => !a.justif && inQ(a.date, y, q));
+  const sansJ = d.achats.filter((a) => sansJustificatif(a) && inQ(a.date, y, q));
   const cout = d.achats.filter((a) => inQ(a.date, y, q)).reduce((s, a) => s + buyT(a).cout, 0);
   const per = q ? 'ce trimestre' : 'cette année';
   const pl = (n: number): string => (n > 1 ? 's' : '');

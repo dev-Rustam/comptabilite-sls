@@ -15,6 +15,7 @@ import { stockValue } from './stock';
 import { cmp, eur } from './texte';
 import { buyT, invT } from './totaux';
 import type { Modification } from './modifications';
+import { NOM_TRAJET, estTrajet } from './trajets';
 import { bankSale, bankTva, ventilationBanque } from './tva';
 import type { Bulletin, Dossier, EcritureInventaire } from './types';
 import { ventilationAchat, ventilationVente, type LigneVentilee } from './ventilation';
@@ -266,7 +267,7 @@ export function ecrituresParDocument(d: Dossier, f: FiltreDate): EcrituresDocume
       const date = a.date ?? '';
       const p = 'A-' + a.id.slice(0, 8);
       const l = a.fournisseur + (a.libelle ? ' ' + a.libelle : '');
-      const ju = a.justif ? a.justif.name : 'MANQUANT';
+      const ju = a.justif ? a.justif.name : estTrajet(a) ? NOM_TRAJET : 'MANQUANT';
       if (a.avoir) {
         // un avoir est un achat en moins : chaque montant passe dans l'autre colonne (v2)
         repartir(ventilationAchat(a), (v, de, cr) => P('HA', date, p, v.compte, l, -cr, -de, ju));

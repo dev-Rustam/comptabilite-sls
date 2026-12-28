@@ -561,7 +561,24 @@ virement peut rembourser plusieurs notes.
   d'avance si le nom, le SIREN ou le SIRET de la société se lit sur le document. Pour un hôtel, un rappel
   s'affiche : la TVA du logement du dirigeant ou du personnel ne se récupère pas
   ([BOI-TVA-DED-50-20-30-20, § 10](https://bofip.impots.gouv.fr/bofip/1430-PGP.html)).
-- Les indemnités kilométriques ne sont pas calculées.
+- **Trajet en voiture** (`packages/engine/src/trajets.ts`) : une note sans facture, égale à la distance
+  × l'indemnité par kilomètre, au compte 6251. L'indemnité est toujours **tapée** : le logiciel n'en
+  propose aucune, car le barème officiel dépend de la puissance du véhicule et de la distance de
+  l'année ([BOI-BAREME-000001](https://bofip.impots.gouv.fr/bofip/2185-PGP.html), lien affiché dans la
+  fenêtre). Le trajet suivant reprend l'indemnité et le véhicule du dernier.
+
+**La note de frais en PDF, par personne** (`packages/engine/src/feuille-frais.ts`,
+`packages/engine/src/pdf/note-frais.ts`) : « Note de frais en PDF », dans Social › Notes de frais, ouvre
+une feuille à imprimer et à signer.
+
+- On choisit les dépenses : celles à rembourser, celles d'un mois, toutes, ou cochées à la main.
+- Elles sont rangées en quatre tableaux (déplacement, repas, hébergement, autres) d'après le
+  fournisseur, le libellé et le compte. Le tableau et la quantité se changent ; ce choix est gardé avec
+  la note. Il ne change aucun montant.
+- Poste, véhicule, objet, départ et retour se tapent dans la fenêtre et ne sont pas enregistrés. Un champ
+  vide n'est pas imprimé.
+- Le logo, la couleur et la police sont ceux de Ventes › Modèle de facture. L'aperçu est le PDF lui-même.
+- Le total est la somme des notes enregistrées : rien n'est recalculé.
 
 **Un lien de 24 heures pour les salariés** (`packages/engine/src/depot-lien.ts`,
 `apps/api/src/depots/`) : « Créer un lien de 24 h », dans Justificatifs, donne une adresse et un code
