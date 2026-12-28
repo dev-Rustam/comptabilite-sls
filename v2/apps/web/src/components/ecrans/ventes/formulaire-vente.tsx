@@ -4,15 +4,19 @@ import {
   type ChampsClient,
   type Devis,
   type Facture,
+  GENRES_CLIENT,
   type GenreVente,
   type LigneVente,
+  autreModele,
   clientACompleter,
   clientDepuisAnnuaire,
   clientsConnus,
   designerLigne,
   enregistrerVente,
   eur,
+  garderClassique,
   invT,
+  modeleAChoisir,
   normTxt,
   nouvelleVente,
   remplirClient,
@@ -22,14 +26,17 @@ import {
   tauxVente,
   titresVente,
 } from '@compta/engine';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { BoutonSupprimer, Grille, RechercheEntreprise } from '@/components/outils';
 import { Button } from '@/components/ui/button';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
-import { Input, Select, Textarea } from '@/components/ui/input';
-import { Champ } from '@/components/ui/label';
+import { Checkbox, Input, Select, Textarea } from '@/components/ui/input';
+import { Champ, ChampCase } from '@/components/ui/label';
+import { Segments } from '@/components/ui/segments';
 import { useMessage } from '@/components/ui/toast';
 import { useDossier } from '@/lib/client/dossier';
+import { adressePage } from '@/lib/types';
 
 interface LigneSaisie {
   desc: string;
@@ -62,7 +69,7 @@ export function FormulaireVente({
   /** Depuis la page de la facture : où aller quand elle n'existe plus. */
   apresSuppression?: () => void;
 }) {
-  const { d, aujourdhui, valider, enregistrer } = useDossier();
+  const { societeId, d, aujourdhui, valider, enregistrer } = useDossier();
   const dire = useMessage();
   const devis = genre === 'devis';
   const nouveau = !document;
@@ -77,6 +84,7 @@ export function FormulaireVente({
     clientAdr: String(f.clientAdr ?? ''),
     clientTva: String(f.clientTva ?? ''),
     clientSiret: String(f.clientSiret ?? ''),
+    clientGenre: f.clientGenre,
   });
   const [choix, setChoix] = useState(
     () => (aCompleter ? '' : clients.find((c) => normTxt(c) === normTxt(f.client))) ?? '',
@@ -88,6 +96,7 @@ export function FormulaireVente({
   const [tva, setTva] = useState(taux.choisi);
   const [lignes, setLignes] = useState<LigneSaisie[]>(() => (f.lignes ?? []).map(enSaisie));
   const [envoi, setEnvoi] = useState(false);
+  const [nouveauModele, setNouveauModele] = useState(false);
 
   const total = invT({ lignes, taux: tva });
   const avec = useMemo(() => {
@@ -132,7 +141,15 @@ export function FormulaireVente({
       enregistrerVente(
         d,
         document,
-        { ...client, date, fin, taux: tva, lignes, numero: nouveau && !devis ? numero : undefined },
+        {
+          ...client,
+          date,
+          fin,
+          taux: tva,
+          lignes,
+          numero: nouveau && !devis ? numero : undefined,
+          nouveauModele,
+        },
         genre,
       ),
     );
@@ -160,12 +177,30 @@ export function FormulaireVente({
           void envoyer();
         }}
       >
+        {nouveau && modeleAChoisir(d) && (
+          <div data-testid="proposer-modele" className="border-border mb-4 border p-4 text-sm">
+            <b>Quelle allure pour tes factures ?</b>
+            <p className="aide mt-1 mb-3">
+              Importe une facture que tu aimes ou crée ton modèle : il servira à toutes les
+              suivantes.
+            </p>
+            <div className="flex flex-wrap gap-2.5">
+              <Button size="sm" asChild>
+                <Link href={adressePage(societeId, 'ventes', 'modele')}>Choisir mon modèle</Link>
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void valider(garderClassique(d))}>
+                Garder la présentation actuelle
+              </Button>
+            </div>
+          </div>
+        )}
         <RechercheEntreprise
           id="vente-siret"
           libelle="SIRET ou SIREN du client"
           valeur={client.clientSiret}
           changer={(v) => setClient((c) => ({ ...c, clientSiret: v }))}
-          trouver={(e) => setClient(clientDepuisAnnuaire(e))}
+          // l'annuaire ne connaît que des entreprises
+          trouver={(e) => setClient({ ...clientDepuisAnnuaire(e), clientGenre: 'pro' })}
         />
         {clients.length > 0 && (
           <Champ libelle="Choisir un client déjà enregistré">
@@ -216,6 +251,12 @@ export function FormulaireVente({
             />
           </Champ>
         </Grille>
+        <Segments
+          libelle="Genre de client"
+          choix={GENRES_CLIENT}
+          valeur={client.clientGenre ?? 'pro'}
+          choisir={(clientGenre) => setClient((c) => ({ ...c, clientGenre }))}
+        />
         <Champ libelle="Adresse du client">
           <Textarea
             rows={2}
@@ -315,6 +356,15 @@ export function FormulaireVente({
             <span>{eur(total.ttc)}</span>
           </div>
         </div>
+        {document && autreModele(d, document) && (
+          <ChampCase>
+            <Checkbox
+              checked={nouveauModele}
+              onChange={(e) => setNouveauModele(e.target.checked)}
+            />
+            Prendre le modèle de facture actuel
+          </ChampCase>
+        )}
         {avec.length > 0 && (
           <p className="aide" data-testid="suite-suppression">
             Si tu supprimes cette facture, {avec.join(' et ')}. Tu pourras la rajouter ensuite.

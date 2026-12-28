@@ -50,6 +50,7 @@ import { Clients } from './clients';
 import { DetailFacture } from './detail-facture';
 import { AutresPeriodes } from './autres-periodes';
 import { FormulaireVente } from './formulaire-vente';
+import { ModeleDeFacture } from './modele';
 import { RefusImport } from './refus-import';
 import { Relances } from './relances';
 import { VentesEnMonnaie } from './ventes-en-monnaie';
@@ -351,13 +352,13 @@ function ListeDevis() {
   );
 }
 
-/** Onglet Ventes : factures, devis, clients, comptes et relances, et la page de chaque facture et de chaque compte. */
+/** Onglet Ventes : factures, devis, clients, comptes, relances et modèle de facture, et la page de chaque facture et de chaque compte. */
 export function EcranVentes({ chemin }: { chemin: readonly string[] }) {
   const { societeId, d, aujourdhui } = useDossier();
   const [partie = '', id = ''] = chemin;
   const relances = Number(/\d+/.exec(compteurRelances(d, aujourdhui))?.[0] ?? 0);
   const adresse = (...suite: string[]): string => adressePage(societeId, 'ventes', ...suite);
-  const page = ['devis', 'clients', 'comptes', 'relances'].includes(partie)
+  const page = ['devis', 'clients', 'comptes', 'relances', 'modele'].includes(partie)
     ? partie
     : partie === 'compte'
       ? 'comptes'
@@ -373,6 +374,7 @@ export function EcranVentes({ chemin }: { chemin: readonly string[] }) {
         { page: 'clients', nom: 'Clients', adresse: adresse('clients') },
         { page: 'comptes', nom: 'Comptes clients', adresse: adresse('comptes') },
         { page: 'relances', nom: 'Relances', adresse: adresse('relances'), compteur: relances },
+        { page: 'modele', nom: 'Modèle de facture', adresse: adresse('modele') },
       ]}
     >
       {page === 'devis' && <ListeDevis />}
@@ -384,6 +386,7 @@ export function EcranVentes({ chemin }: { chemin: readonly string[] }) {
           <ComptesTiers sens="clients" />
         ))}
       {page === 'relances' && <Relances />}
+      {page === 'modele' && <ModeleDeFacture />}
       {page === '' &&
         (partie === 'facture' && id ? <DetailFacture key={id} id={id} /> : <Factures />)}
     </PageBoite>

@@ -11,6 +11,7 @@ import {
   type FactureElectronique,
   type LecturePiece,
 } from './lecture';
+import { versionNouvelle } from './modele-facture';
 import {
   ajouter,
   modifier,
@@ -40,6 +41,7 @@ import type {
   Dossier,
   Facture,
   FichierJoint,
+  GenreClient,
   LigneBanque,
   LigneVente,
 } from './types';
@@ -105,6 +107,8 @@ export interface ClientConnu {
   adresse: string;
   tva: string;
   siret: string;
+  /** Professionnel ou particulier, si on l'a déjà dit (v2). */
+  genre?: GenreClient;
 }
 
 /**
@@ -121,6 +125,7 @@ export function cliOf(d: Dossier, nm: unknown): ClientConnu | null {
       adresse: c.adresse || '',
       tva: c.tva || '',
       siret: c.siret || '',
+      ...(c.genre ? { genre: c.genre } : {}),
     };
   const x = [...d.factures].reverse().find((i) => normTxt(i.client) === k);
   return x
@@ -129,6 +134,7 @@ export function cliOf(d: Dossier, nm: unknown): ClientConnu | null {
         adresse: x.clientAdr || '',
         tva: x.clientTva || '',
         siret: x.clientSiret || '',
+        ...(x.clientGenre ? { genre: x.clientGenre } : {}),
       }
     : null;
 }
@@ -139,6 +145,8 @@ export interface ChampsClient {
   clientAdr: string;
   clientTva: string;
   clientSiret: string;
+  /** Professionnel ou particulier (v2). */
+  clientGenre?: GenreClient;
 }
 
 /**
@@ -160,6 +168,7 @@ export function remplirClient(
     clientAdr: force || !champs.clientAdr ? c.adresse : champs.clientAdr,
     clientTva: force || !champs.clientTva ? c.tva : champs.clientTva,
     clientSiret: force || !champs.clientSiret ? c.siret : champs.clientSiret,
+    ...((c.genre ?? champs.clientGenre) ? { clientGenre: c.genre ?? champs.clientGenre } : {}),
     choix: clientsConnus(d).find((x) => normTxt(x) === normTxt(c.nom)) || '',
   };
 }
@@ -220,12 +229,20 @@ export interface SaisieVente extends ChampsClient {
   lignes: LigneVente[];
   /** N° tapé à la main, pour une nouvelle facture seulement (vide : numérotation automatique). */
   numero?: string;
+  /** Présenter un document déjà fait avec le modèle en cours (v2). */
+  nouveauModele?: boolean;
 }
 
 /** La fiche d'un nouveau client à créer d'après un document de vente, s'il n'existe pas encore. */
 export function clientDeVente(
   d: Dossier,
-  b: { client?: string; clientSiret?: string; clientTva?: string; clientAdr?: string },
+  b: {
+    client?: string;
+    clientSiret?: string;
+    clientTva?: string;
+    clientAdr?: string;
+    clientGenre?: GenreClient;
+  },
 ): Omit<Client, 'id'> | null {
   const nom = b.client;
   if (!nom || nom === CLIENT_A_COMPLETER) return null;
@@ -237,6 +254,7 @@ export function clientDeVente(
     adresse: b.clientAdr || '',
     email: '',
     tel: '',
+    ...(b.clientGenre ? { genre: b.clientGenre } : {}),
   };
 }
 
@@ -288,6 +306,9 @@ export function enregistrerVente(
     date: saisie.date,
     taux: num(saisie.taux),
     lignes,
+    ...(saisie.clientGenre ? { clientGenre: saisie.clientGenre } : {}),
+    // un document garde la présentation prise à sa création, sauf si on demande la nouvelle
+    ...(n || saisie.nouveauModele ? versionNouvelle(d) : f.modele ? { modele: f.modele } : {}),
   };
   if (isDev) {
     body.validite = saisie.fin;
@@ -500,6 +521,7 @@ export interface SaisieClient {
   email: string;
   tel: string;
   adresse: string;
+  genre?: GenreClient;
 }
 
 export function enregistrerClient(c: Client | null | undefined, s: SaisieClient): ResultatSaisie {
@@ -510,6 +532,7 @@ export function enregistrerClient(c: Client | null | undefined, s: SaisieClient)
     email: s.email.trim(),
     tel: s.tel.trim(),
     adresse: s.adresse.trim(),
+    ...(s.genre ? { genre: s.genre } : {}),
   };
   return c
     ? { ok: true, modifications: [remplacer('clients', c.id, body)], message: 'Client enregistré' }
@@ -585,6 +608,8 @@ export function devisToFacture(
     clientSiret: dv.clientSiret || '',
     clientTva: dv.clientTva || '',
     clientAdr: dv.clientAdr || '',
+    ...(dv.clientGenre ? { clientGenre: dv.clientGenre } : {}),
+    ...versionNouvelle(d),
     date: aujourdhui,
     echeance: addDays(aujourdhui, num(d.cfg.delai ?? 30)),
     taux: num(dv.taux ?? 20),

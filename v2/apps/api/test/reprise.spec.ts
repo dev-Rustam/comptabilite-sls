@@ -127,6 +127,8 @@ function dossierAttendu(base: BaseV1): Record<string, unknown> {
   d.soc = config.social ?? {};
   // réglage de la v2 (page « Bilan et liasse ») : vide, la v1 ne le connaît pas
   d.fiscal = {};
+  // les modèles de facture aussi
+  d.modeles = {};
   return d;
 }
 

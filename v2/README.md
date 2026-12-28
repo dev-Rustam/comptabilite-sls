@@ -584,6 +584,34 @@ n'enregistre rien et ne change aucun calcul.
   même paiement.
 - « En attente » n'est pas une erreur : un achat de moins de 30 jours, ou une vente pas encore due.
 
+### Le modèle de facture (nouveau, absent de la v1)
+
+Dans **Ventes › Modèle de facture**, chaque société choisit l'allure de ses factures et de ses devis :
+
+- **Importer une facture** (PDF ou photo) : `lib/client/facture-importee.ts` la lit dans le navigateur, puis
+  le moteur (`packages/engine/src/modele-lecture.ts`) propose un modèle : couleur, police, bandeau, place des
+  blocs, titres des colonnes, phrases. Un cadre se pose sur le logo pour le découper. Le fichier n'est pas
+  envoyé. Une photo ne donne que ses couleurs et son logo.
+- **Créer mon modèle** : une page simple ou un des quatre exemples, puis tous les réglages.
+- **Garder la présentation actuelle** : celle de la v1, inchangée.
+
+À droite des réglages, l'aperçu est le vrai PDF : le même dessin
+(`packages/engine/src/pdf/facture-modele.ts`) sert au navigateur et à l'API. Un clic sur une partie de la
+facture ouvre son réglage.
+
+Les cinq phrases (conditions de paiement, IBAN, pénalités de retard, escompte, message de fin) sont demandées une
+par une à la création, puis gardent un bouton activer / désactiver. Les pénalités et l'escompte sont obligatoires
+entre professionnels (article L441-9 du Code de commerce) : les désactiver affiche un avertissement rouge. Elles
+ne sont pas écrites pour un **particulier**, genre qui se choisit sur la fiche du client ou sur la facture. Sans
+réponse, un client est un professionnel, comme le supposait la v1. Le numéro, la date, le SIRET et la TVA ne se
+désactivent pas.
+
+Un modèle ne change aucun montant. Chaque document retient sa version (`Facture.modele`, `Devis.modele`) : changer
+de modèle crée une nouvelle version si l'ancienne a déjà servi, et les documents déjà faits ne bougent pas, sauf
+si on coche « Prendre le modèle de facture actuel » en les modifiant. L'API n'accepte comme logo qu'un PNG ou un
+JPEG rangé dans la même société, reconnu à son contenu, de 2 Mo et 1 600 points de côté au plus ; sinon la facture
+sort sans logo.
+
 ### Les factures électroniques, lisibles (nouveau, absent de la v1)
 
 Une facture reçue en XML (UBL ou CII, les deux formats de la norme EN 16931) s'affiche comme une
@@ -697,6 +725,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `stock-articles`          | articles d'une facture importée vérifiés puis rangés, achat avec port et outillage, « déjà vendu », page d'un produit, anciennes factures reprises, articles tapés à la main, écran de 390 px                 |
 | `avoirs-frais`            | avoir relié au virement conseillé, avoir qui annule sa facture, lien retiré ; note de frais au nom d'un salarié depuis « À vérifier », une autre tapée à la main, un virement qui rembourse les deux          |
 | `connexions`              | schéma des connexions, un trait ouvert, opération sans facture complétée depuis sa page ; chaîne d'un achat et d'une vente jusqu'à la TVA, sur ordinateur et téléphone                                        |
+| `modele-facture`          | créer son modèle (questions, aperçu, logo) puis une facture qui le suit ; importer une facture, ajuster le cadre du logo ; ancienne facture inchangée ; téléphone                                             |
 | `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                      |
 | `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                            |
 | `super-admin`             | compte super admin séparé, recherche (e-mail, nom, SIREN), profils reliés, `admin` devenu administrateur test et limité à ses sociétés, écran de 390 px                                                       |

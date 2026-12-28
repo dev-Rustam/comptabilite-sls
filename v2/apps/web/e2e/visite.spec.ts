@@ -57,7 +57,7 @@ const PARTIES: Readonly<Record<string, readonly [groupe: string, boutons: readon
 /** Les pages des onglets qui ont un menu. */
 const PAGES: Readonly<Record<string, readonly string[]>> = {
   Accueil: ['Résumé', 'Schéma des connexions'],
-  Ventes: ['Factures', 'Devis', 'Clients', 'Comptes clients', 'Relances'],
+  Ventes: ['Factures', 'Devis', 'Clients', 'Comptes clients', 'Relances', 'Modèle de facture'],
   'Achats et imports': ['Achats', 'Fournisseurs', 'Comptes fournisseurs'],
   Banque: ['Transactions', 'Relevés bancaires', 'Comptes', 'Règles'],
   Justificatifs: ['Factures déposées', 'Dépenses sans facture', 'À vérifier', 'Ventes encaissées'],
@@ -84,6 +84,7 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
   'Ventes · Clients': ['liste-clients'],
   'Ventes · Comptes clients': ['comme-le-bilan', 'liste-comptes-clients'],
   'Ventes · Relances': [],
+  'Ventes · Modèle de facture': ['choix-modele'],
   'Achats et imports · Achats': ['liste-achats'],
   'Achats et imports · Fournisseurs': ['liste-fournisseurs'],
   'Achats et imports · Comptes fournisseurs': ['comme-le-bilan', 'liste-comptes-fournisseurs'],

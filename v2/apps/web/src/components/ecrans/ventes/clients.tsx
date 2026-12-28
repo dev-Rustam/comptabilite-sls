@@ -3,6 +3,8 @@
 import {
   AUCUN_CLIENT,
   type Client,
+  GENRES_CLIENT,
+  type GenreClient,
   enregistrerClient,
   eur,
   ficheDepuisAnnuaire,
@@ -17,6 +19,7 @@ import { Vide } from '@/components/ui/card';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/input';
 import { Champ } from '@/components/ui/label';
+import { Segments } from '@/components/ui/segments';
 import { Actions } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
 import { useDossier } from '@/lib/client/dossier';
@@ -34,6 +37,7 @@ function FormulaireClient({ client, fermer }: { client: Client | null; fermer: (
     tel: client?.tel ?? '',
     adresse: client?.adresse ?? '',
   });
+  const [genre, setGenre] = useState<GenreClient | undefined>(client?.genre);
   const champ = (cle: keyof typeof s) => ({
     value: s[cle],
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -45,7 +49,7 @@ function FormulaireClient({ client, fermer }: { client: Client | null; fermer: (
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void valider(enregistrerClient(client, s)).then((ok) => ok && fermer());
+          void valider(enregistrerClient(client, { ...s, genre })).then((ok) => ok && fermer());
         }}
       >
         <RechercheEntreprise
@@ -53,7 +57,17 @@ function FormulaireClient({ client, fermer }: { client: Client | null; fermer: (
           libelle="SIRET ou SIREN"
           valeur={s.siret}
           changer={(v) => setS((x) => ({ ...x, siret: v }))}
-          trouver={(e) => setS((x) => ({ ...x, ...ficheDepuisAnnuaire(e) }))}
+          trouver={(e) => {
+            setS((x) => ({ ...x, ...ficheDepuisAnnuaire(e) }));
+            // l'annuaire ne connaît que des entreprises
+            setGenre('pro');
+          }}
+        />
+        <Segments
+          libelle="Genre de client"
+          choix={GENRES_CLIENT}
+          valeur={genre ?? 'pro'}
+          choisir={setGenre}
         />
         <Grille>
           <Champ libelle="Nom">

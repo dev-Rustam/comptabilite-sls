@@ -474,6 +474,7 @@ export function jeu(graine: number, options: OptionsJeu = {}): Dossier {
     ouv: {},
     soc: {},
     fiscal: {},
+    modeles: {},
   });
 }
 

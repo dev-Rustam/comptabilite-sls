@@ -186,7 +186,7 @@ export class CalculsController {
     @Res({ passthrough: true }) reponse: Response,
   ): Promise<StreamableFile> {
     const { dossier } = await this.dossier.lire(societeId);
-    return envoyer(reponse, this.exports.vente(dossier, 'facture', id));
+    return envoyer(reponse, await this.exports.vente(societeId, dossier, 'facture', id));
   }
 
   @Get('devis/:id/pdf')
@@ -196,7 +196,7 @@ export class CalculsController {
     @Res({ passthrough: true }) reponse: Response,
   ): Promise<StreamableFile> {
     const { dossier } = await this.dossier.lire(societeId);
-    return envoyer(reponse, this.exports.vente(dossier, 'devis', id));
+    return envoyer(reponse, await this.exports.vente(societeId, dossier, 'devis', id));
   }
 
   @Get('bulletins/:id/pdf')

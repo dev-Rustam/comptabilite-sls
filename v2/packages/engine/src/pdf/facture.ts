@@ -1,20 +1,31 @@
-/** Facture ou devis en PDF (`pdf` de la v1, même mise en page et mêmes mentions). */
+/**
+ * Facture ou devis en PDF : avec le modèle de la société si le document en suit
+ * un (v2), sinon avec la présentation d'origine (`pdf` de la v1, même mise en
+ * page et mêmes mentions).
+ */
 import { frDate } from '../dates';
+import type { LogoPdf } from '../image';
+import { estParticulier, modeleDe } from '../modele-facture';
 import { num } from '../nombres';
 import { montantPdf } from '../texte';
 import { invT } from '../totaux';
 import type { Devis, Dossier, Facture } from '../types';
+import { dessinerFacture } from './facture-modele';
 import type { FabriquePdf, ResultatPdf } from './surface';
 
 /**
  * @param isDev vrai pour un devis
+ * @param logo l'image du logo, quand le modèle du document en a un
  */
 export function facturePdf(
   nouveau: FabriquePdf,
   d: Dossier,
   f: Facture | Devis,
   isDev = false,
+  logo: LogoPdf | null = null,
 ): ResultatPdf {
+  const modele = modeleDe(d, f);
+  if (modele) return dessinerFacture(nouveau, { cfg: d.cfg, modele, f, isDev, logo });
   const P = nouveau({ unit: 'mm', format: 'a4' });
   const c = d.cfg;
   const t = invT(f);
@@ -111,7 +122,8 @@ export function facturePdf(
   const m = [
     num(f.taux) === 0 ? 'Exonération de TVA, article 262 I du CGI (exportation).' : '',
     c.iban ? 'Paiement par virement : IBAN ' + c.iban : '',
-    isDev
+    // un particulier ne doit ni ces pénalités ni l'indemnité de 40 € (voir `MENTIONS`)
+    isDev || estParticulier(f)
       ? ''
       : "En cas de retard de paiement : pénalités au taux de 3 fois le taux d'intérêt légal et indemnité forfaitaire pour frais de recouvrement de 40 EUR (art. L441-10 du Code de commerce). Pas d'escompte pour paiement anticipé.",
     [c.nom, c.forme, c.rcs ? 'RCS ' + c.rcs : '', c.siret ? 'SIRET ' + c.siret : '']

@@ -5,6 +5,7 @@ import {
   EXPORTS,
   type FichierZip,
   type FormatExport,
+  type LogoPdf,
   type ModeZip,
   type ResultatPdf,
   type TypeExport,
@@ -19,10 +20,12 @@ import {
   exportFec,
   exportTableau,
   facturePdf,
+  lireLogo,
   liasseComplete,
   liasseCompletePdf,
   lignesLiasse,
   messagesLiasseComplete,
+  modeleDe,
   makeZip,
   nomPdf,
   plaquettePdf,
@@ -129,8 +132,13 @@ export class ExportsService {
     return { nom: e.nom, lignes: e.lignes };
   }
 
-  /** Une facture ou un devis en PDF. */
-  vente(d: Dossier, genre: 'facture' | 'devis', id: string): Telechargement {
+  /** Une facture ou un devis en PDF, avec le logo de la société si son modèle en a un. */
+  async vente(
+    societeId: string,
+    d: Dossier,
+    genre: 'facture' | 'devis',
+    id: string,
+  ): Promise<Telechargement> {
     const liste = genre === 'devis' ? d.devis : d.factures;
     const f = liste.find((x) => x.id === id);
     if (!f) {
@@ -138,7 +146,21 @@ export class ExportsService {
         genre === 'devis' ? MESSAGES_EXPORTS.devisIntrouvable : MESSAGES_EXPORTS.factureIntrouvable,
       );
     }
-    return fichierPdf(facturePdf(nouveauPdf, d, f, genre === 'devis'));
+    const logo = await this.logo(societeId, modeleDe(d, f)?.logo?.id);
+    return fichierPdf(facturePdf(nouveauPdf, d, f, genre === 'devis', logo));
+  }
+
+  /**
+   * L'image du logo. Un fichier absent, d'une autre société, trop grand ou qui
+   * n'est pas une image est laissé de côté : la facture sort sans logo.
+   */
+  private async logo(societeId: string, id: string | undefined): Promise<LogoPdf | null> {
+    if (!id) return null;
+    try {
+      return lireLogo(await this.fichiers.contenu(societeId, id));
+    } catch {
+      return null;
+    }
   }
 
   /** Un bulletin de paie calculé par l'application, réimprimé en PDF. */

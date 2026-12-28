@@ -36,6 +36,19 @@ export interface SurfacePdf {
     ry: number,
     style?: string,
   ): unknown;
+  /** Une image PNG ou JPEG (v2 : le logo des factures). */
+  addImage(
+    donnees: Uint8Array,
+    format: string,
+    x: number,
+    y: number,
+    l: number,
+    h: number,
+    nom?: string,
+    compression?: 'FAST',
+  ): unknown;
+  /** Revient sur une page déjà faite, pour la numéroter (v2). */
+  setPage(numero: number): unknown;
   splitTextToSize(texte: string, largeur: number): string[];
   getTextWidth(texte: string): number;
   output(type: 'arraybuffer'): ArrayBuffer;
