@@ -82,6 +82,65 @@ test('paie : 24 heures à 12,31 € donnent un net de 233,03 €, comme en v1', 
   await expect(registre).toContainText('Dupont Marie');
   await expect(registre).toContainText('Vendeuse');
   await expect(registre).toContainText('08/01/2024');
+
+  // une DSN de trois personnes inventées : seule la deuxième a déjà son numéro de Sécurité
+  // sociale, et chacune a sa fiche et son bulletin
+  await page
+    .getByRole('group', { name: 'Partie de Social' })
+    .getByRole('button', { name: 'Paie' })
+    .click();
+  const personnes = [
+    { nom: 'ALPHA', prenom: 'Bruno', nir: '', brut: '2100.00' },
+    { nom: 'BRAVO', prenom: 'Marc', nir: '1000000000002', brut: '2200.00' },
+    { nom: 'CHARLIE', prenom: 'Lina', nir: '', brut: '2300.00' },
+  ];
+  const dsn = [
+    "S20.G00.05.005,'01032026'",
+    ...personnes.flatMap((p) => [
+      ...(p.nir ? [`S21.G00.30.001,'${p.nir}'`] : []),
+      `S21.G00.30.002,'${p.nom}'`,
+      `S21.G00.30.004,'${p.prenom}'`,
+      "S21.G00.40.001,'01022026'",
+      "S21.G00.40.007,'01'",
+      "S21.G00.50.001,'31032026'",
+      ...['001', '010'].flatMap((type) => [
+        "S21.G00.51.001,'01032026'",
+        "S21.G00.51.002,'31032026'",
+        `S21.G00.51.011,'${type}'`,
+        `S21.G00.51.013,'${p.brut}'`,
+      ]),
+    ]),
+  ].join('\r\n');
+  const importer = (): Promise<void> =>
+    page
+      .getByTestId('import-dsn')
+      .setInputFiles({ name: 'dsn.txt', mimeType: 'text/plain', buffer: Buffer.from(dsn) });
+  await importer();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.getByTestId('resume-dsn')).toHaveText(
+    '3 salariés dans la DSN : 3 fiches créées.',
+  );
+  const lignes = fenetre.getByTestId('compte-rendu-dsn').locator('li');
+  await expect(lignes).toHaveCount(3);
+  await expect(lignes.filter({ hasText: 'Pas encore de numéro' })).toHaveCount(2);
+  if (process.env.CAPTURES)
+    await page.screenshot({ path: `${process.env.CAPTURES}/dsn.png`, fullPage: true });
+  await fenetre.getByRole('button', { name: 'Fermer' }).last().click();
+
+  const fiches = page.getByTestId('liste-salaries').locator('tbody tr');
+  await expect(fiches).toHaveCount(4);
+  for (const p of personnes)
+    await expect(fiches.filter({ hasText: `${p.nom} ${p.prenom}` })).toHaveCount(1);
+
+  await expect(paie).toHaveCount(1);
+
+  // la même DSN une seconde fois : les mêmes fiches
+  await importer();
+  await expect(fenetre.getByTestId('resume-dsn')).toHaveText(
+    '3 salariés dans la DSN : 3 fiches mises à jour.',
+  );
+  await fenetre.getByRole('button', { name: 'Fermer' }).last().click();
+  await expect(fiches).toHaveCount(4);
 });
 
 test('fiche de paie complète : matricule, champs définitifs, congés, cumuls et virement cherché', async ({
