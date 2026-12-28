@@ -1,9 +1,11 @@
 import { randomInt } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import {
+  CONSIGNE_ARTICLES,
   CONSIGNE_LIASSE,
   CONSIGNE_STATUTS,
   type Dossier,
+  type LectureArticles,
   type LectureDepart,
   type LecturePiece,
   type LectureStatuts,
@@ -11,17 +13,20 @@ import {
   type MoyenLecture,
   type OutilsLecture,
   type Piece,
+  type RepereMontants,
   apresDepot,
   apresRelecture,
   completerStatuts,
   departDepuisIa,
   estRefus,
+  lireArticles,
   lireLiasse,
   lireStatuts,
   matchBank,
   messageRelues,
   nouvellePiece,
   piecesARelire,
+  rangeesDePage,
   rattachementApresLecture,
   readPiece,
   statutsDepuisIa,
@@ -312,6 +317,55 @@ export class LectureService {
     const { dossier: d } = await this.dossiers.lire(societeId);
     const p: Piece = { id: '', ...nouvellePiece(fichier, this.horloge.aujourdhui(), null) };
     return readPiece(d, p, this.outils(societeId, d, fichier.id));
+  }
+
+  /**
+   * Lit les articles d'une facture déjà envoyée (ses lignes, avec quantité et
+   * montant) et les rend, à vérifier : rien n'est enregistré. L'IA, si elle est
+   * réglée, n'est appelée que quand le total des lignes n'est pas celui de la
+   * facture.
+   *
+   * @param repere les totaux déjà connus de la facture, en euros
+   */
+  async lireArticles(
+    societeId: string,
+    fileId: string,
+    repere: RepereMontants,
+  ): Promise<LectureArticles> {
+    // le fichier doit être celui de cette société
+    await this.chemin(societeId, fileId);
+    const { dossier: d } = await this.dossiers.lire(societeId);
+    const outils = this.outils(societeId, d, fileId);
+    return lireArticles(fileId, repere, {
+      texteFichier: () => outils.texteFichier(),
+      xmlDuPdf: () => outils.xmlDuPdf(),
+      rangeesPdf: async () => {
+        const a = await analyserJustificatif(await this.fichiers.contenu(societeId, fileId));
+        return (a.pages ?? []).flatMap((p) => rangeesDePage(p));
+      },
+      ocr: () => outils.ocr(),
+      ...(this.iaConfiguree
+        ? {
+            ia: async () => {
+              try {
+                return objetIa(
+                  await this.parIa(
+                    societeId,
+                    fileId,
+                    () => Promise.resolve(CONSIGNE_ARTICLES),
+                    JETONS_DOCUMENT,
+                  ),
+                );
+              } catch (erreur) {
+                // l'IA n'est qu'un secours : sans elle, on garde ce qui a été lu
+                if (erreur instanceof ErreurIa)
+                  this.journal.warn(`IA sur ${fileId} : ${erreur.message}`);
+                throw erreur;
+              }
+            },
+          }
+        : {}),
+    });
   }
 
   /**

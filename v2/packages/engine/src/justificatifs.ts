@@ -6,6 +6,7 @@
  * Le moteur ne lit aucun fichier lui-même : l'application lui donne les
  * outils (lecture du fichier, texte du PDF, OCR, IA).
  */
+import { etatAvoir, etatHorsBanque } from './avoirs';
 import {
   ERREUR_LECTURE,
   LU_PAR,
@@ -27,6 +28,7 @@ import {
   type Modification,
   type ResultatSaisie,
 } from './modifications';
+import { estAvoir, facturesAnnulees, sansPaiementAttendu } from './nature-piece';
 import { num, type Nombre } from './nombres';
 import {
   etiquetteReglement,
@@ -226,6 +228,9 @@ export interface LignePiece {
   /** Boutons « Créer l'achat » et « Relire ». */
   creerAchat: boolean;
   relire: boolean;
+  /** C'est un avoir, ou un document réglé sans dépense en banque : pas de paiement à chercher (v2). */
+  avoir: boolean;
+  horsBanque: boolean;
 }
 
 export interface EcranPieces {
@@ -274,6 +279,7 @@ function reglee(d: Dossier, p: Piece): Etiquette | null {
 /** L'onglet Justificatifs : ce qui manque, ce qui ne concorde pas, et les documents déposés. */
 export function ecranPieces(d: Dossier, y: number, aujourdhui: string): EcranPieces {
   const R = justifResume(d, y, aujourdhui);
+  const annulees = facturesAnnulees(d);
   return {
     pct: R.pct,
     resume: R.texte,
@@ -285,6 +291,11 @@ export function ecranPieces(d: Dossier, y: number, aujourdhui: string): EcranPie
       const cand =
         !b && p.sens !== 'vente' ? (matchBankTous(d, p) || []).slice(0, 8).map((c) => c.b) : [];
       const aSaisir = p.status === 'a_saisir';
+      // un avoir pris pour une facture et déjà relié à une dépense reste comme il est
+      const avoir =
+        p.status === 'lue' &&
+        estAvoir(p) &&
+        (!b || d.achats.some((a) => a.id === p.achatId && !!a.avoir));
       return {
         p,
         lecture: p.par ? 'lu par ' + p.par + (p.fiable === false ? ' · à vérifier' : '') : '',
@@ -304,22 +315,31 @@ export function ecranPieces(d: Dossier, y: number, aujourdhui: string): EcranPie
           id: x.id,
           texte: frDate(x.date) + ' · ' + String(x.libelle).slice(0, 28),
         })),
-        etiquette: b
-          ? {
-              niveau: 'ok',
-              texte: frDate(b.date) + ' · ' + String(b.libelle).slice(0, 24),
-            }
-          : cand.length
-            ? null
-            : p.sens === 'vente'
-              ? { niveau: 'neutre', texte: 'Facture de vente' }
-              : { niveau: 'alerte', texte: 'Non trouvé' },
-        reglement: b ? reglee(d, p) : null,
+        etiquette: avoir
+          ? etatAvoir(d, p)
+          : b
+            ? {
+                niveau: 'ok',
+                texte: frDate(b.date) + ' · ' + String(b.libelle).slice(0, 24),
+              }
+            : cand.length
+              ? null
+              : p.sens === 'vente'
+                ? { niveau: 'neutre', texte: 'Facture de vente' }
+                : (etatHorsBanque(d, p) ?? { niveau: 'alerte', texte: 'Non trouvé' }),
+        reglement: b && !estAvoir(p) ? reglee(d, p) : null,
         achatCree: !!p.achatId,
         corriger: aSaisir ? 'Taper le montant' : 'Corriger',
         aSaisir,
-        creerAchat: p.status === 'lue' && !p.achatId && p.sens !== 'vente',
+        creerAchat:
+          p.status === 'lue' &&
+          !p.achatId &&
+          p.sens !== 'vente' &&
+          !estAvoir(p) &&
+          !annulees.has(p.id),
         relire: p.status !== 'a_lire',
+        avoir,
+        horsBanque: !b && sansPaiementAttendu(d, p),
       };
     }),
   };
@@ -408,7 +428,7 @@ export interface SaisiePiece {
   tva: Nombre;
   /** Vide : montant inconnu. */
   ttc: string;
-  /** achat, vente ou autre. */
+  /** achat, avoir, vente ou autre. */
   sens: string;
 }
 
@@ -435,12 +455,14 @@ export function enregistrerPiece(
     tva: num(s.tva),
     ttc: s.ttc.trim() === '' ? null : num(s.ttc),
     sens: s.sens,
+    // ta réponse passe avant ce qui est écrit sur le document (v2)
+    ...(s.sens === 'achat' && estAvoir({ ...p, sens: 'achat' }) ? { pasAvoir: true } : {}),
     fiable: true,
     par: p.par || 'toi',
   };
   const modifications: Modification[] = [modifier('pieces', p.id, u)];
   const np: Piece = { ...p, ...u };
-  if (np.bankId) return { ok: true, modifications, message: 'Enregistré' };
+  if (np.bankId || estAvoir(np)) return { ok: true, modifications, message: 'Enregistré' };
   const b = choisi ? d.banque.find((x) => x.id === choisi) : matchBank(d, np);
   const R = rattachementApresLecture(d, np, b, !!choisi);
   if (!R) return { ok: true, modifications, message: messagesDepot.sansPaiement };
@@ -575,7 +597,7 @@ export function cibleVentilation(
     }
     return { genre: 'banque', banque };
   }
-  if (p.sens === 'vente' || p.sens === 'autre' || !num(p.ttc)) return null;
+  if (p.sens === 'vente' || p.sens === 'autre' || estAvoir(p) || !num(p.ttc)) return null;
   const A = pieceToAchat(p, aujourdhui);
   return A ? { genre: 'achat', achat: { id: A.id, ...A.achat }, nouveau: true } : null;
 }
@@ -619,7 +641,9 @@ export function apresDepot(
 ): { modifications: Modification[]; lue: boolean; rattachee: boolean } {
   const np: Piece = { ...p, ...r };
   const modifications: Modification[] = [modifier('pieces', p.id, r)];
-  const R = rattachementApresLecture(d, np, paiementApresLecture(d, np, bankId), !!bankId);
+  // un avoir n'est payé par aucune dépense : son remboursement se confirme à la main (v2)
+  const paiement = estAvoir(np) && !bankId ? null : paiementApresLecture(d, np, bankId);
+  const R = rattachementApresLecture(d, np, paiement, !!bankId);
   if (R) modifications.push(...R.modifications);
   return { modifications, lue: r.status === 'lue', rattachee: !!R };
 }

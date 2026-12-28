@@ -70,6 +70,54 @@ describe('données d’une société', () => {
     expect((await lue()).ecartes).toEqual([]);
   });
 
+  it('un avoir et une note de frais gardent ce qui les relie', async () => {
+    const id = await societe('Avoirs et notes');
+    const avance = { genre: 'salarie', id: 's1', nom: 'Karim Blanc' };
+    const achat = { type: 'france', date: '2026-02-03', fournisseur: 'Outillage Exemple' };
+    const fiches = {
+      achats: [
+        { id: 'note', ...achat, ht: 50, tva: 0, avance },
+        { id: 'avoir', ...achat, ht: -100, tva: -20, avoir: true, avoirDe: 'a1' },
+      ],
+      banque: [
+        {
+          id: 'b1',
+          date: '2026-02-20',
+          libelle: 'VIR KARIM BLANC',
+          montant: -50,
+          lien: { type: 'other', id: '4286' },
+          frais: avance,
+        },
+      ],
+      pieces: [
+        { id: 'p1', status: 'lue', sens: 'avoir', annule: 'p2' },
+        { id: 'p2', status: 'lue', sens: 'achat', pasAvoir: true },
+      ],
+    };
+    await envoyer(
+      id,
+      Object.entries(fiches).flatMap(([collection, L]) =>
+        L.map(({ id: fiche, ...donnees }) => ({
+          op: 'remplacer' as const,
+          collection: collection as keyof typeof fiches,
+          id: fiche,
+          donnees,
+        })),
+      ),
+    );
+    const lu = (await admin.get(`/societes/${id}/dossier`)).body;
+    for (const [collection, L] of Object.entries(fiches))
+      for (const x of L)
+        expect(lu[collection].find((y: { id: string }) => y.id === x.id)).toMatchObject(x);
+    // retirer le lien : le champ se vide
+    await envoyer(id, [
+      { op: 'modifier', collection: 'banque', id: 'b1', donnees: { lien: null, frais: null } },
+    ]);
+    const vide = (await admin.get(`/societes/${id}/dossier`)).body.banque[0];
+    expect(vide.frais ?? null).toBeNull();
+    expect(vide.lien ?? null).toBeNull();
+  });
+
   it('les montants sont rangés en décimaux exacts dans leurs colonnes, pas en flottants', async () => {
     await admin
       .put(`/societes/${a}/donnees/factures/f-decimal`, {

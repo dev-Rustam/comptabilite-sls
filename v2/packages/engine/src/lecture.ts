@@ -112,6 +112,10 @@ export function numeroLu(txt: string): string {
   const v1 = txt.match(
     /(?:facture|invoice|n°\s*facture|ticket)\s*(?:n°|no|#|:)?\s*([A-Z0-9][A-Z0-9\-/]{2,})/i,
   );
+  // « Avoir n° AV-77 » puis « annule la facture n° F-12 » : le numéro est celui de l'avoir
+  const avoir = /\bavoir\s*(?:n°|no\b|num[ée]ro)\s*:?\s*([A-Z0-9][A-Z0-9\-/]+)/i.exec(txt);
+  if (avoir && numeroVraisemblable(avoir[1] as string) && avoir.index <= (v1?.index ?? Infinity))
+    return avoir[1] as string;
   if (v1) {
     const n = v1[1] as string;
     // « FACTURE » puis « 75000 Paris » à la ligne : un code postal, pas un numéro
@@ -577,7 +581,7 @@ export function pieceDepuisIa(o: ReponseIa): LecturePiece {
   return {
     status: ttc != null ? 'lue' : 'a_saisir',
     err: ttc != null ? '' : ERREUR_LECTURE.ia,
-    sens: o.sens === 'vente' ? 'vente' : 'achat',
+    sens: o.sens === 'vente' || o.sens === 'avoir' ? o.sens : 'achat',
     fournisseur: String(o.fournisseur || '').slice(0, 80),
     numero: String(o.numero || '').slice(0, 40),
     date: /^\d{4}-\d{2}-\d{2}$/.test(o.date || '') ? o.date : '',

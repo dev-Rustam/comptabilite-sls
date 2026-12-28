@@ -24,6 +24,7 @@ import {
   ventilationVente,
 } from '@compta/engine';
 import Link from 'next/link';
+import { FenetreAvoir } from '@/components/avoirs';
 import { useEffect, useMemo, useState } from 'react';
 import { BoiteDocuments } from '@/components/boite/boite-documents';
 import { PageBoite } from '@/components/boite/page-boite';
@@ -61,6 +62,7 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
   const dire = useMessage();
   const [corrigee, setCorrigee] = useState<Piece | null>(null);
   const [aPayer, setAPayer] = useState<Piece | null>(null);
+  const [avoir, setAvoir] = useState<Piece | null>(null);
   const [occupees, setOccupees] = useState<ReadonlySet<string>>(new Set());
   const occuper = (id: string, oui: boolean): void =>
     setOccupees((O) => {
@@ -174,9 +176,15 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
                     ))}
                   </Select>
                 )}
-                {l.achatCree && <Badge variant="ok">Achat créé</Badge>}
+                {l.achatCree && !l.avoir && <Badge variant="ok">Achat créé</Badge>}
+                {!moi.lecture && l.avoir && l.etiquette?.niveau === 'alerte' && (
+                  <Button size="sm" variant="outline" onClick={() => setAvoir(p)}>
+                    Relier
+                  </Button>
+                )}
                 {!moi.lecture &&
                   payable(p) &&
+                  !l.horsBanque &&
                   (!l.paiement || l.reglement?.niveau === 'alerte') && (
                     <Button size="sm" variant="outline" onClick={() => setAPayer(p)}>
                       {l.paiement ? 'Compléter' : 'Chercher'}
@@ -227,6 +235,7 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
       {aPayer && (
         <FenetrePaiementsPiece key={aPayer.id} piece={aPayer} fermer={() => setAPayer(null)} />
       )}
+      {avoir && <FenetreAvoir key={avoir.id} piece={avoir} fermer={() => setAvoir(null)} />}
       {corrigee && (
         <FenetrePiece key={corrigee.id} piece={corrigee} ia={ia} fermer={() => setCorrigee(null)} />
       )}

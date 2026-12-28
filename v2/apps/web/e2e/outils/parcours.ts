@@ -317,11 +317,24 @@ export async function telecharger(page: Page, clic: () => Promise<unknown>): Pro
 /** Vrai si ces octets commencent comme un PDF. */
 export const estPdf = (octets: Buffer): boolean => octets.subarray(0, 5).toString() === '%PDF-';
 
-/** Un petit PDF d'une page avec ces lignes de texte (une facture inventée, par exemple). */
+/**
+ * Un petit PDF d'une page avec ces lignes de texte (une facture inventée, par
+ * exemple). Des tabulations placent le texte en colonnes, comme un tableau.
+ */
 export function pdf(lignes: readonly string[]): Buffer {
   const texte = (l: string): string => l.replace(/[\\()]/g, '\\$&').replace(/€/g, '\\200');
-  const contenu =
-    'BT /F1 14 Tf 50 780 Td 20 TL ' + lignes.map((l) => `(${texte(l)}) Tj T*`).join(' ') + ' ET';
+  const colonnes = [50, 130, 330, 410, 490];
+  const contenu = lignes.some((l) => l.includes('\t'))
+    ? 'BT /F1 11 Tf ' +
+      lignes
+        .flatMap((l, i) =>
+          l
+            .split('\t')
+            .map((c, k) => `1 0 0 1 ${colonnes[k] ?? 50} ${780 - i * 20} Tm (${texte(c)}) Tj`),
+        )
+        .join(' ') +
+      ' ET'
+    : 'BT /F1 14 Tf 50 780 Td 20 TL ' + lignes.map((l) => `(${texte(l)}) Tj T*`).join(' ') + ' ET';
   const objets = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',

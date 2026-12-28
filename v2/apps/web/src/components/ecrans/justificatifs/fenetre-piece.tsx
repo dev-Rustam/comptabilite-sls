@@ -7,6 +7,7 @@ import {
   SHORT,
   apresLectureIa,
   enregistrerPiece,
+  estAvoir,
   eur,
   frDate,
   num,
@@ -14,6 +15,7 @@ import {
   pieceDepuisIa,
   rappelSansTexte,
   reprendrePaiement,
+  sansPaiementAttendu,
   textesPieces,
 } from '@compta/engine';
 import { useMemo, useState } from 'react';
@@ -61,8 +63,17 @@ export function FormulairePiece({
     ht: enTexte(piece.ht),
     tva: enTexte(piece.tva),
     ttc: enTexte(piece.ttc),
-    sens: piece.sens === 'vente' || piece.sens === 'autre' ? piece.sens : 'achat',
+    sens:
+      piece.sens === 'vente' || piece.sens === 'autre'
+        ? piece.sens
+        : estAvoir(piece)
+          ? 'avoir'
+          : 'achat',
   });
+  // un avoir, une facture annulée ou une note de frais n'ont pas de paiement à trouver
+  const aPayer =
+    champs.sens !== 'avoir' &&
+    (!!piece.bankId || !sansPaiementAttendu(d, { ...piece, pasAvoir: true, sens: champs.sens }));
   const [dateVue, setDateVue] = useState(enTexte(piece.date));
   const [choisi, setChoisi] = useState<string | null>(null);
   const [lectureIa, setLectureIa] = useState(false);
@@ -138,57 +149,59 @@ export function FormulairePiece({
           </>
         )}
       </p>
-      <Card className="mt-0 mb-4 p-3.5">
-        <div className="flex flex-wrap items-end justify-between gap-2.5">
-          <h3 className="m-0">Paiements de ta banque qui correspondent</h3>
-          <Champ libelle="Voir les paiements du" className="m-0">
-            <Input
-              type="date"
-              className="w-auto"
-              value={dateVue}
-              onChange={(e) => setDateVue(e.target.value)}
-            />
-          </Champ>
-        </div>
-        <div className="mt-2.5" data-testid="paiements-proposes">
-          {paiements.length ? (
-            <Table empile>
-              <tbody>
-                {paiements.map(({ c, raison }, k) => (
-                  <tr
-                    key={c.b.id}
-                    className={cn(choisi === c.b.id && 'bg-accent text-accent-foreground')}
-                  >
-                    <Td titre="Date">{frDate(c.b.date)}</Td>
-                    <Td titre="Paiement">
-                      <b>{c.b.libelle}</b>
-                      <div className="text-muted-foreground text-xs">{raison}</div>
-                    </Td>
-                    <Td titre="Montant" droite>
-                      {eur(num(c.b.montant))}
-                    </Td>
-                    <Td actions>
-                      <Button
-                        size="sm"
-                        variant={k === 0 ? 'default' : 'outline'}
-                        onClick={() => {
-                          changer(reprendrePaiement(c.b, champs.tva, champs.categorie));
-                          setChoisi(c.b.id);
-                          dire(textesPieces.repris);
-                        }}
-                      >
-                        C&apos;est celui-là
-                      </Button>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          ) : (
-            <p className="aide m-0">{textesPieces.aucunPaiement}</p>
-          )}
-        </div>
-      </Card>
+      {aPayer && (
+        <Card className="mt-0 mb-4 p-3.5">
+          <div className="flex flex-wrap items-end justify-between gap-2.5">
+            <h3 className="m-0">Paiements de ta banque qui correspondent</h3>
+            <Champ libelle="Voir les paiements du" className="m-0">
+              <Input
+                type="date"
+                className="w-auto"
+                value={dateVue}
+                onChange={(e) => setDateVue(e.target.value)}
+              />
+            </Champ>
+          </div>
+          <div className="mt-2.5" data-testid="paiements-proposes">
+            {paiements.length ? (
+              <Table empile>
+                <tbody>
+                  {paiements.map(({ c, raison }, k) => (
+                    <tr
+                      key={c.b.id}
+                      className={cn(choisi === c.b.id && 'bg-accent text-accent-foreground')}
+                    >
+                      <Td titre="Date">{frDate(c.b.date)}</Td>
+                      <Td titre="Paiement">
+                        <b>{c.b.libelle}</b>
+                        <div className="text-muted-foreground text-xs">{raison}</div>
+                      </Td>
+                      <Td titre="Montant" droite>
+                        {eur(num(c.b.montant))}
+                      </Td>
+                      <Td actions>
+                        <Button
+                          size="sm"
+                          variant={k === 0 ? 'default' : 'outline'}
+                          onClick={() => {
+                            changer(reprendrePaiement(c.b, champs.tva, champs.categorie));
+                            setChoisi(c.b.id);
+                            dire(textesPieces.repris);
+                          }}
+                        >
+                          C&apos;est celui-là
+                        </Button>
+                      </Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            ) : (
+              <p className="aide m-0">{textesPieces.aucunPaiement}</p>
+            )}
+          </div>
+        </Card>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -250,6 +263,7 @@ export function FormulairePiece({
           <Champ libelle="Type">
             <Select value={champs.sens} onChange={(e) => changer({ sens: e.target.value })}>
               <option value="achat">Dépense</option>
+              <option value="avoir">Avoir (annule ou rembourse une facture)</option>
               <option value="vente">Facture de vente</option>
               <option value="autre">Autre document</option>
             </Select>

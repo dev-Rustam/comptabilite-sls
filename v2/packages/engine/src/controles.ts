@@ -28,9 +28,10 @@ export const EXPLICATIONS: Readonly<Record<CleControle, { probleme: string; fair
     faire: 'Clique sur « Classer » : le logiciel propose un compte, tu confirmes ou tu en changes.',
   },
   'sans-paiement': {
-    probleme: "Ces factures sont bien lues, mais aucun paiement du même montant n'a été trouvé.",
+    probleme:
+      "Ces documents sont bien lus, mais aucun paiement du même montant n'a été trouvé dans ta banque.",
     faire:
-      "Cherche le ou les paiements et relie-les : l'écart est affiché. Si le montant ou la date sont mal lus, corrige-les. Si elle n'est pas encore payée, ou payée en espèces, il n'y a rien à faire.",
+      "Pour un avoir, relie-le à l'argent que le fournisseur a rendu, ou à la facture qu'il annule. Pour une facture, cherche son paiement ; si un salarié, le gérant ou un associé l'a payée de sa poche, crée une note de frais. Pas encore payée ? Il n'y a rien à faire.",
   },
   'a-saisir': {
     probleme: "Le logiciel n'a pas réussi à lire le montant de ces documents.",

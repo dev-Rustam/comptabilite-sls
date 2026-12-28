@@ -36,6 +36,8 @@ interface LigneSaisie {
   qte: string;
   pu: string;
   pid: string | null;
+  /** Vente gardée sans toucher au stock. */
+  dejaVendu?: LigneVente['dejaVendu'];
 }
 
 const enSaisie = (l: LigneVente): LigneSaisie => ({
@@ -43,6 +45,7 @@ const enSaisie = (l: LigneVente): LigneSaisie => ({
   qte: String(l.qte ?? ''),
   pu: String(l.pu ?? ''),
   pid: l.pid ?? null,
+  ...(l.dejaVendu ? { dejaVendu: l.dejaVendu } : {}),
 });
 
 /** Création ou modification d'une facture ou d'un devis (`invForm` de la v1). */

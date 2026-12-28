@@ -151,7 +151,7 @@ Voici ses paiements bancaires encore sans justificatif (id | date | libellé | m
 ${pays.join('\n') || '(aucun)'}
 
 Réponds UNIQUEMENT par un objet JSON, sans texte autour :
-{"fournisseur":"nom commercial de l'émetteur","numero":"numéro de facture ou de ticket, sinon ''","date":"AAAA-MM-JJ ou ''","ht":nombre ou null,"tva":nombre ou null,"ttc":nombre ou null,"sens":"achat" si c'est une dépense de la société, "vente" si la facture est émise par la société,"categorie":"une clé parmi : ${CAT_KEYS}","paiement_id":"l'id du paiement ci-dessus qui correspond à ce document (même montant TTC, date proche, même commerçant même si le libellé bancaire est différent, par exemple ADEO*TECNOMAT pour Tecnomat), sinon null","confiance":"haute", "moyenne" ou "basse"}
+{"fournisseur":"nom commercial de l'émetteur","numero":"numéro de facture ou de ticket, sinon ''","date":"AAAA-MM-JJ ou ''","ht":nombre ou null,"tva":nombre ou null,"ttc":nombre ou null,"sens":"achat" si c'est une dépense de la société, "vente" si la facture est émise par la société, "avoir" si c'est un avoir (note de crédit) reçu d'un fournisseur,"categorie":"une clé parmi : ${CAT_KEYS}","paiement_id":"l'id du paiement ci-dessus qui correspond à ce document (même montant TTC, date proche, même commerçant même si le libellé bancaire est différent, par exemple ADEO*TECNOMAT pour Tecnomat), sinon null","confiance":"haute", "moyenne" ou "basse"}
 Montants en euros avec un point décimal. Le TTC est le total réellement payé (ignore un « reste à payer 0,00 »).`;
 }
 

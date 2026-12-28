@@ -9,6 +9,7 @@ import { endOfMonth, inYear } from './dates';
 import { amortAcc, dotAcc, immoLab, plan } from './immobilisations';
 import { OD_T, type TypeInventaire } from './inventaire';
 import { num, r2, type Nombre } from './nombres';
+import { compteAvance } from './personnes';
 import { JLIB, accLab, compteDe, keyOf } from './plan-comptable';
 import { stockValue } from './stock';
 import { cmp, eur } from './texte';
@@ -266,7 +267,12 @@ export function ecrituresParDocument(d: Dossier, f: FiltreDate): EcrituresDocume
       const p = 'A-' + a.id.slice(0, 8);
       const l = a.fournisseur + (a.libelle ? ' ' + a.libelle : '');
       const ju = a.justif ? a.justif.name : 'MANQUANT';
-      if (a.type === 'import') {
+      if (a.avoir) {
+        // un avoir est un achat en moins : chaque montant passe dans l'autre colonne (v2)
+        repartir(ventilationAchat(a), (v, de, cr) => P('HA', date, p, v.compte, l, -cr, -de, ju));
+        P('HA', date, p, '44566', l, 0, -t.tva, ju);
+        P('HA', date, p, '401', l, -r2(t.ht + t.tva), 0, ju, a.fournisseur);
+      } else if (a.type === 'import') {
         repartir(ventilationAchat(a), (v, de, cr) =>
           P('HA', date, p, v.compte, l + ' marchandises', de, cr, ju),
         );
@@ -278,7 +284,11 @@ export function ecrituresParDocument(d: Dossier, f: FiltreDate): EcrituresDocume
       } else {
         repartir(ventilationAchat(a), (v, de, cr) => P('HA', date, p, v.compte, l, de, cr, ju));
         P('HA', date, p, '44566', l, t.tva, 0, ju);
-        P('HA', date, p, '401', l, 0, r2(t.ht + t.tva), ju, a.fournisseur);
+        // une note de frais est due à la personne qui a payé, pas au fournisseur (v2)
+        const du = a.avance
+          ? { compte: compteAvance(a.avance), nom: a.avance.nom }
+          : { compte: '401', nom: a.fournisseur };
+        P('HA', date, p, du.compte, l, 0, r2(t.ht + t.tva), ju, du.nom);
       }
     });
   ouvrir(null, '');
@@ -306,7 +316,11 @@ export function ecrituresParDocument(d: Dossier, f: FiltreDate): EcrituresDocume
       const lib = b.libelle ?? '';
       // règlement d'une facture d'avant le logiciel : le client ou le fournisseur est noté sur l'opération
       const tiersDe = (compte: string): string | undefined =>
-        /^4[01]/.test(compte) ? b.tiers : undefined;
+        /^4[01]/.test(compte)
+          ? b.tiers
+          : b.frais && compteAvance(b.frais) === compte
+            ? b.frais.nom
+            : undefined;
       let c = '471';
       let aux: string | undefined = '';
       const lien = b.lien;

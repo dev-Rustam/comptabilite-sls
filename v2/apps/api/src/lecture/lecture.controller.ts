@@ -1,4 +1,10 @@
-import { type LecturePiece, type OperationPdf, messagesImport, parsePdf } from '@compta/engine';
+import {
+  type LectureArticles,
+  type LecturePiece,
+  type OperationPdf,
+  messagesImport,
+  parsePdf,
+} from '@compta/engine';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -30,6 +36,11 @@ const schemaDepot = z.object({
   bankId: z.string().regex(ID_FICHE).nullish(),
 });
 const schemaLecture = z.object({ fichier: schemaFichierNomme });
+const schemaArticles = z.object({
+  fileId: z.string().regex(ID_FICHIER),
+  ht: z.number().finite().nullish(),
+  ttc: z.number().finite().nullish(),
+});
 const schemaFiscal = z.object({
   type: z.enum(['statuts', 'liasse']),
   fileId: z.string().regex(ID_FICHIER),
@@ -111,6 +122,27 @@ export class LectureController {
         'lecture',
         'fichier',
         { societeId, fichier },
+        ATTENTE_MS,
+      ),
+    );
+  }
+
+  /**
+   * Lit les articles d'une facture de vente ou d'achat déjà envoyée, pour les
+   * ranger dans le stock : rien n'est enregistré, la personne vérifie d'abord.
+   */
+  @Post('articles/lire')
+  @HttpCode(200)
+  async lireArticles(
+    @Param('societeId') societeId: string,
+    @Body() corps: unknown,
+  ): Promise<LectureArticles> {
+    const { fileId, ht, ttc } = valider(schemaArticles, corps, 'invalid_argument');
+    return resultat(
+      await this.taches.executer<Rendu<LectureArticles>>(
+        'lecture',
+        'articles',
+        { societeId, fileId, repere: { ht, ttc } },
         ATTENTE_MS,
       ),
     );

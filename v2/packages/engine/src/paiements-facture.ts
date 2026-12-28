@@ -10,6 +10,8 @@ import { addDays, frDate } from './dates';
 import { messagesAchat } from './achats';
 import { LU_PAR } from './lecture';
 import {
+  duAchat,
+  ecartAchat,
   ecarter,
   noterPaiements,
   paiementsAchat,
@@ -23,6 +25,7 @@ import {
   type Modification,
   type ResultatSaisie,
 } from './modifications';
+import { estAvoir, sansPaiementAttendu } from './nature-piece';
 import { num, r2 } from './nombres';
 import {
   ecartPaiements,
@@ -35,7 +38,6 @@ import { compteDe, sansVentilation } from './plan-comptable';
 import { attachPiece, GENERIC, pieceToAchat } from './rapprochement';
 import type { Etiquette } from './social';
 import { cmp, normTxt } from './texte';
-import { buyT } from './totaux';
 import type { Achat, Dossier, LigneBanque, Piece } from './types';
 import { ventilerAchat } from './ventilation';
 
@@ -78,8 +80,7 @@ export function etiquetteReglement(R: Reglement): Etiquette | null {
 /** Ce qui paie un achat, et ce qui manque. */
 export function reglementAchat(d: Dossier, a: Achat): Reglement {
   const lignes = parDate(paiementsAchat(d, a));
-  const du = buyT(a).paye;
-  return { lignes, du, ...ecartPaiements(du, lignes) };
+  return { lignes, du: duAchat(d, a), ...ecartAchat(d, a, lignes) };
 }
 
 const achatDe = (d: Dossier, p: Piece): Achat | undefined =>
@@ -91,7 +92,8 @@ export function reglementPiece(d: Dossier, p: Piece): Reglement {
   const lignes = a ? paiementsAchat(d, a) : [];
   const seul = p.bankId ? d.banque.find((b) => b.id === p.bankId) : undefined;
   if (seul && !lignes.includes(seul)) lignes.push(seul);
-  const du = a ? buyT(a).paye : r2(num(p.ttc));
+  if (a) return { lignes: parDate(lignes), du: duAchat(d, a), ...ecartAchat(d, a, lignes) };
+  const du = r2(num(p.ttc));
   return { lignes: parDate(lignes), du, ...ecartPaiements(du, lignes) };
 }
 
@@ -99,7 +101,10 @@ export function reglementPiece(d: Dossier, p: Piece): Reglement {
 
 /** Vrai pour une facture reçue dont on peut chercher les paiements. */
 export const payable = (p: Piece): boolean =>
-  p.status === 'lue' && !['vente', 'autre', 'avoir'].includes(String(p.sens)) && num(p.ttc) > 0;
+  p.status === 'lue' &&
+  !['vente', 'autre'].includes(String(p.sens)) &&
+  !estAvoir(p) &&
+  num(p.ttc) > 0;
 
 /** Les paiements décochés à la main pour cette facture ou son achat. */
 const decoches = (...L: (Pick<Achat, 'ecartes'> | undefined)[]): string[] =>
@@ -183,6 +188,7 @@ export function paiementsMultiples(
 ): LigneBanque[] | null {
   const a = achatDe(d, p);
   if (!payable(p) || p.bankId || (a && paiementsAchat(d, a).length)) return null;
+  if (sansPaiementAttendu(d, p)) return null;
   const du = num(p.ttc);
   const L = libres(d, new Set([...pris, ...decoches(p, a)]));
   // un seul paiement du bon montant : c'est le rapprochement habituel qui décide
@@ -455,6 +461,8 @@ export function relierPlusieursPaiements(d: Dossier): {
     );
   }
   for (const a of d.achats) {
+    // le reste d'un avoir n'est pas une dépense, une note de frais n'est pas payée au fournisseur
+    if (a.avoir || a.avance) continue;
     const R = reglementAchat(d, a);
     if (!R.lignes.length || R.ecart <= 0) continue;
     const p = d.pieces.find((x) => x.achatId === a.id);

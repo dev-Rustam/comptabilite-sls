@@ -87,6 +87,27 @@ describe.each(GRAINES)('jeu d’essai n° %i : v2 identique à la v1', (graine) 
     }
   });
 
+  // la v1 prenait un avoir pour une facture : sa TVA était « à déduire », et une dépense
+  // du même montant le payait. Tout le reste doit donner la v1 sans ce document.
+  it('un avoir reçu ne compte pas : comme la v1 sans ce document', () => {
+    charger();
+    const libres = d.pieces.filter((p) => !p.bankId && !p.achatId && p.sens !== 'vente');
+    const avoirs = new Set(libres.filter((_, i) => i % 2 === 0).map((p) => p.id));
+    expect(avoirs.size).toBeGreaterThan(0);
+    const avec: Dossier = {
+      ...d,
+      pieces: d.pieces.map((p) => (avoirs.has(p.id) ? { ...p, sens: 'avoir' } : p)),
+    };
+    v1.definir({ ...d, pieces: d.pieces.filter((p) => !avoirs.has(p.id)) });
+    for (const y of ANNEES)
+      for (let q = 0; q <= 4; q++) {
+        expect(tvaAttente(avec, y, q)).toEqual(v1.appeler('tvaAttente', y, q));
+        expect(tvaQ(avec, y, q)).toEqual(v1.appeler('tvaQ', y, q));
+      }
+    expect(entries(avec, (x) => !!x)).toEqual(v1.lire('entries(d=>!!d)'));
+    v1.definir(d);
+  });
+
   it('écritures comptables : année, trimestre et tout', () => {
     charger();
     for (const y of ANNEES) {

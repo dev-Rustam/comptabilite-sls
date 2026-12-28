@@ -13,6 +13,7 @@ import {
   paye,
   proposerPaiementsAchat,
   proposerPaiementsPiece,
+  recu,
   reglementAchat,
   reglementPiece,
   relierPaiementsAchat,
@@ -45,9 +46,10 @@ function PaiementsAchatSeul({ achat, fermer }: { achat: Achat; fermer: () => voi
   const groupe = useMemo(() => groupePropose(propositions, du), [propositions, du]);
   return (
     <ChoixPaiements
-      titre={`Paiement de l'achat · ${achat.fournisseur ?? ''}`}
+      titre={`${achat.avoir ? "Remboursement de l'avoir" : "Paiement de l'achat"} · ${achat.fournisseur ?? ''}`}
       du={du}
-      quoi="Total de l'achat"
+      quoi={achat.avoir ? "Total de l'avoir" : "Total de l'achat"}
+      montant={achat.avoir ? recu : paye}
       propositions={propositions}
       possibles={possibles}
       depart={depart}
@@ -89,9 +91,12 @@ export function FenetrePaiementsPiece({ piece, fermer }: { piece: Piece; fermer:
 /** Les paiements d'une facture ou d'un achat, l'écart, et le bouton pour en ajouter ou en changer. */
 export function BlocReglement({
   R,
+  avoir = false,
   fenetre,
 }: {
   R: Reglement;
+  /** Un avoir : c'est de l'argent reçu. */
+  avoir?: boolean;
   /** La fenêtre qui choisit les paiements. */
   fenetre: (fermer: () => void) => ReactNode;
 }) {
@@ -113,7 +118,8 @@ export function BlocReglement({
         <ul className="m-0 mt-2 list-none p-0">
           {R.lignes.map((b) => (
             <li key={b.id}>
-              {frDate(b.date)} · {b.libelle} · <b className="num">{eur(paye(b))}</b>
+              {frDate(b.date)} · {b.libelle} ·{' '}
+              <b className="num">{eur(avoir ? recu(b) : paye(b))}</b>
             </li>
           ))}
         </ul>

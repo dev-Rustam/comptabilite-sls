@@ -5,6 +5,7 @@
  * un encaissement classé « Vente de marchandises » est celui de la v1.
  */
 import { MOIS, inM, perLab } from './dates';
+import { estAvoir, facturesAnnulees } from './nature-piece';
 import { num, r2 } from './nombres';
 import { modifier, type ResultatSaisie } from './modifications';
 import { CATS, canonAcc, compteDe, learned, suggest } from './plan-comptable';
@@ -172,8 +173,11 @@ export function tvaAttente(d: Dossier, y: number, q: number): TvaAttente {
       c++;
     }
   });
+  const annulees = facturesAnnulees(d);
   d.pieces.forEach((p) => {
     if (p.bankId || p.sens === 'vente' || p.achatId || !(num(p.tva) > 0) || !inQq(p.date)) return;
+    // la TVA d'un avoir, ou de la facture qu'il annule, n'est pas à déduire (v2)
+    if (estAvoir(p) || annulees.has(p.id)) return;
     if (d.achats.some((x) => x.pieceId === p.id)) return;
     nl += num(p.tva);
     a++;

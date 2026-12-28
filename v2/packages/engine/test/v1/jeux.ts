@@ -291,7 +291,8 @@ export function jeu(graine: number, options: OptionsJeu = {}): Dossier {
       fileId: h.hex(32),
       name: 'piece-' + i + '.pdf',
       status: h.choix(['lue', 'lue', 'a_lire', 'a_saisir']),
-      sens: h.choix(['achat', 'achat', 'achat', 'vente', 'avoir', undefined]),
+      // la v2 traite les avoirs autrement que la v1 : ils ont leur test dans comptabilite.spec.ts
+      sens: h.choix(['achat', 'achat', 'achat', 'vente', 'autre', undefined]),
       fournisseur: h.choix(FOURNISSEURS),
       date: h.chance(0.9) ? date() : '',
       ttc: m,
