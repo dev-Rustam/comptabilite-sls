@@ -5,7 +5,14 @@
 import { inYear } from './dates';
 import { achatSansPaiement } from './liens-paiements';
 import { remboursementFrais } from './personnes';
-import { estAvoir, factureAnnuleePar, facturesAnnulees, sansPaiementAttendu } from './nature-piece';
+import {
+  estAvoir,
+  factureAnnuleePar,
+  facturesAnnulees,
+  fraisAValider,
+  payeParPersonne,
+  sansPaiementAttendu,
+} from './nature-piece';
 import { num, r2 } from './nombres';
 import { CATS, SHORT, canonAcc, keyOf } from './plan-comptable';
 import { resultat } from './resultat';
@@ -415,6 +422,7 @@ export type CleControle =
   | 'sans-facture'
   | 'non-classees'
   | 'sans-paiement'
+  | 'frais-a-valider'
   | 'a-saisir'
   | 'achats-impayes'
   | 'ventes-sans-encaissement'
@@ -508,7 +516,8 @@ export function controlesDetailles(
   const achats = new Map(d.achats.map((a) => [a.id, a]));
   const orph = d.pieces.filter((p) => {
     if (p.status !== 'lue' || p.sens === 'vente' || p.bankId) return false;
-    // réglé autrement (v2) : facture annulée, avoir déduit, note de frais
+    // réglé autrement (v2) : facture annulée, avoir déduit, note de frais faite ou à valider
+    if (payeParPersonne(p)) return false;
     const a = achats.get(p.achatId ?? '');
     return !factureAnnuleePar(d, p) && !annulees.has(p.id) && !(a && achatSansPaiement(d, a));
   });
@@ -521,6 +530,15 @@ export function controlesDetailles(
     'pieces',
     orph.length,
     orph,
+  );
+  const frais = d.pieces.filter((p) => fraisAValider(d, p));
+  add(
+    'frais-a-valider',
+    'warn',
+    `${frais.length} note${s(frais.length)} de frais à valider, envoyée${s(frais.length)} par lien`,
+    'pieces',
+    frais.length,
+    frais,
   );
   const err = d.pieces.filter((p) => p.status === 'erreur' || p.status === 'a_saisir');
   add(

@@ -94,6 +94,18 @@ describe('ce qui ne concorde pas, élément par élément', () => {
       { id: 'saisir', status: 'a_saisir', name: 'photo.jpg', err: 'Montant non trouvé' },
       { id: 'dou1', status: 'lue', fournisseur: 'Vis & Co', numero: 'V9', ttc: 12, bankId: 'vis' },
       { id: 'dou2', status: 'lue', fournisseur: 'Vis & Co', numero: 'V9', ttc: 12, sens: 'vente' },
+      {
+        id: 'perso',
+        status: 'lue',
+        fournisseur: 'Parking Inventé',
+        ttc: 8,
+        date: '2026-09-04',
+        depot: {
+          qui: { genre: 'salarie', id: 's1', nom: 'Dupont Marie' },
+          moyen: 'perso',
+          ttc: 8,
+        },
+      },
     ],
     banque: [
       ligne('petite', -10),
@@ -117,7 +129,7 @@ describe('ce qui ne concorde pas, élément par élément', () => {
         expect(c.ids).toHaveLength(c.n);
     }
     expect(new Set(C.map((c) => c.cle)).size).toBe(C.length);
-    // les douze contrôles sont tous dans ce jeu d'essai
+    // les treize contrôles sont tous dans ce jeu d'essai
     expect(C.map((c) => c.cle).sort()).toEqual(Object.keys(EXPLICATIONS).sort());
   });
 

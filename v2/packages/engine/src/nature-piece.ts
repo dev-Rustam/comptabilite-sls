@@ -59,11 +59,23 @@ export function facturesAnnulees(d: Dossier): ReadonlySet<string> {
 export const factureAnnuleePar = (d: Dossier, p: Piece): Piece | undefined =>
   p.annule && estAvoir(p) ? d.pieces.find((x) => x.id === p.annule) : undefined;
 
+/** Vrai si la personne qui a déposé le document dit l'avoir payé avec son argent. */
+export const payeParPersonne = (p: Piece): boolean => p.depot?.moyen === 'perso';
+
+/** Vrai si ce document attend qu'on valide sa note de frais. */
+export const fraisAValider = (d: Dossier, p: Piece): boolean =>
+  payeParPersonne(p) &&
+  p.status !== 'a_lire' &&
+  !p.bankId &&
+  !estAvoir(p) &&
+  !d.achats.some((a) => a.id === p.achatId && !!a.avance);
+
 /**
  * Vrai si aucun paiement de la banque n'est à chercher pour ce document : un
  * avoir, une facture annulée, ou une note de frais (quelqu'un d'autre a payé).
  */
 export const sansPaiementAttendu = (d: Dossier, p: Piece): boolean =>
   estAvoir(p) ||
+  payeParPersonne(p) ||
   (!!p.achatId && d.achats.some((a) => a.id === p.achatId && !!a.avance)) ||
   facturesAnnulees(d).has(p.id);

@@ -563,6 +563,23 @@ virement peut rembourser plusieurs notes.
   ([BOI-TVA-DED-50-20-30-20, § 10](https://bofip.impots.gouv.fr/bofip/1430-PGP.html)).
 - Les indemnités kilométriques ne sont pas calculées.
 
+**Un lien de 24 heures pour les salariés** (`packages/engine/src/depot-lien.ts`,
+`apps/api/src/depots/`) : « Créer un lien de 24 h », dans Justificatifs, donne une adresse et un code
+à scanner. Un salarié en déplacement l'ouvre sur son téléphone, sans compte : il envoie la photo du
+ticket, tape le montant, et dit qui a payé.
+
+- **Carte de la société** : le justificatif cherche son paiement en banque, comme les autres. Si le
+  ticket est illisible, le montant tapé et le jour de l'envoi servent à le chercher.
+- **Son argent** : aucun paiement de la banque n'est cherché. Une note de frais est proposée dans
+  Justificatifs › À vérifier et dans Social › Notes de frais. Rien n'est compté ni dû tant qu'elle
+  n'est pas validée.
+- **Ce que le lien permet** : déposer, rien d'autre. La page ne montre que le nom de la société, et le
+  nom de la personne si le lien est pour elle. Un lien reçoit 50 justificatifs au plus.
+- **Sécurité** : le jeton (256 bits) est après le « # » de l'adresse, donc dans aucun journal de
+  serveur ; la base n'en garde que l'empreinte SHA-256. Un lien faux, expiré ou arrêté donne la même
+  réponse, et 20 essais ratés bloquent l'adresse un quart d'heure. Les fichiers passent les mêmes
+  contrôles que les autres. Les liens éteints sont effacés après 30 jours.
+
 ### Qui est relié à quoi (nouveau, absent de la v1)
 
 Le moteur (`packages/engine/src/connexions.ts`) lit les liens posés par les autres écrans. Il
@@ -724,6 +741,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `paiements-ventes`        | paiement choisi depuis la facture, reste à payer, compte client, un virement pour deux factures ; facture supprimée partout puis rajoutée                                                                     |
 | `stock-articles`          | articles d'une facture importée vérifiés puis rangés, achat avec port et outillage, « déjà vendu », page d'un produit, anciennes factures reprises, articles tapés à la main, écran de 390 px                 |
 | `avoirs-frais`            | avoir relié au virement conseillé, avoir qui annule sa facture, lien retiré ; note de frais au nom d'un salarié depuis « À vérifier », une autre tapée à la main, un virement qui rembourse les deux          |
+| `lien-depot`              | lien de 24 h créé pour un salarié ; depuis un téléphone sans compte, un ticket payé par carte retrouve son paiement, un autre payé avec son argent devient une note à valider ; lien arrêté                   |
 | `connexions`              | schéma des connexions, un trait ouvert, opération sans facture complétée depuis sa page ; chaîne d'un achat et d'une vente jusqu'à la TVA, sur ordinateur et téléphone                                        |
 | `modele-facture`          | créer son modèle (questions, aperçu, logo) puis une facture qui le suit ; importer une facture, ajuster le cadre du logo ; ancienne facture inchangée ; téléphone                                             |
 | `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                      |

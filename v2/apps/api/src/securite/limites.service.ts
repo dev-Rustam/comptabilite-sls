@@ -23,6 +23,9 @@ export const LIMITES = {
   /** Créations de compte, toutes adresses confondues : 60 sur 15 minutes (comme en v1). */
   inscriptionsEnTout: 60,
   fenetreInscriptionsEnTout: 15 * MINUTE,
+  /** Liens de dépôt faux ou éteints : 20 essais par adresse sur 15 minutes. */
+  liensRates: 20,
+  fenetreLiensRates: 15 * MINUTE,
 } as const;
 
 /** Ajoute 1 au compteur et lui donne sa durée de vie à sa création, d'un seul geste. */

@@ -219,6 +219,7 @@ model Societe {
   bulletins    Bulletin[]
   produits     Produit[]
   pieces       Piece[]
+  liensDepot   LienDepot[]
   salaries     Salarie[]
   documents    Document[]
   immos        Immobilisation[]
@@ -886,6 +887,30 @@ model Piece {
   @@index([societeId, bankId])
   @@index([societeId, fileId])
   @@map("pieces")
+}
+
+/// Un lien temporaire donné à un salarié pour déposer ses justificatifs sans compte (v2).
+model LienDepot {
+  id        String    @id @default(cuid())
+  societeId String
+  /// SHA-256 du jeton : le lien lui-même n'est montré qu'à sa création.
+  empreinte String    @unique
+  /// Personne à qui il est destiné ; vide : chacun écrit son nom.
+  genre     String?
+  personne  String?
+  nom       String?
+  /// Identifiant du compte qui l'a créé.
+  creePar   String
+  creeLe    DateTime  @default(now())
+  expireLe  DateTime
+  arreteLe  DateTime?
+  /// Justificatifs reçus.
+  depots    Int       @default(0)
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@index([societeId, expireLe])
+  @@map("liens_depot")
 }
 
 /// Un fichier déposé. Le contenu est sur disque, hors du dossier web ; cette

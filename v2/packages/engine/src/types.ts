@@ -177,6 +177,17 @@ export interface Personne {
   nom: string;
 }
 
+/** Qui a payé : la carte de la société, ou la personne avec son argent (v2). */
+export type MoyenDepot = 'carte' | 'perso';
+
+/** Un justificatif envoyé par un lien temporaire : par qui, et ce qui a été tapé (v2). */
+export interface DepotParLien {
+  qui: Personne;
+  moyen: MoyenDepot;
+  ttc: Nombre;
+  motif?: string;
+}
+
 export interface Produit {
   id: string;
   nom?: string;
@@ -258,6 +269,8 @@ export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
   pasAvoir?: boolean;
   /** Avoir : la facture reçue qu'il annule, quand aucune des deux n'est dans les achats (v2). */
   annule?: string;
+  /** Déposé par un lien temporaire (v2). */
+  depot?: DepotParLien;
   qontoAttachmentId?: string;
   qontoInvoiceId?: string;
   iaPaiement?: string | null;

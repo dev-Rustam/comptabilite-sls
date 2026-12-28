@@ -36,6 +36,7 @@ export const MESSAGES = {
   serveur: 'Erreur serveur, réessaie.',
   tropLourd: 'Fichier trop lourd (20 Mo maximum).',
   tropDeRequetes: 'Trop de requêtes, réessaie dans une minute.',
+  tropDEssais: 'Trop d’essais, réessaie dans un quart d’heure.',
   lectureSeule: 'Accès en lecture seule',
   superAdmin: 'Réservé aux super administrateurs',
   administrateur: 'Réservé aux administrateurs',

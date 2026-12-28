@@ -3,9 +3,12 @@
 import {
   type Achat,
   type CompteFrais,
+  type Piece,
   comptesFrais,
+  ecartDepot,
   eur,
   frDate,
+  fraisAValider,
   groupePropose,
   paye,
   proposerRemboursementsFrais,
@@ -213,9 +216,10 @@ function ComptePersonne({ c, modifier }: { c: CompteFrais; modifier: (a: Achat) 
  * aux associés qui ont payé pour elle, et les virements qui les remboursent.
  */
 export function NotesFrais() {
-  const { d, moi } = useDossier();
-  const [ouverte, setOuverte] = useState<{ achat: Achat | null } | null>(null);
+  const { societeId, d, moi } = useDossier();
+  const [ouverte, setOuverte] = useState<{ achat: Achat | null; piece?: Piece } | null>(null);
   const L = useMemo(() => comptesFrais(d), [d]);
+  const aValider = useMemo(() => d.pieces.filter((p) => fraisAValider(d, p)), [d]);
   const du = totalFrais(L);
   return (
     <div>
@@ -224,6 +228,40 @@ export function NotesFrais() {
           <Button onClick={() => setOuverte({ achat: null })}>Nouvelle note de frais</Button>
         )}
       </BarreTitre>
+      {aValider.length > 0 && (
+        <section className="mb-6" data-testid="notes-a-valider">
+          <h3 className="mt-0">À valider</h3>
+          <p className="aide">
+            Envoyées par un lien : rien n’est compté ni dû tant que tu n’as pas validé.
+          </p>
+          <ul className="border-border m-0 list-none border p-0">
+            {aValider.map((p) => (
+              <li
+                key={p.id}
+                className="border-border flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-3.5 py-2.5 last:border-b-0"
+              >
+                <span className="min-w-[180px] flex-1">
+                  <Link
+                    href={adressePage(societeId, 'justificatifs', 'piece', p.id)}
+                    className="font-medium break-words"
+                  >
+                    {p.fournisseur || p.name || 'Document'}
+                  </Link>
+                  <span className="text-muted-foreground block text-[13px] break-words">
+                    {[p.depot?.qui.nom, p.depot?.motif, ecartDepot(p)].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+                <b className="num whitespace-nowrap">{p.ttc == null ? '' : eur(p.ttc)}</b>
+                {!moi.lecture && (
+                  <Button size="sm" onClick={() => setOuverte({ achat: null, piece: p })}>
+                    Valider la note
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {L.length ? (
         <>
           <p className="mt-0" data-testid="total-frais">
@@ -254,8 +292,9 @@ export function NotesFrais() {
       </p>
       {ouverte && (
         <FenetreNoteFrais
-          key={ouverte.achat?.id ?? 'nouvelle'}
+          key={ouverte.achat?.id ?? ouverte.piece?.id ?? 'nouvelle'}
           achat={ouverte.achat}
+          piece={ouverte.piece}
           fermer={() => setOuverte(null)}
         />
       )}

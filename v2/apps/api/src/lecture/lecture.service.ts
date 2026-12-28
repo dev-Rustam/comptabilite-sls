@@ -22,6 +22,7 @@ import {
   lireArticles,
   lireLiasse,
   lireStatuts,
+  type DepotParLien,
   matchBank,
   messageRelues,
   nouvellePiece,
@@ -373,11 +374,13 @@ export class LectureService {
    *
    * @param fichier le fichier déjà envoyé (`POST …/fichiers`)
    * @param bankId le paiement depuis lequel il a été déposé, s'il y en a un
+   * @param depot par qui, s'il vient d'un lien temporaire
    */
   async deposer(
     societeId: string,
     fichier: { id: string; nom: string; type: string },
     bankId: string | null,
+    depot?: DepotParLien,
   ): Promise<string> {
     // le fichier doit être celui de cette société
     await this.fichiers.cheminDe(societeId, fichier.id);
@@ -388,7 +391,10 @@ export class LectureService {
       randomInt(36 ** 6)
         .toString(36)
         .padStart(6, '0');
-    const piece = nouvellePiece(fichier, this.horloge.aujourdhui(), bankId);
+    const piece = {
+      ...nouvellePiece(fichier, this.horloge.aujourdhui(), bankId),
+      ...(depot ? { depot } : {}),
+    };
     await this.dossiers.appliquer(societeId, [
       { op: 'remplacer', collection: 'pieces', id, donnees: piece },
     ]);

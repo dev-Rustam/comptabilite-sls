@@ -10,7 +10,15 @@ const MARGE = 4;
  * Un QR code dessiné dans la page (la v1 chargeait une bibliothèque depuis un
  * autre site : ici rien ne sort du navigateur, pas même la clé à scanner).
  */
-export function QrCode({ texte, taille = 180 }: { texte: string; taille?: number }) {
+export function QrCode({
+  texte,
+  taille = 180,
+  libelle = "Code à scanner avec ton application d'authentification",
+}: {
+  texte: string;
+  taille?: number;
+  libelle?: string;
+}) {
   const dessin = useMemo(() => {
     const { modules } = create(texte, { errorCorrectionLevel: 'M' });
     const n = modules.size;
@@ -25,7 +33,7 @@ export function QrCode({ texte, taille = 180 }: { texte: string; taille?: number
   return (
     <svg
       role="img"
-      aria-label="Code à scanner avec ton application d'authentification"
+      aria-label={libelle}
       width={taille}
       height={taille}
       viewBox={`0 0 ${dessin.cote} ${dessin.cote}`}

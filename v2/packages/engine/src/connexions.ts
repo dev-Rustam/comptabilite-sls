@@ -11,7 +11,7 @@ import { etatAchatAvoir, etatAvoir, avoirDeFacture } from './avoirs';
 import { MOIS, frDate, inYear } from './dates';
 import { payT } from './ecritures';
 import { achatSansPaiement } from './liens-paiements';
-import { estAvoir } from './nature-piece';
+import { estAvoir, fraisAValider } from './nature-piece';
 import { num } from './nombres';
 import { comptesFrais, type CompteFrais } from './notes-frais';
 import { etiquetteReglement, reglementAchat, reglementPiece } from './paiements-facture';
@@ -513,6 +513,12 @@ function chainePiece(d: Dossier, p: Piece, aujourdhui: string): Maillon[] {
       maillon('paiement', 'Remboursement ou facture annulée', etatAvoir(d, p)),
       maillon('comptabilite', nom, manque('Pas encore compté : relie d’abord cet avoir')),
     ];
+  if (fraisAValider(d, p))
+    return [
+      document,
+      maillon('achat', 'Note de frais', manque('À valider · ' + (p.depot?.qui.nom ?? ''))),
+      maillon('comptabilite', nom, manque('Pas encore compté : valide d’abord cette note')),
+    ];
   return [
     document,
     maillon('paiement', 'Paiement', manque(messagesConnexions.sansPaiement)),
@@ -647,6 +653,7 @@ export function ecranConnexions(d: Dossier, y: number, aujourdhui: string): Ecra
 
   const sansPaiement = signales('sans-paiement');
   const aSaisir = signales('a-saisir');
+  const fraisOuverts = signales('frais-a-valider');
   const recues = d.pieces.filter((p) => p.sens !== 'vente' && p.sens !== 'autre');
   const paies = new Set(d.banque.flatMap((b) => (b.lien?.type === 'buy' ? [b.lien.id] : [])));
   const encaissees = new Set(d.banque.flatMap(facturesPayees));
@@ -675,7 +682,11 @@ export function ecranConnexions(d: Dossier, y: number, aujourdhui: string): Ecra
         vue('Factures reçues avec leur paiement', recues, fichePiece, (p) =>
           p.status === 'a_lire'
             ? 'attente'
-            : si(!sansPaiement.has(p.id) && !(aSaisir.has(p.id) && !p.bankId)),
+            : si(
+                !sansPaiement.has(p.id) &&
+                  !fraisOuverts.has(p.id) &&
+                  !(aSaisir.has(p.id) && !p.bankId),
+              ),
         ),
         vue('Dépenses avec leur facture', d.banque.filter(needsJustif), ficheBanque, (b) =>
           si(bankJustified(d, b)),

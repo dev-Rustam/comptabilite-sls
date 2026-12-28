@@ -24,7 +24,13 @@ import {
   type Modification,
   type ResultatSaisie,
 } from './modifications';
-import { estAvoir, factureAnnuleePar, facturesAnnulees, tvaLue } from './nature-piece';
+import {
+  estAvoir,
+  factureAnnuleePar,
+  facturesAnnulees,
+  fraisAValider,
+  tvaLue,
+} from './nature-piece';
 import { num, r2 } from './nombres';
 import { paye, presque, recu, type PaiementPropose } from './paiements';
 import { compteDe, sansVentilation } from './plan-comptable';
@@ -446,7 +452,10 @@ export function etatHorsBanque(d: Dossier, p: Piece): Etiquette | null {
   if (avoirDeFacture(d, p)) return { niveau: 'ok', texte: 'Annulée par un avoir' };
   const a = achatDe(d, p);
   if (a?.avance) return { niveau: 'ok', texte: 'Note de frais · ' + a.avance.nom };
-  return a && achatSansPaiement(d, a) ? { niveau: 'ok', texte: 'Annulée par un avoir' } : null;
+  if (a && achatSansPaiement(d, a)) return { niveau: 'ok', texte: 'Annulée par un avoir' };
+  return fraisAValider(d, p)
+    ? { niveau: 'alerte', texte: 'Note de frais à valider · ' + (p.depot?.qui.nom ?? '') }
+    : null;
 }
 
 /** « Retirer le lien » : l'avoir redevient à relier, et la facture à payer. */

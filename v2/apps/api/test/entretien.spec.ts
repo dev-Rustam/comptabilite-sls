@@ -50,6 +50,7 @@ describe('ménage quotidien', () => {
     expect(await appli.taches.executer('entretien', 'menage', {}, 10_000)).toEqual({
       sessions: 1,
       journal: 2,
+      liens: 0,
     });
 
     expect(
@@ -65,7 +66,11 @@ describe('ménage quotidien', () => {
     // la session en cours marche toujours
     await admin.get('/moi').expect(200);
     // un second passage ne trouve plus rien
-    expect(await appli.app.get(EntretienService).menage()).toEqual({ sessions: 0, journal: 0 });
+    expect(await appli.app.get(EntretienService).menage()).toEqual({
+      sessions: 0,
+      journal: 0,
+      liens: 0,
+    });
   });
 
   it('le rendez-vous est pris une fois par jour, et le premier passage a lieu tout de suite', async () => {
