@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import {
   appeler,
   aujourdhui,
+  aujourdhuiFr,
   autreNavigateur,
   connecter,
   debordement,
@@ -13,6 +14,7 @@ import {
   nouvelleSociete,
   ouvrirOnglet,
   ouvrirPage,
+  pdf,
   silence,
   test,
 } from './outils/parcours';
@@ -25,20 +27,21 @@ const capture = async (page: Page, nom: string): Promise<void> => {
 
 const TELEPHONE = { viewport: { width: 390, height: 844 }, hasTouch: true };
 
-/** La photo d'un ticket inventé, dessinée par le navigateur : une vraie image, sans rien de lisible. */
-const photo = async (page: Page): Promise<Buffer> =>
+/** La photo d'un ticket inventé, dessinée par le navigateur. */
+const photo = async (page: Page, lignes: string[]): Promise<Buffer> =>
   Buffer.from(
-    await page.evaluate(() => {
+    await page.evaluate((lignes) => {
       const c = document.createElement('canvas');
-      c.width = 300;
-      c.height = 420;
+      c.width = 1200;
+      c.height = 1600;
       const x = c.getContext('2d') as CanvasRenderingContext2D;
-      x.fillStyle = '#eee';
-      x.fillRect(0, 0, 300, 420);
-      x.fillStyle = '#888';
-      for (let y = 40; y < 380; y += 26) x.fillRect(30, y, 240 - (y % 90), 8);
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, c.width, c.height);
+      x.fillStyle = '#111';
+      x.font = '48px sans-serif';
+      lignes.forEach((l, i) => x.fillText(l, 120, 200 + i * 110));
       return c.toDataURL('image/jpeg').split(',')[1] as string;
-    }),
+    }, lignes),
     'base64',
   );
 
@@ -102,12 +105,24 @@ test('un salarié envoie ses tickets par un lien : carte rapprochée, son argent
   await expect(tel.getByLabel('Ton prénom et ton nom')).toHaveCount(0);
   await tel.getByRole('button', { name: 'Envoyer', exact: true }).click();
   await expect(tel.getByRole('alert').first()).toContainText('Ajoute la photo');
-  await deposer(tel.getByTestId('ticket'), 'restaurant.jpg', 'image/jpeg', await photo(tel));
+  await deposer(
+    tel.getByTestId('ticket'),
+    'restaurant.jpg',
+    'image/jpeg',
+    await photo(tel, [
+      'BRASSERIE DU PORT',
+      `Date : ${aujourdhuiFr()}`,
+      'Total HT 22,27 EUR',
+      'TVA 10 % 2,23 EUR',
+      'Total TTC 24,50 EUR',
+    ]),
+  );
   await tel.getByRole('button', { name: 'Envoyer', exact: true }).click();
   await expect(tel.getByText('Dis qui a payé')).toBeVisible();
   await tel.getByLabel('Montant payé, TTC (€)').fill('24,50');
   await tel.getByRole('button', { name: 'La carte de la société' }).click();
   await tel.getByLabel('Pour quoi ? (facultatif)').fill('repas avec un client');
+  await expect(tel.getByText('Dis qui a payé')).toHaveCount(0);
   expect(await debordement(tel)).toBe(0);
   await capture(tel, '3-depot');
   await tel.getByRole('button', { name: 'Envoyer', exact: true }).click();
@@ -115,9 +130,14 @@ test('un salarié envoie ses tickets par un lien : carte rapprochée, son argent
   await expect(tel.getByTestId('recus')).toContainText('repas avec un client · 24,50 €');
   await capture(tel, '4-recu');
 
-  // un second ticket, payé avec son argent
+  // un second ticket, payé avec son argent, où aucun montant ne se lit
   await tel.getByRole('button', { name: 'Envoyer un autre justificatif' }).click();
-  await deposer(tel.getByTestId('ticket'), 'parking.jpg', 'image/jpeg', await photo(tel));
+  await deposer(
+    tel.getByTestId('ticket'),
+    'parking.pdf',
+    'application/pdf',
+    pdf(['PARKING INVENTE', 'Merci de votre visite', 'A bientot sur le chantier']),
+  );
   await tel.getByLabel('Montant payé, TTC (€)').fill('18');
   await tel.getByRole('button', { name: 'Mon argent' }).click();
   await expect(tel.getByText('est à te rembourser')).toBeVisible();
@@ -135,7 +155,7 @@ test('un salarié envoie ses tickets par un lien : carte rapprochée, son argent
   await expect(async () => {
     await page.reload();
     await expect(pieces).toHaveCount(2);
-    await expect(page.getByTestId('liste-pieces')).not.toContainText(/À lire|Lecture en cours/, {
+    await expect(page.getByTestId('liste-pieces')).not.toContainText('Lecture…', {
       timeout: 1_000,
     });
   }).toPass({ timeout: 40_000 });
@@ -161,6 +181,7 @@ test('un salarié envoie ses tickets par un lien : carte rapprochée, son argent
   await capture(page, '7-social');
 
   // la même note se valide depuis « À vérifier »
+  await ouvrirOnglet(page, 'Justificatifs');
   await ouvrirPage(page, 'Justificatifs', 'À vérifier');
   await page.getByRole('button', { name: /1 note de frais à valider, envoyée par lien/ }).click();
   const controle = page.getByRole('dialog', { name: /note de frais à valider/ });

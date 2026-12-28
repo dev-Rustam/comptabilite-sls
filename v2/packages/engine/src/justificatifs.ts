@@ -155,6 +155,9 @@ export const nouvellePiece = (
   bankId: bankId || null,
 });
 
+/** Ce qui remplace la lecture quand le document est illisible. */
+const MONTANT_TAPE = 'montant tapé au dépôt';
+
 /**
  * La lecture d'un document envoyé par un lien : ce qui n'a pas pu être lu est
  * complété par ce que la personne a tapé (v2). Sans date lue, celle du dépôt
@@ -169,7 +172,7 @@ export function avecDepot(p: Piece, r: LecturePiece): LecturePiece {
     sens: r.sens || 'achat',
     ttc: r2(num(p.depot.ttc)),
     date: r.date || p.ajoute || '',
-    par: r.par || 'la personne qui l’a déposé',
+    par: MONTANT_TAPE,
     fiable: false,
   };
 }
@@ -318,7 +321,10 @@ export function ecranPieces(d: Dossier, y: number, aujourdhui: string): EcranPie
         (!b || d.achats.some((a) => a.id === p.achatId && !!a.avoir));
       return {
         p,
-        lecture: p.par ? 'lu par ' + p.par + (p.fiable === false ? ' · à vérifier' : '') : '',
+        lecture: p.par
+          ? (p.par === MONTANT_TAPE ? p.par : 'lu par ' + p.par) +
+            (p.fiable === false ? ' · à vérifier' : '')
+          : '',
         etat:
           p.status === 'a_lire'
             ? { niveau: 'neutre', texte: 'Lecture…' }

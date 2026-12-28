@@ -127,6 +127,7 @@ export function PageDepot() {
       ) : (
         <form
           noValidate
+          onChange={() => setErreur('')}
           onSubmit={(e) => {
             e.preventDefault();
             void envoyer();
@@ -158,7 +159,10 @@ export function PageDepot() {
             libelle="Payé avec"
             choix={MOYENS_DEPOT}
             valeur={moyen as MoyenDepot}
-            choisir={setMoyen}
+            choisir={(m) => {
+              setMoyen(m);
+              setErreur('');
+            }}
           />
           {moyen === 'perso' && (
             <p className="-mt-1 mb-3 text-sm text-[#444]">

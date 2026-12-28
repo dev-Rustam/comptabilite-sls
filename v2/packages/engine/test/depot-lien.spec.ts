@@ -5,6 +5,7 @@ import {
   apresDepot,
   apresRelecture,
   avecDepot,
+  chaineDocument,
   comptesFrais,
   controlesDetailles,
   depotDePiece,
@@ -128,6 +129,13 @@ describe('justificatif déposé par un lien', () => {
       creerAchat: false,
       horsBanque: true,
     });
+    expect(ecranPieces(lu, 2026, AUJOURDHUI).pieces[0]?.lecture).toBe(
+      'montant tapé au dépôt · à vérifier',
+    );
+    // « Relié à » et le schéma des connexions disent aussi qu'il reste à valider
+    const chaine = chaineDocument(lu, 'piece', 'p1', AUJOURDHUI);
+    expect(chaine.map((m) => m.cle)).toEqual(['justificatif', 'achat', 'comptabilite']);
+    expect(chaine[1]).toMatchObject({ nom: 'Note de frais', texte: 'À valider · Camille Essai' });
     // rien n'est dû tant que ce n'est pas validé
     expect(comptesFrais(lu)).toEqual([]);
 

@@ -1,7 +1,8 @@
-import { type Dossier, LIEN_DEPOTS_MAX, messagesLien } from '@compta/engine';
+import { type Dossier, LIEN_DEPOTS_MAX, type Piece, messagesLien } from '@compta/engine';
 import type request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DepotsService } from '../src/depots/depots.service';
+import { LectureService } from '../src/lecture/lecture.service';
 import { rapprocher } from '../src/rapprochement/rapprochement';
 import { empreinte } from '../src/securite/secrets';
 import { Appli, type Visiteur } from './appli';
@@ -137,6 +138,27 @@ describe('liens temporaires de dépôt', () => {
     const enBase = await appli.prisma.lienDepot.findUniqueOrThrow({ where: { id: lien.id } });
     expect(enBase.empreinte).toBe(empreinte(lien.jeton));
     expect(JSON.stringify(enBase)).not.toContain(lien.jeton);
+  });
+
+  it('le ticket illisible est complété par ce qui a été tapé, puis cherche son paiement', async () => {
+    const jour = new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris' }).format(new Date());
+    await clientA
+      .put(`/societes/${a}/donnees/banque/b-lien`, {
+        date: jour,
+        libelle: 'CB BRASSERIE INVENTEE',
+        montant: -31.4,
+      })
+      .expect(200);
+    const lien = await creer('salarie:s1');
+    const lecture = appli.app.get(LectureService);
+    const lire = async (nom: string, moyen: string): Promise<Piece | undefined> => {
+      await envoyer(lien.jeton, { nom, saisie: { ...SAISIE, moyen, ttc: '31,40' } }).expect(200);
+      const id = (await dossier()).pieces.find((p) => p.name === nom)?.id ?? '';
+      await lecture.lirePiece(a, id, 'depot', null);
+      return (await dossier()).pieces.find((p) => p.id === id);
+    };
+    expect(await lire('perso.jpg', 'perso')).toMatchObject({ status: 'lue', ttc: 31.4 });
+    expect((await lire('carte.jpg', 'carte'))?.bankId).toBe('b-lien');
   });
 
   it('refuse une saisie incomplète ou un faux fichier, sans compter le dépôt', async () => {
