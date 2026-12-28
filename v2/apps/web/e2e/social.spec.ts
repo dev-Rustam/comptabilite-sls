@@ -122,7 +122,9 @@ test('paie : 24 heures à 12,31 € donnent un net de 233,03 €, comme en v1', 
   await expect(fenetre.getByTestId('resume-dsn')).toHaveText(
     '3 salariés dans la DSN : 3 fiches créées.',
   );
-  await expect(fenetre.getByTestId('taux-at-dsn')).toContainText(/2,50.% .*avant : 1,50.%/);
+  await expect(fenetre.getByTestId('taux-at-dsn')).toContainText(
+    /2,50.%, comme dans la DSN \(avant : 1,50.%/,
+  );
   const lignes = fenetre.getByTestId('compte-rendu-dsn').locator('li');
   await expect(lignes).toHaveCount(3);
   await expect(lignes.filter({ hasText: 'Pas encore de numéro' })).toHaveCount(2);
