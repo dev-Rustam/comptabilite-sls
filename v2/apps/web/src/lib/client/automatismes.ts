@@ -18,15 +18,17 @@ const RELUES = new Set<string>();
  * - 4 secondes après l'ouverture, les anciens justificatifs sans paiement sont
  *   relus une fois avec la lecture actuelle (`autoReread`) — ici par le serveur.
  *
- * Rien ne se passe pour un compte en lecture seule.
+ * Rien ne se passe pour un compte en lecture seule, ni pour un client dont le comptable a choisi les
+ * onglets : c'est le comptable qui range.
  */
 export function useAutomatismes(): void {
-  const { societeId, moi, d, pret, enregistrer } = useDossier();
+  const { societeId, moi, droits, d, pret, enregistrer } = useDossier();
+  const range = pret && !moi.lecture && !droits;
   const dire = useMessage();
   const occupe = useRef(false);
 
   useEffect(() => {
-    if (!pret || moi.lecture) return;
+    if (!range) return;
     const minuteur = setTimeout(() => {
       if (occupe.current) return;
       // d'abord les liens vers une facture supprimée : l'opération peut alors en payer une autre
@@ -48,9 +50,9 @@ export function useAutomatismes(): void {
         });
     }, 1500);
     return () => clearTimeout(minuteur);
-  }, [d, pret, moi.lecture, enregistrer, dire]);
+  }, [d, range, enregistrer, dire]);
 
-  const aRelire = pret && !moi.lecture && piecesARelire(d).length > 0;
+  const aRelire = range && piecesARelire(d).length > 0;
   useEffect(() => {
     if (!aRelire || RELUES.has(societeId)) return;
     const minuteur = setTimeout(() => {

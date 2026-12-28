@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import type { Droits } from '@compta/engine';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { schemaInscription } from '../auth/auth.service';
@@ -11,6 +12,7 @@ import {
 import type { Compte, ContexteRequete } from '../commun/requete';
 import { valider } from '../commun/validation';
 import type { SessionOuverte } from '../securite/sessions.service';
+import { schemaDroits } from './autorisations.service';
 import { type Cabinet, CabinetService, type EtatClient } from './cabinet.service';
 import {
   type AccueilInvitation,
@@ -26,6 +28,7 @@ export const schemaInvitation = z.object({
   societeId: z.string().max(40).nullable().default(null),
   nom: z.string().max(2000).default(''),
 });
+const schemaAutorisations = z.object({ droits: schemaDroits });
 const schemaAcceptation = z.object({ societeId: z.string().max(40).default('') });
 
 /** En-tête qui porte le jeton de l'invitation : il n'est jamais dans l'adresse, donc dans aucun journal. */
@@ -59,6 +62,20 @@ export class CabinetController {
   @Get('clients/:societeId/etat')
   etat(@Param('societeId') societeId: string): Promise<EtatClient> {
     return this.cabinet.etat(societeId);
+  }
+
+  /** Ce que ce client peut ouvrir : rien, voir ou faire, rubrique par rubrique. */
+  @Put('clients/:societeId/acces/:compteId')
+  async autoriser(
+    @Param('societeId') societeId: string,
+    @Param('compteId') compteId: string,
+    @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<{ ok: true }> {
+    const { droits } = valider(schemaAutorisations, corps);
+    await this.cabinet.autoriser(societeId, compteId, droits as Droits, compte, origine);
+    return { ok: true };
   }
 
   @Delete('clients/:societeId/acces/:compteId')

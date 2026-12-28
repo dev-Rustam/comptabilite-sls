@@ -118,6 +118,8 @@ model Session {
 model AccesSociete {
   utilisateurId String
   societeId     String
+  /// Ce qu'un client peut ouvrir, rubrique par rubrique (`{"ventes": "faire", …}`, v2). Vide : tout.
+  droits        Json?
   creeLe        DateTime @default(now())
 
   utilisateur  Utilisateur   @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)

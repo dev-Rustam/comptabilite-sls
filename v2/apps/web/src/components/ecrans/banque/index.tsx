@@ -11,6 +11,7 @@ import {
 import { useMemo, useState } from 'react';
 import { PageBoite } from '@/components/boite/page-boite';
 import { ChoixCompte } from '@/components/choix-compte';
+import { OperationsARegarder } from '@/components/espace/operations';
 import { Liste } from '@/components/liste';
 import { BarreTitre, BoutonSupprimer, Grille } from '@/components/outils';
 import { Button } from '@/components/ui/button';
@@ -156,9 +157,13 @@ function Regles() {
 
 /** Onglet Banque : les transactions, les relevés, les comptes reliés et les règles. */
 export function EcranBanque({ chemin }: { chemin: readonly string[] }) {
-  const { societeId, d } = useDossier();
+  const { societeId, simple, moi, d } = useDossier();
   const [partie = '', id = ''] = chemin;
-  const page = ['releves', 'comptes', 'regles'].includes(partie) ? partie : '';
+  // un client qui regarde seulement sa banque n'a rien à y régler
+  const regle = !(simple && moi.lecture);
+  const page = (regle ? ['releves', 'comptes', 'regles'] : ['releves']).includes(partie)
+    ? partie
+    : '';
   const adresse = (...suite: string[]): string => adressePage(societeId, 'banque', ...suite);
   return (
     <PageBoite
@@ -167,17 +172,27 @@ export function EcranBanque({ chemin }: { chemin: readonly string[] }) {
       menu={[
         {
           page: '',
-          nom: 'Transactions',
+          nom: regle ? 'Transactions' : 'Opérations',
           adresse: adresse(),
-          compteur: d.banque.filter((b) => !b.lien).length,
+          compteur: regle ? d.banque.filter((b) => !b.lien).length : undefined,
         },
         { page: 'releves', nom: 'Relevés bancaires', adresse: adresse('releves') },
-        { page: 'comptes', nom: 'Comptes', adresse: adresse('comptes') },
-        { page: 'regles', nom: 'Règles', adresse: adresse('regles') },
+        ...(regle
+          ? [
+              { page: 'comptes', nom: 'Comptes', adresse: adresse('comptes') },
+              { page: 'regles', nom: 'Règles', adresse: adresse('regles') },
+            ]
+          : []),
       ]}
     >
       {page === '' &&
-        (partie === 'operation' && id ? <DetailOperation key={id} id={id} /> : <Transactions />)}
+        (!regle ? (
+          <OperationsARegarder />
+        ) : partie === 'operation' && id ? (
+          <DetailOperation key={id} id={id} />
+        ) : (
+          <Transactions />
+        ))}
       {page === 'releves' && <Releves />}
       {page === 'comptes' && (
         <>

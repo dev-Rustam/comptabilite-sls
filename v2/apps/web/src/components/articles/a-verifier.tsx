@@ -95,9 +95,9 @@ function Carte({
 
 /** Onglet Stock : toutes les factures, même anciennes, dont les articles ne sont pas rangés. */
 export function ArticlesAVerifier() {
-  const { d, moi } = useDossier();
+  const { d, moi, peut } = useDossier();
   const A = useMemo(() => articlesAVerifier(d), [d]);
-  if (moi.lecture) return null;
+  if (moi.lecture || !peut('ventes') || !peut('achats')) return null;
   return <Carte achats={A.achats} ventes={A.ventes} />;
 }
 
@@ -106,7 +106,7 @@ export function ArticlesAVerifier() {
  * de la page, pour proposer de les ranger au bon moment sans insister ensuite.
  */
 export function ArticlesAjoutes({ genre }: { genre: 'ventes' | 'achats' }) {
-  const { d, moi } = useDossier();
+  const { d, moi, peut } = useDossier();
   const [connues, setConnues] = useState(
     () => new Set((genre === 'ventes' ? d.factures : d.achats).map((x) => x.id)),
   );
@@ -117,7 +117,7 @@ export function ArticlesAjoutes({ genre }: { genre: 'ventes' | 'achats' }) {
       ? A.ventes.filter((f) => !connues.has(f.id) && (f.importee || d.produits.length > 0))
       : [];
   const achats = genre === 'achats' ? A.achats.filter((a) => !connues.has(a.id)) : [];
-  if (moi.lecture) return null;
+  if (moi.lecture || !peut('stock')) return null;
   return (
     <Carte
       achats={achats}
@@ -157,9 +157,9 @@ function LigneASortir({ x }: { x: VentesASortir }) {
 
 /** Des ventes notées « déjà vendu » dont l'achat est arrivé depuis : le stock les compterait encore. */
 export function VentesDejaParties() {
-  const { d, moi } = useDossier();
+  const { d, moi, peut } = useDossier();
   const L = useMemo(() => ventesASortir(d), [d]);
-  if (moi.lecture || !L.length) return null;
+  if (moi.lecture || !peut('ventes') || !L.length) return null;
   return (
     <Card className="mt-0 mb-5" data-testid="ventes-a-sortir">
       <h3 className="mb-1">Ces articles sont-ils encore en stock ?</h3>

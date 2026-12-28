@@ -1,3 +1,4 @@
+import { lireDroits } from '@compta/engine';
 import { Injectable } from '@nestjs/common';
 import { type Compte, estAdministrateur, estSuper } from '../commun/requete';
 import { PrismaService } from '../prisma/prisma.service';
@@ -47,7 +48,9 @@ export class Sessions {
     if (!jeton || jeton.length > 200) return null;
     const s = await this.prisma.session.findUnique({
       where: { jeton: empreinte(jeton) },
-      include: { utilisateur: { include: { acces: { select: { societeId: true } } } } },
+      include: {
+        utilisateur: { include: { acces: { select: { societeId: true, droits: true } } } },
+      },
     });
     if (!s) return null;
     const maintenant = Date.now();
@@ -72,6 +75,15 @@ export class Sessions {
         principal: u.principal,
         lecture: estAdministrateur(u) ? false : u.lecture,
         societes: estSuper(u) ? null : u.acces.map((a) => a.societeId).sort(),
+        // seul un client est limité par son comptable
+        droits:
+          u.role === 'CLIENT'
+            ? Object.fromEntries(
+                u.acces
+                  .filter((a) => a.droits !== null)
+                  .map((a) => [a.societeId, lireDroits(a.droits)]),
+              )
+            : {},
       },
     };
   }

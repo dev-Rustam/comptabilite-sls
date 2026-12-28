@@ -689,6 +689,10 @@ export const messagesDepot = {
     `Factures : ${faits} / ${total} traitées · ${rattachees} rattachée${s(rattachees)} à la banque`,
   fini: (lues: number, total: number, rattachees: number): string =>
     `${lues} facture${s(lues)} lue${s(lues)} sur ${total} · ${rattachees} rattachée${s(rattachees)} à une ligne de banque`,
+  /** Pour un client : ce que devient la facture ensuite est l'affaire de son comptable. */
+  envoi: (faits: number, total: number): string => `Envoi : ${faits} / ${total}`,
+  envoyes: (n: number): string =>
+    n > 1 ? `${n} documents envoyés à ton comptable` : 'Document envoyé à ton comptable',
   rattachee: (date: string, libelle: string): string =>
     'Rattachée au paiement du ' + date + ' · ' + libelle,
   sansPaiement: 'Enregistré, mais aucun paiement correspondant',

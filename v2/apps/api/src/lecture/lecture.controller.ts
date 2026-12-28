@@ -1,20 +1,24 @@
 import {
+  type Droits,
   type LectureArticles,
   type LecturePiece,
   type OperationPdf,
   messagesImport,
   parsePdf,
+  permet,
 } from '@compta/engine';
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
+import { CompteConnecte, Droit, MesDroits, PeutFaire } from '../commun/decorateurs';
 import { ErreurApi, introuvable, invalide } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
+import type { Compte } from '../commun/requete';
 import { valider } from '../commun/validation';
 import { Configuration } from '../config/configuration';
 import { ID_FICHE } from '../dossier/dossier.service';
 import { lireCorps } from '../fichiers/fichiers.controller';
-import { MESSAGES_FICHIERS } from '../fichiers/fichiers.service';
+import { FichiersService, MESSAGES_FICHIERS } from '../fichiers/fichiers.service';
 import { ID_FICHIER, TAILLE_FICHIER_MAX, contenuConforme } from '../fichiers/signatures';
 import { Taches } from '../taches/taches';
 import type { LectureIa } from './ia';
@@ -55,7 +59,8 @@ function resultat<T>(r: Rendu<T>): T {
 /**
  * Lecture des justificatifs. Les lectures lentes (OCR, IA) passent par la file
  * de tâches `lecture` ; la garde d'accès a déjà vérifié le droit sur
- * `:societeId`, et chaque fichier doit appartenir à cette société.
+ * `:societeId`, et chaque fichier doit appartenir à cette société et être
+ * visible pour ce compte.
  */
 @Controller('societes/:societeId')
 export class LectureController {
@@ -64,23 +69,28 @@ export class LectureController {
     private readonly taches: Taches,
     private readonly configuration: Configuration,
     private readonly horloge: Horloge,
+    private readonly fichiers: FichiersService,
   ) {}
 
   /** L'IA est-elle réglée sur ce serveur, et avec quel modèle (comme `/api/ia` en v1). */
+  @Droit('verifie-sur-place')
   @Get('ia')
   ia(): { configure: boolean; modele: string } {
     return { configure: this.lecture.iaConfiguree, modele: this.configuration.iaModele };
   }
 
   /** Fait lire un fichier par l'IA et rend ce qu'elle a trouvé, sans rien enregistrer. */
+  @PeutFaire('ventes', 'justificatifs', 'achats')
   @Post('ia/lire')
   @HttpCode(200)
   async lireParIa(
     @Param('societeId') societeId: string,
     @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
   ): Promise<LectureIa> {
     const lu = schemaFichier.safeParse(corps);
     if (!lu.success) throw invalide('Fichier invalide');
+    await this.fichiers.exiger(societeId, lu.data.fileId, compte);
     return resultat(
       await this.taches.executer<Rendu<LectureIa>>(
         'lecture',
@@ -92,12 +102,15 @@ export class LectureController {
   }
 
   /** Le texte d'une photo ou d'un PDF scanné, lu par OCR (comme `/api/ocr/<fichier>` en v1). */
+  @Droit('verifie-sur-place')
   @Get('ocr/:fileId')
   async ocr(
     @Param('societeId') societeId: string,
     @Param('fileId') fileId: string,
+    @CompteConnecte() compte: Compte,
   ): Promise<{ text: string }> {
     if (!ID_FICHIER.test(fileId)) throw introuvable(MESSAGES_FICHIERS.introuvable);
+    await this.fichiers.exiger(societeId, fileId, compte);
     return resultat(
       await this.taches.executer<Rendu<{ text: string }>>(
         'lecture',
@@ -113,10 +126,16 @@ export class LectureController {
    * texte du PDF, OCR, IA) et rend ce qui a été lu, sans rien enregistrer.
    * Sert à l'import des factures de vente.
    */
+  @PeutFaire('ventes', 'justificatifs', 'achats')
   @Post('lecture')
   @HttpCode(200)
-  async lire(@Param('societeId') societeId: string, @Body() corps: unknown): Promise<LecturePiece> {
+  async lire(
+    @Param('societeId') societeId: string,
+    @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+  ): Promise<LecturePiece> {
     const { fichier } = valider(schemaLecture, corps, 'invalid_argument');
+    await this.fichiers.exiger(societeId, fichier.id, compte);
     return resultat(
       await this.taches.executer<Rendu<LecturePiece>>(
         'lecture',
@@ -131,13 +150,16 @@ export class LectureController {
    * Lit les articles d'une facture de vente ou d'achat déjà envoyée, pour les
    * ranger dans le stock : rien n'est enregistré, la personne vérifie d'abord.
    */
+  @PeutFaire('stock')
   @Post('articles/lire')
   @HttpCode(200)
   async lireArticles(
     @Param('societeId') societeId: string,
     @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
   ): Promise<LectureArticles> {
     const { fileId, ht, ttc } = valider(schemaArticles, corps, 'invalid_argument');
+    await this.fichiers.exiger(societeId, fileId, compte);
     return resultat(
       await this.taches.executer<Rendu<LectureArticles>>(
         'lecture',
@@ -152,13 +174,16 @@ export class LectureController {
    * Lit les statuts ou la dernière liasse, déjà envoyés, et rend ce qui a été
    * trouvé, à vérifier : rien n'est enregistré.
    */
+  @PeutFaire('societe')
   @Post('dossier-fiscal/lire')
   @HttpCode(200)
   async lireFiscal(
     @Param('societeId') societeId: string,
     @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
   ): Promise<LectureFiscale> {
     const { type, fileId } = valider(schemaFiscal, corps, 'invalid_argument');
+    await this.fichiers.exiger(societeId, fileId, compte);
     return resultat(
       await this.taches.executer<Rendu<LectureFiscale>>(
         'lecture',
@@ -173,13 +198,20 @@ export class LectureController {
    * Range un fichier déjà envoyé parmi les justificatifs, le lit et le rattache
    * à son paiement. Rend la fiche créée et le résultat de la lecture.
    */
+  @PeutFaire('justificatifs')
   @Post('justificatifs')
   @HttpCode(200)
   async deposer(
     @Param('societeId') societeId: string,
     @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+    @MesDroits() droits: Droits | null,
   ): Promise<{ id: string } & Partial<ResultatLecture>> {
     const { fichier, bankId } = valider(schemaDepot, corps, 'invalid_argument');
+    await this.fichiers.exiger(societeId, fichier.id, compte);
+    // sans la banque « à faire », on ne joint un ticket qu'à un paiement où il en manque un
+    if (bankId && !permet(droits, 'banque', 'faire'))
+      await this.lecture.exigerSansTicket(societeId, bankId);
     const id = await this.lecture.deposer(societeId, fichier, bankId ?? null);
     const r = resultat(
       await this.taches.executer<Rendu<ResultatLecture | null>>(
@@ -193,6 +225,7 @@ export class LectureController {
   }
 
   /** Les anciens justificatifs sont relus une fois avec la lecture actuelle (en tâche de fond). */
+  @Droit({ toutes: ['justificatifs', 'achats', 'banque'], niveau: 'faire' })
   @Post('justificatifs/relire-anciens')
   @HttpCode(200)
   async relireAnciens(
@@ -212,6 +245,7 @@ export class LectureController {
   }
 
   /** « Relire » : relit un justificatif et le rattache à son paiement s'il n'en avait pas. */
+  @Droit({ toutes: ['justificatifs', 'achats'], niveau: 'faire' })
   @Post('justificatifs/:pieceId/relire')
   @HttpCode(200)
   async relire(
@@ -235,6 +269,7 @@ export class LectureController {
    * Lit un relevé de banque en PDF et rend ses opérations, à vérifier avant
    * l'import. Le fichier n'est pas gardé.
    */
+  @PeutFaire('banque')
   @Post('banque/releve')
   @HttpCode(200)
   async releve(

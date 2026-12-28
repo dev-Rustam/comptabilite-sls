@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
-import { CompteConnecte, Contexte, Public } from '../commun/decorateurs';
+import { CompteConnecte, Contexte, PeutFaire, PeutVoir, Public } from '../commun/decorateurs';
 import { invalide } from '../commun/erreurs';
 import type { Compte, ContexteRequete } from '../commun/requete';
 import { valider } from '../commun/validation';
@@ -28,11 +28,13 @@ const decoder = (v: string | string[] | undefined): string => {
 export class LiensDepotController {
   constructor(private readonly depots: DepotsService) {}
 
+  @PeutVoir('justificatifs')
   @Get()
   lister(@Param('societeId') societeId: string): Promise<VueLien[]> {
     return this.depots.lister(societeId);
   }
 
+  @PeutFaire('justificatifs')
   @Post()
   @HttpCode(200)
   creer(
@@ -45,6 +47,7 @@ export class LiensDepotController {
     return this.depots.creer(societeId, personne, compte, origine);
   }
 
+  @PeutFaire('justificatifs')
   @Delete(':id')
   @HttpCode(200)
   async arreter(

@@ -100,15 +100,16 @@ export function BlocReglement({
   /** La fenêtre qui choisit les paiements. */
   fenetre: (fermer: () => void) => ReactNode;
 }) {
-  const { moi } = useDossier();
+  const { moi, peut } = useDossier();
+  const relie = !moi.lecture && peut('banque');
   const [ouverte, setOuverte] = useState(false);
   const etat = etiquetteReglement(R);
-  if (moi.lecture && !etat) return null;
+  if (!relie && !etat) return null;
   return (
     <div className="mb-4 text-sm" data-testid="paiement-relie">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Etiquette e={etat ?? { niveau: 'neutre', texte: 'À rapprocher' }} />
-        {!moi.lecture && (
+        {relie && (
           <Button size="sm" variant="outline" onClick={() => setOuverte(true)}>
             {!etat ? 'Chercher le paiement' : R.ecart > 0 ? 'Compléter' : 'Changer'}
           </Button>

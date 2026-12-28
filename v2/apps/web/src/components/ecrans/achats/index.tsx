@@ -34,7 +34,7 @@ import { DetailAchat } from './detail-achat';
 import { FormulaireAchat } from './formulaire-achat';
 
 function ListeDesAchats() {
-  const { societeId, d, y, q, valider } = useDossier();
+  const { societeId, moi, d, y, q, valider } = useDossier();
   const [ouvert, setOuvert] = useState<{ achat: Achat | null } | null>(null);
   const L = useMemo(() => listeAchats(d, y, q), [d, y, q]);
   const reglements = useMemo(
@@ -47,7 +47,7 @@ function ListeDesAchats() {
   return (
     <>
       <BarreTitre titre="Achats et imports">
-        <Button onClick={() => setOuvert({ achat: null })}>Nouvel achat</Button>
+        {!moi.lecture && <Button onClick={() => setOuvert({ achat: null })}>Nouvel achat</Button>}
       </BarreTitre>
       <ArticlesAjoutes genre="achats" />
       <BoiteDocuments
@@ -127,9 +127,11 @@ function ListeDesAchats() {
               ),
               <Etiquette key="r" e={rapproche} />,
               <Actions key="a">
-                <Button variant="outline" size="sm" onClick={() => setOuvert({ achat: a })}>
-                  Modifier
-                </Button>
+                {!moi.lecture && (
+                  <Button variant="outline" size="sm" onClick={() => setOuvert({ achat: a })}>
+                    Modifier
+                  </Button>
+                )}
               </Actions>,
             ],
           };

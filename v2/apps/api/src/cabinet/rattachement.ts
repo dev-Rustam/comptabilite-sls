@@ -1,3 +1,4 @@
+import { DROITS_DE_DEPART } from '@compta/engine';
 import { Prisma } from '@prisma/client';
 import { invalide } from '../commun/erreurs';
 
@@ -60,6 +61,44 @@ export async function rattacher(
     data: societes.map((societeId) => ({ societeId, comptableId })),
     skipDuplicates: true,
   });
+}
+
+/**
+ * Ouvre des sociétés à un client. Chez un comptable, il commence avec le profil de départ : son
+ * comptable ouvre le reste. Un accès qui existe déjà ne change pas.
+ */
+export async function ouvrirAuClient(
+  tx: Prisma.TransactionClient,
+  utilisateurId: string,
+  societes: readonly string[],
+): Promise<void> {
+  const suivies = new Set(
+    (
+      await tx.rattachement.findMany({
+        where: { societeId: { in: [...societes] } },
+        select: { societeId: true },
+      })
+    ).map((r) => r.societeId),
+  );
+  await tx.accesSociete.createMany({
+    data: societes.map((societeId) => ({
+      utilisateurId,
+      societeId,
+      ...(suivies.has(societeId) ? { droits: DROITS_DE_DEPART } : {}),
+    })),
+    skipDuplicates: true,
+  });
+}
+
+/**
+ * Une société qui n'a plus de comptable se débrouille seule : ses comptes ouvrent de nouveau tous
+ * les onglets. À appeler après tout ce qui peut retirer un comptable.
+ */
+export async function rouvrirSansComptable(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE "acces_societes" a SET "droits" = NULL
+    WHERE a."droits" IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM "rattachements" r WHERE r."societeId" = a."societeId")`;
 }
 
 /**

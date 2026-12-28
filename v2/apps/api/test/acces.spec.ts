@@ -1,4 +1,4 @@
-import type { Dossier } from '@compta/engine';
+import { type Dossier, type Droits, type Rubrique, lireDroits } from '@compta/engine';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ubl } from '../../../packages/engine/test/v1/factures-xml';
 import { Appli, MOT_DE_PASSE_COMPTE, type Visiteur } from './appli';
@@ -72,6 +72,7 @@ const SUPER_ADMIN = [
   'GET /administration/comptes/:id',
   'GET /administration/societes/:id',
   'PUT /administration/societes/:id/comptable',
+  'PUT /administration/societes/:id/acces/:compteId',
   'GET /administration/invitations',
   'POST /administration/invitations',
   'DELETE /administration/invitations/:id',
@@ -83,6 +84,7 @@ const CABINET = [
   'GET /cabinet',
   'GET /cabinet/clients/:societeId/etat',
   'POST /cabinet/clients',
+  'PUT /cabinet/clients/:societeId/acces/:compteId',
   'DELETE /cabinet/clients/:societeId/acces/:compteId',
   'POST /cabinet/invitations',
   'DELETE /cabinet/invitations/:id',
@@ -111,6 +113,7 @@ const LECTURE = [
   'GET /societes/:societeId/version',
   'GET /societes/:societeId/donnees/:collection',
   'GET /societes/:societeId/donnees/:collection/:id',
+  'GET /societes/:societeId/espace',
   'GET /societes/:societeId/calculs',
   'GET /societes/:societeId/calculs/:nom',
   'POST /societes/:societeId/calculs/bulletin',
@@ -154,6 +157,69 @@ const ECRITURE = [
   'DELETE /societes/:societeId/liens-depot/:id',
 ];
 
+/**
+ * Ce que chaque route demande à un client limité par son comptable : une de ces rubriques, à voir
+ * (lecture) ou à faire (écriture). Une route absente d'ici fait échouer le test.
+ */
+const SANS_RUBRIQUE = 'sans rubrique';
+const JAMAIS = 'jamais';
+const ROUTES_CLIENT: Record<string, Rubrique[] | typeof SANS_RUBRIQUE | typeof JAMAIS> = {
+  // elles répondent toujours, avec les seules données ouvertes
+  'GET /societes/:societeId/dossier': SANS_RUBRIQUE,
+  'GET /societes/:societeId/version': SANS_RUBRIQUE,
+  'GET /societes/:societeId/espace': SANS_RUBRIQUE,
+  'GET /societes/:societeId/calculs': SANS_RUBRIQUE,
+  'GET /societes/:societeId/exports': SANS_RUBRIQUE,
+  'GET /societes/:societeId/ia': SANS_RUBRIQUE,
+  'GET /societes/:societeId/donnees/:collection': SANS_RUBRIQUE,
+  // introuvable quand la rubrique est fermée
+  'GET /societes/:societeId/donnees/:collection/:id': ['ventes'],
+  'GET /societes/:societeId/historique/:collection/:id': ['justificatifs', 'resultat'],
+  'GET /societes/:societeId/ocr/:fileId': ['justificatifs', 'documents', 'societe'],
+  // (un calcul et un document de la comptabilité)
+  'GET /societes/:societeId/calculs/:nom': ['resultat'],
+  'GET /societes/:societeId/exports/:document': ['resultat'],
+  'POST /societes/:societeId/calculs/bulletin': JAMAIS,
+  'GET /societes/:societeId/factures/:id/pdf': ['ventes'],
+  'GET /societes/:societeId/devis/:id/pdf': ['ventes'],
+  'GET /societes/:societeId/bulletins/:id/pdf': ['bulletins'],
+  'GET /societes/:societeId/documents/archive': ['documents'],
+  'GET /societes/:societeId/qonto': ['banque', 'societe'],
+  'GET /societes/:societeId/liens-depot': ['justificatifs'],
+  // un corps vide est refusé avant même de regarder les autorisations (400) : vérifié dans `autorisations.spec.ts`
+  'POST /societes/:societeId/modifications': SANS_RUBRIQUE,
+  'PUT /societes/:societeId/reglages/:reglage': ['societe', 'ventes', 'banque', 'resultat'],
+  'POST /societes/:societeId/donnees/:collection': ['ventes'],
+  'PUT /societes/:societeId/donnees/:collection/:id': ['ventes'],
+  'PATCH /societes/:societeId/donnees/:collection/:id': ['ventes'],
+  'DELETE /societes/:societeId/donnees/:collection/:id': ['ventes'],
+  'POST /societes/:societeId/fichiers': [
+    'justificatifs',
+    'ventes',
+    'achats',
+    'banque',
+    'documents',
+    'societe',
+    'resultat',
+  ],
+  'POST /societes/:societeId/ia/lire': ['ventes', 'justificatifs', 'achats'],
+  'POST /societes/:societeId/lecture': ['ventes', 'justificatifs', 'achats'],
+  'POST /societes/:societeId/articles/lire': ['stock'],
+  'POST /societes/:societeId/dossier-fiscal/lire': ['societe'],
+  'POST /societes/:societeId/justificatifs': ['justificatifs'],
+  // il faut plusieurs rubriques à la fois : aucune ne suffit seule
+  'POST /societes/:societeId/justificatifs/relire-anciens': [],
+  'POST /societes/:societeId/justificatifs/:pieceId/relire': [],
+  'POST /societes/:societeId/banque/releve': ['banque'],
+  'POST /societes/:societeId/rapprocher': ['banque'],
+  'POST /societes/:societeId/qonto/synchroniser': ['banque'],
+  'PUT /societes/:societeId/qonto/cle': ['societe'],
+  'DELETE /societes/:societeId/qonto/cle': ['societe'],
+  'POST /societes/:societeId/qonto/tester': ['societe'],
+  'POST /societes/:societeId/liens-depot': ['justificatifs'],
+  'DELETE /societes/:societeId/liens-depot/:id': ['justificatifs'],
+};
+
 const ADMIN_TEST_B = 'administrateur test de B';
 const REFUS_SOCIETE = { error: 'forbidden', message: "Tu n'as pas accès à cette société" };
 const REFUS_LECTURE_SEULE = { error: 'read_only', message: 'Accès en lecture seule' };
@@ -186,7 +252,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
     route.chemin
       .replace(':societeId', societeId)
       // seuls les documents suivis ont un historique ; les clients n'en ont pas
-      .replace('historique/:collection', 'historique/pieces')
+      .replace('historique/:collection/:id', 'historique/pieces/piece-marquee')
       .replace(':collection', 'clients')
       .replace(':reglage', 'societe')
       .replace(':nom', 'tva')
@@ -415,7 +481,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
   it('un compte d’une autre société ne lit et n’écrit rien, sur aucune route d’une société', async () => {
     const avant = await etat();
     const visees = de([...LECTURE, ...ECRITURE]);
-    expect(visees.length).toBe(40);
+    expect(visees.length).toBe(41);
     for (const { nom, visiteur } of voisins) {
       for (const route of visees) {
         const r = await essai(visiteur, route, a);
@@ -626,6 +692,69 @@ describe('contrôle d’accès sur toutes les routes', () => {
         });
     }
     expect(await etat()).toEqual(avant);
+  });
+
+  it('un client limité par son comptable n’obtient que ce qui lui est ouvert, sur chaque route', async () => {
+    expect(Object.keys(ROUTES_CLIENT).sort()).toEqual([...LECTURE, ...ECRITURE].sort());
+    const identifiant = 'client-limite@exemple.test';
+    await appli.compte({ identifiant, role: 'client', societes: [a] });
+    const limite = await appli.visiteur('203.0.113.20').connecter(identifiant, MOT_DE_PASSE_COMPTE);
+    const autoriser = async (o: Partial<Droits>): Promise<void> => {
+      await appli.prisma.accesSociete.updateMany({
+        where: { societeId: a, utilisateur: { identifiant } },
+        data: { droits: lireDroits(o) },
+      });
+    };
+
+    // tout est fermé : rien ne s'écrit, et rien du dossier ne sort, à part le nom de la société
+    await autoriser({});
+    const avant = await etat();
+    for (const route of de([...LECTURE, ...ECRITURE])) {
+      const r = await essai(limite, route, a);
+      const texte = r.texte.replaceAll(new RegExp(`Soci\\S+ ${MARQUE}`, 'g'), '');
+      for (const secret of SECRETS) expect(texte, route.nom).not.toMatch(secret);
+      const libre = ROUTES_CLIENT[route.nom] === SANS_RUBRIQUE;
+      if (libre && LECTURE.includes(route.nom)) expect(r.statut, route.nom).toBe(200);
+      else expect([400, 403, 404], route.nom).toContain(r.statut);
+      if (r.statut === 403) expect((r.corps as { error: string }).error, route.nom).toBe('droits');
+    }
+    // le fichier du dossier, demandé par son numéro : introuvable
+    for (const suite of ['', '/lisible'])
+      await limite.get(`/fichiers/${fichierA}${suite}`).expect(404);
+    expect(await etat()).toEqual(avant);
+
+    // chaque rubrique, seule : elle ouvre ses routes, et pas celles des autres
+    const rubriques = Object.keys(lireDroits({})) as Rubrique[];
+    for (const rubrique of rubriques) {
+      for (const niveau of ['voir', 'faire'] as const) {
+        await autoriser({ [rubrique]: niveau });
+        for (const route of de(LECTURE)) {
+          const attendu = ROUTES_CLIENT[route.nom];
+          if (attendu === SANS_RUBRIQUE) continue;
+          const r = await essai(limite, route, a);
+          const ouverte = attendu !== JAMAIS && attendu?.includes(rubrique);
+          const nom = `${rubrique} à ${niveau} · ${route.nom}`;
+          if (ouverte) expect([200, 400], nom).toContain(r.statut);
+          else expect([403, 404], nom).toContain(r.statut);
+        }
+        // « voir » n'écrit jamais ; « faire » passe la garde (le corps vide est refusé ensuite)
+        for (const route of de(ECRITURE).filter((x) => x.methode !== 'delete')) {
+          const attendu = ROUTES_CLIENT[route.nom];
+          if (attendu === SANS_RUBRIQUE || route.nom.includes('synchroniser')) continue;
+          const ouverte = niveau === 'faire' && attendu !== JAMAIS && attendu?.includes(rubrique);
+          if (ouverte) continue;
+          const r = await essai(limite, route, a);
+          const nom = `${rubrique} à ${niveau} · ${route.nom}`;
+          expect({ nom, statut: r.statut, erreur: (r.corps as { error?: string }).error }).toEqual({
+            nom,
+            statut: 403,
+            erreur: 'droits',
+          });
+        }
+      }
+    }
+    expect(await etat()).toEqual(avant);
+    await appli.prisma.utilisateur.delete({ where: { identifiant } });
   });
 
   it('en lecture seule : tout se lit, rien ne s’écrit', async () => {

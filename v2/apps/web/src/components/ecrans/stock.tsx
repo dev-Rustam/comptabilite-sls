@@ -233,14 +233,16 @@ export function EcranStock({ chemin = [] }: { chemin?: readonly string[] }) {
 }
 
 function ToutLeStock() {
-  const { societeId, d } = useDossier();
+  const { societeId, moi, d } = useDossier();
   const [ouvert, setOuvert] = useState<{ produit: Produit | null } | null>(null);
   const E = useMemo(() => ecranStock(d), [d]);
 
   return (
     <section aria-label="Stock">
       <BarreTitre titre="Stock et marges">
-        <Button onClick={() => setOuvert({ produit: null })}>Nouveau produit</Button>
+        {!moi.lecture && (
+          <Button onClick={() => setOuvert({ produit: null })}>Nouveau produit</Button>
+        )}
       </BarreTitre>
       <p className="aide">
         Les entrées viennent de tes achats, les sorties de tes factures : leurs articles sont lus,
@@ -319,9 +321,11 @@ function ToutLeStock() {
                 sansCout ? <Badge>coût à renseigner</Badge> : undefined,
                 undefined,
                 <Actions key="a">
-                  <Button variant="outline" size="sm" onClick={() => setOuvert({ produit: m.p })}>
-                    Modifier
-                  </Button>
+                  {!moi.lecture && (
+                    <Button variant="outline" size="sm" onClick={() => setOuvert({ produit: m.p })}>
+                      Modifier
+                    </Button>
+                  )}
                 </Actions>,
               ],
             }))}

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { AutorisationsService } from './autorisations.service';
 import { CabinetController, InvitationController } from './cabinet.controller';
 import { CabinetService } from './cabinet.service';
 import { InvitationsService } from './invitations.service';
@@ -8,7 +9,7 @@ import { InvitationsService } from './invitations.service';
 @Module({
   imports: [AuthModule],
   controllers: [CabinetController, InvitationController],
-  providers: [CabinetService, InvitationsService],
-  exports: [InvitationsService],
+  providers: [AutorisationsService, CabinetService, InvitationsService],
+  exports: [AutorisationsService, InvitationsService],
 })
 export class CabinetModule {}

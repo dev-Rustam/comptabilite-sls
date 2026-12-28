@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
+import type { Droits } from '@compta/engine';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { nomDuCompte } from '../cabinet/rattachement';
 import { invalide } from '../commun/erreurs';
-import { type Compte, estSuper, peutVoir } from '../commun/requete';
+import { type Compte, droitsSur, estSuper, peutVoir } from '../commun/requete';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Identifiant de la société principale (celle de `db.json` en v1). */
@@ -18,6 +19,8 @@ export interface ResumeSociete {
   siret: string;
   /** Le nom de son comptable, si elle en a un. */
   comptable?: string;
+  /** Ce que ce compte peut y ouvrir, s'il est limité par son comptable. */
+  droits?: Droits;
 }
 
 type Client = PrismaService | Prisma.TransactionClient;
@@ -102,6 +105,11 @@ export class SocietesService {
 
   /** Les sociétés que ce compte peut ouvrir. */
   async visibles(compte: Compte): Promise<ResumeSociete[]> {
-    return (await this.toutes()).filter((s) => peutVoir(compte, s.id));
+    return (await this.toutes())
+      .filter((s) => peutVoir(compte, s.id))
+      .map((s) => {
+        const droits = droitsSur(compte, s.id);
+        return droits ? { ...s, droits } : s;
+      });
   }
 }

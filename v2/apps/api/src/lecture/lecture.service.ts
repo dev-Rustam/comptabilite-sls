@@ -16,6 +16,7 @@ import {
   type RepereMontants,
   apresDepot,
   apresRelecture,
+  bankJustified,
   completerStatuts,
   departDepuisIa,
   estRefus,
@@ -25,6 +26,7 @@ import {
   type DepotParLien,
   matchBank,
   messageRelues,
+  needsJustif,
   nouvellePiece,
   piecesARelire,
   rangeesDePage,
@@ -34,7 +36,7 @@ import {
   statutsIncomplets,
 } from '@compta/engine';
 import { Injectable, Logger } from '@nestjs/common';
-import { ErreurApi, introuvable } from '../commun/erreurs';
+import { ErreurApi, introuvable, invalide } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
 import { Reseau } from '../commun/reseau';
 import { Configuration } from '../config/configuration';
@@ -367,6 +369,14 @@ export class LectureService {
           }
         : {}),
     });
+  }
+
+  /** Refuse un paiement inconnu, ou qui a déjà son ticket. */
+  async exigerSansTicket(societeId: string, bankId: string): Promise<void> {
+    const { dossier: d } = await this.dossiers.lire(societeId);
+    const b = d.banque.find((x) => x.id === bankId);
+    if (!b || !needsJustif(b) || bankJustified(d, b))
+      throw invalide('Ce paiement a déjà son ticket, ou n’en a pas besoin.', 'paiement');
   }
 
   /**

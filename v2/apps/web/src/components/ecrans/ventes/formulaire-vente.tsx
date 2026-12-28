@@ -69,7 +69,7 @@ export function FormulaireVente({
   /** Depuis la page de la facture : où aller quand elle n'existe plus. */
   apresSuppression?: () => void;
 }) {
-  const { societeId, d, aujourdhui, valider, enregistrer } = useDossier();
+  const { societeId, d, aujourdhui, peut, valider, enregistrer } = useDossier();
   const dire = useMessage();
   const devis = genre === 'devis';
   const nouveau = !document;
@@ -99,9 +99,14 @@ export function FormulaireVente({
   const [nouveauModele, setNouveauModele] = useState(false);
 
   const total = invT({ lignes, taux: tva });
+  const S = useMemo(
+    () => (!document || devis ? null : suiteSuppression(d, document)),
+    [d, document, devis],
+  );
+  // supprimer une facture payée en banque défait un rapprochement : il faut avoir la banque
+  const rapprochee = !!S?.virements.length && !peut('banque');
   const avec = useMemo(() => {
-    if (!document || devis) return [];
-    const S = suiteSuppression(d, document);
+    if (!S) return [];
     return [
       ...(S.pieces.length ? ['son justificatif part aussi'] : []),
       ...(S.virements.length
@@ -112,7 +117,7 @@ export function FormulaireVente({
           ]
         : []),
     ];
-  }, [d, document, devis]);
+  }, [S]);
 
   const reconnaitre = (champs: ChampsClient, force: boolean): void => {
     const r = remplirClient(d, champs, force);
@@ -365,12 +370,18 @@ export function FormulaireVente({
             Prendre le modèle de facture actuel
           </ChampCase>
         )}
-        {avec.length > 0 && (
+        {rapprochee && (
+          <p className="aide">
+            Cette facture est reliée à son paiement en banque : pour la supprimer, demande à ton
+            comptable.
+          </p>
+        )}
+        {!rapprochee && avec.length > 0 && (
           <p className="aide" data-testid="suite-suppression">
             Si tu supprimes cette facture, {avec.join(' et ')}. Tu pourras la rajouter ensuite.
           </p>
         )}
-        <BoutonsFenetre droite={!nouveau && <BoutonSupprimer supprimer={effacer} />}>
+        <BoutonsFenetre droite={!nouveau && !rapprochee && <BoutonSupprimer supprimer={effacer} />}>
           <Button type="submit" disabled={envoi}>
             {titres.bouton}
           </Button>

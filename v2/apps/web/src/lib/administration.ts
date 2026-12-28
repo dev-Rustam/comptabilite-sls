@@ -1,3 +1,4 @@
+import type { Droits } from '@compta/engine';
 import type { NomRole, ResumeSociete } from './types';
 
 /** Un événement du journal des connexions. */
@@ -26,12 +27,20 @@ export interface FicheCompte {
 }
 
 /** Une société et les comptes qui la gèrent. */
-export interface FicheSociete extends Omit<ResumeSociete, 'comptable'> {
+export interface FicheSociete extends Omit<ResumeSociete, 'comptable' | 'droits'> {
   ville: string;
   cree: string;
   activite: string;
   active: boolean;
-  comptes: { id: string; login: string; nom: string; role: NomRole; lecture: boolean }[];
+  comptes: {
+    id: string;
+    login: string;
+    nom: string;
+    role: NomRole;
+    lecture: boolean;
+    /** Ce que son comptable lui a ouvert ; `null` : tout. */
+    droits: Droits | null;
+  }[];
   /** Son comptable : un seul à la fois. */
   comptable: { id: string; nom: string } | null;
 }

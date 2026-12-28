@@ -1,3 +1,5 @@
+import { type Droits, type Rubrique, ecranSimple, permet } from '@compta/engine';
+
 /** Le rôle d'un compte. L'administrateur test a toutes les fonctions, dans ses seules sociétés. */
 export type NomRole = 'superadmin' | 'admintest' | 'client' | 'comptable';
 
@@ -19,6 +21,8 @@ export interface ResumeSociete {
   siret: string;
   /** Le nom de son comptable, si elle en a un. */
   comptable?: string;
+  /** Ce que ce compte peut y ouvrir ; absent : tout. */
+  droits?: Droits;
 }
 
 /** Super administrateur ou administrateur test (l'API vérifie elle aussi, à chaque requête). */
@@ -44,7 +48,51 @@ export const ONGLETS = [
   ['societe', 'Société'],
 ] as const;
 
-export type Onglet = (typeof ONGLETS)[number][0];
+/**
+ * Un onglet, ou une page qui n'est pas un onglet du comptable : les bulletins à télécharger et le
+ * compte de la personne connectée.
+ */
+export type Onglet = (typeof ONGLETS)[number][0] | 'bulletins' | 'compte';
+
+/** La rubrique que le comptable ouvre ou ferme pour chaque onglet. La paie n'est jamais ouverte à un client. */
+const RUBRIQUE_ONGLET: Readonly<Record<string, Rubrique>> = {
+  '': 'accueil',
+  ventes: 'ventes',
+  achats: 'achats',
+  stock: 'stock',
+  banque: 'banque',
+  justificatifs: 'justificatifs',
+  bulletins: 'bulletins',
+  documents: 'documents',
+  tva: 'resultat',
+  resultat: 'resultat',
+  comptabilite: 'resultat',
+  societe: 'societe',
+};
+export const rubriqueOnglet = (onglet: string): Rubrique | undefined =>
+  Object.hasOwn(RUBRIQUE_ONGLET, onglet) ? RUBRIQUE_ONGLET[onglet] : undefined;
+
+/** Les quatre onglets de l'écran simple, toujours en premier. */
+const ONGLETS_SIMPLES: readonly (readonly [Onglet, string])[] = [
+  ['', 'Accueil'],
+  ['ventes', 'Factures et devis'],
+  ['justificatifs', 'Justificatifs'],
+  ['bulletins', 'Bulletins'],
+];
+
+/** Les onglets à montrer à ce compte : les douze, ou seulement ceux que son comptable lui a ouverts. */
+export function ongletsDuCompte(droits: Droits | null): readonly (readonly [Onglet, string])[] {
+  if (!droits) return ONGLETS;
+  const tous: readonly (readonly [Onglet, string])[] = ecranSimple(droits)
+    ? [...ONGLETS_SIMPLES, ...ONGLETS.filter(([o]) => !ONGLETS_SIMPLES.some(([s]) => s === o))]
+    : ONGLETS.map(([o, nom]) =>
+        o === 'social' ? (['bulletins', 'Bulletins'] as const) : [o, nom],
+      );
+  return tous.filter(([o]) => {
+    const r = rubriqueOnglet(o);
+    return !!r && permet(droits, r, 'voir');
+  });
+}
 
 /** Les pages qui ont leur propre adresse mais font partie d'un onglet : le schéma est dans Accueil. */
 const DANS_ONGLET: Readonly<Record<string, Onglet>> = { connexions: '' };

@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
 import {
   type Browser,
   type BrowserContext,
@@ -9,7 +12,7 @@ import {
   test as base,
   expect,
 } from '@playwright/test';
-import { ADRESSE_SITE, MOT_DE_PASSE_ADMIN } from './environnement';
+import { ADRESSE_SITE, ENVIRONNEMENT_API, MOT_DE_PASSE_ADMIN } from './environnement';
 
 /**
  * Une adresse réservée à la documentation (RFC 3849), différente à chaque fois :
@@ -32,6 +35,26 @@ function surveiller(page: Page, erreurs: string[]): void {
   });
 }
 
+/** Les sociétés ajoutées par `nouvelleSociete` et pas encore supprimées. */
+const ajoutees: string[] = [];
+const ASSEZ = 15;
+
+/**
+ * Un administrateur ne peut pas ajouter plus de 50 sociétés, et les parcours en ajoutent
+ * davantage : entre deux tests, celles des tests finis sont supprimées, par lots.
+ */
+async function oublierSocietes(): Promise<void> {
+  if (ajoutees.length < ASSEZ) return;
+  await promisify(execFile)(
+    process.execPath,
+    ['scripts/oublier-societes-parcours.mjs', ...ajoutees.splice(0)],
+    {
+      cwd: path.join(__dirname, '..', '..', '..', 'api'),
+      env: { ...process.env, ...ENVIRONNEMENT_API },
+    },
+  );
+}
+
 interface Outils {
   /** Erreurs de script et violations de la politique de sécurité relevées pendant le test. */
   erreursPage: string[];
@@ -51,6 +74,7 @@ export const test = base.extend<Outils>({
         erreurs,
         'la page ne doit produire ni erreur de script ni violation de sa politique de sécurité',
       ).toEqual([]);
+      await oublierSocietes();
     },
     { auto: true },
   ],
@@ -246,6 +270,7 @@ export async function nouvelleSociete(page: Page, nom: string): Promise<string> 
   const r = await appeler(page, '/api/compta/societes', { methode: 'POST', corps: { nom } });
   expect(r.statut, JSON.stringify(r.corps)).toBeLessThan(300);
   const { id } = r.corps as { id: string };
+  ajoutees.push(id);
   await page.goto(`/s/${id}`);
   await pret(page);
   return id;

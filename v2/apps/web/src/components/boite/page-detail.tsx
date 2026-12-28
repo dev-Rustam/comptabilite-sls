@@ -178,13 +178,14 @@ export function PageDetail({
   /** Contenu de l'onglet « Détails ». */
   children: ReactNode;
 }) {
-  const { moi } = useDossier();
+  const { moi, simple } = useDossier();
   const rangerIds = useRangement(collection);
   const ranger = (s: Parameters<typeof rangerIds>[1]): void => void rangerIds([id], s);
   const archive = suivi.etat === 'archive';
   const rangements = actionsRangement(ranger);
 
-  const boutons = !moi.lecture && (
+  // ranger un document (Prêt, Archivé…) est le travail du comptable
+  const boutons = !moi.lecture && !simple && (
     <>
       <Button variant="outline" size="sm" onClick={() => ranger(archive ? '' : 'archive')}>
         {archive ? 'Désarchiver' : 'Archiver'}
@@ -209,7 +210,10 @@ export function PageDetail({
           {boutons}
           {!moi.lecture && (
             <MenuActions
-              actions={[...actions, ...(archiveSeule ? rangements.slice(2) : rangements)]}
+              actions={[
+                ...actions,
+                ...(simple ? [] : archiveSeule ? rangements.slice(2) : rangements),
+              ]}
             />
           )}
         </div>
@@ -233,9 +237,9 @@ export function PageDetail({
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2.5">
         <h2 className="m-0 break-words">{titre}</h2>
-        <Etiquette e={etiquetteSuivi(suivi)} />
+        {!simple && <Etiquette e={etiquetteSuivi(suivi)} />}
       </div>
-      <Chaine collection={collection} id={id} />
+      {!simple && <Chaine collection={collection} id={id} />}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 max-[1100px]:grid-cols-1">
         <div>{apercu}</div>
         <Tabs.Root defaultValue="details">

@@ -29,6 +29,7 @@ import { FenetreAvoir } from '@/components/avoirs';
 import { useEffect, useMemo, useState } from 'react';
 import { BoiteDocuments } from '@/components/boite/boite-documents';
 import { PageBoite } from '@/components/boite/page-boite';
+import { TicketsClient } from '@/components/espace/tickets';
 import { Liste } from '@/components/liste';
 import { BoutonFichiers, BoutonSupprimer, Etiquette } from '@/components/outils';
 import { Badge } from '@/components/ui/badge';
@@ -42,12 +43,12 @@ import { FenetrePaiementsPiece } from '@/components/reglement';
 import { useDossier } from '@/lib/client/dossier';
 import { useTelechargement } from '@/lib/client/telechargement';
 import { adressePage } from '@/lib/types';
-import { cn } from '@/lib/utils';
 import { Controles } from './controles';
 import { ACCEPTE_JUSTIFICATIFS, useDepot } from './depot';
 import { DetailPiece } from './detail-piece';
 import { FenetrePiece } from './fenetre-piece';
 import { FenetreLienDepot } from './lien-depot';
+import { ZoneDepot } from './zone-depot';
 
 /** Le compte où va un justificatif : celui de son achat ou de son paiement (vide s'il n'est pas encore rangé). */
 function comptePiece(d: Dossier, p: Piece, aujourdhui: string): string {
@@ -315,7 +316,6 @@ function Deposees({ E, ia }: { E: EcranPieces; ia: boolean }) {
   const { moi } = useDossier();
   const [lien, setLien] = useState(false);
   const { enCours, deposer } = useDepot();
-  const [survol, setSurvol] = useState(false);
   return (
     <>
       <div className="border-border grid grid-cols-2 border max-[760px]:grid-cols-1">
@@ -341,52 +341,11 @@ function Deposees({ E, ia }: { E: EcranPieces; ia: boolean }) {
             {E.resume}
           </p>
         </div>
-        <label
-          className={cn(
-            'border-border text-muted-foreground m-4 grid cursor-pointer place-content-center justify-items-center gap-1.5 border-2 border-dashed p-7 text-center text-[15px]',
-            survol && 'border-foreground bg-muted',
-          )}
-          onDragEnter={(e) => {
-            e.preventDefault();
-            setSurvol(true);
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setSurvol(true);
-          }}
-          onDragLeave={(e) => {
-            e.preventDefault();
-            setSurvol(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setSurvol(false);
-            if (e.dataTransfer.files.length) void deposer([...e.dataTransfer.files]);
-          }}
-        >
-          <input
-            type="file"
-            hidden
-            multiple
-            data-testid="depot-justificatifs"
-            accept={ACCEPTE_JUSTIFICATIFS}
-            onChange={(e) => {
-              const F = [...(e.target.files ?? [])];
-              e.target.value = '';
-              if (F.length) void deposer(F);
-            }}
-          />
-          <b className="font-display text-foreground text-xl">
-            Dépose tes factures d&apos;achat ici
-          </b>
-          <span>
-            PDF, photos ou factures électroniques XML (UBL, CII, Factur-X), plusieurs à la fois, ou
-            clique pour les choisir
-          </span>
+        <ZoneDepot titre="Dépose tes factures d'achat ici" deposer={(F) => void deposer(F)}>
           <span className="aide mt-2 mb-0" data-testid="etat-lecture">
             {phraseLecture({ serveur: true, ia, enCours })}
           </span>
-        </label>
+        </ZoneDepot>
       </div>
       {!moi.lecture && (
         <p className="mt-3.5 mb-0 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
@@ -467,11 +426,17 @@ function SansFacture({ E }: { E: EcranPieces }) {
   );
 }
 
+/** Onglet Justificatifs : celui du comptable, ou l'écran simple d'un client. */
+export function EcranJustificatifs({ chemin }: { chemin: readonly string[] }) {
+  const { simple } = useDossier();
+  return simple ? <TicketsClient /> : <JustificatifsComplets chemin={chemin} />;
+}
+
 /**
- * Onglet Justificatifs : les factures déposées, les dépenses sans facture, ce
+ * Tous les justificatifs : les factures déposées, les dépenses sans facture, ce
  * qui ne concorde pas, les encaissements, et la page de chaque document.
  */
-export function EcranJustificatifs({ chemin }: { chemin: readonly string[] }) {
+function JustificatifsComplets({ chemin }: { chemin: readonly string[] }) {
   const { societeId, d, y, aujourdhui } = useDossier();
   const [ia, setIa] = useState(false);
   const [partie = '', id = ''] = chemin;

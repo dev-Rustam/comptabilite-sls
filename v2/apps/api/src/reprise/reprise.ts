@@ -1131,7 +1131,11 @@ export class Reprise {
         },
       });
       await tx.session.deleteMany({ where: { utilisateurId } });
-      await tx.accesSociete.deleteMany({ where: { utilisateurId } });
+      await tx.accesSociete.deleteMany({
+        where: { utilisateurId, societeId: { notIn: p.societes } },
+      });
+      if (donnees.role !== 'COMPTABLE')
+        await tx.rattachement.deleteMany({ where: { comptableId: utilisateurId } });
     } else {
       utilisateurId = (
         await tx.utilisateur.create({
@@ -1142,6 +1146,8 @@ export class Reprise {
     }
     await tx.accesSociete.createMany({
       data: p.societes.map((societeId) => ({ utilisateurId, societeId })),
+      // un accès déjà là garde les autorisations choisies par le comptable
+      skipDuplicates: true,
     });
     await this.remplacerCodes(tx, utilisateurId, v1.doubleAuth.codes);
     await this.noterCompte(tx, v1.identifiant, v1.empreinte, maintenant);

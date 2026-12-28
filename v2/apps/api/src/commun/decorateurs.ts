@@ -1,3 +1,4 @@
+import type { Droits, Niveau, Rubrique } from '@compta/engine';
 import { SetMetadata, createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { Compte, ContexteRequete, RequeteCompta } from './requete';
 
@@ -8,6 +9,7 @@ export const CLE_CABINET = 'compta:cabinet';
 export const CLE_COMPTE = 'compta:reglage-du-compte';
 export const CLE_SANS_DEBIT = 'compta:sans-debit';
 export const CLE_CALCUL = 'compta:calcul';
+export const CLE_DROIT = 'compta:droit';
 
 /** Route ouverte sans connexion (connexion, inscription, surveillance). */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_PUBLIC, true);
@@ -40,6 +42,30 @@ export const ReglageDuCompte = (): MethodDecorator & ClassDecorator =>
  */
 export const SansEcriture = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_CALCUL, true);
 
+/** Ce qu'une route d'une société demande à un compte limité par son comptable. */
+export type DroitDemande =
+  | { une: readonly Rubrique[]; niveau: Niveau }
+  | { toutes: readonly Rubrique[]; niveau: Niveau }
+  /** La route trie elle-même ce qu'elle rend ou ce qu'elle enregistre. */
+  | 'verifie-sur-place'
+  /** Jamais pour un compte limité. */
+  | 'jamais';
+
+/**
+ * L'autorisation demandée à un compte limité. Toute route d'une société doit en porter une : sans
+ * elle, la garde refuse. Un compte sans limite (comptable, entreprise seule) passe toujours.
+ */
+export const Droit = (droit: DroitDemande): MethodDecorator & ClassDecorator =>
+  SetMetadata(CLE_DROIT, droit);
+
+/** Voir au moins une de ces rubriques. */
+export const PeutVoir = (...une: Rubrique[]): MethodDecorator & ClassDecorator =>
+  Droit({ une, niveau: 'voir' });
+
+/** Avoir au moins une de ces rubriques « à faire ». */
+export const PeutFaire = (...une: Rubrique[]): MethodDecorator & ClassDecorator =>
+  Droit({ une, niveau: 'faire' });
+
 /** Route hors du compteur de requêtes (l'adresse de surveillance). */
 export const SansLimite = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_SANS_DEBIT, true);
 
@@ -49,6 +75,12 @@ export const CompteConnecte = createParamDecorator((_: unknown, ctx: ExecutionCo
   if (!compte) throw new Error('Route protégée appelée sans compte : la garde est mal réglée');
   return compte;
 });
+
+/** Les autorisations du compte sur la société de l'adresse ; `null` : il ouvre tout. */
+export const MesDroits = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext): Droits | null =>
+    ctx.switchToHttp().getRequest<RequeteCompta>().compta.droits,
+);
 
 /** L'adresse, le navigateur, le compte et la session de la requête. */
 export const Contexte = createParamDecorator(

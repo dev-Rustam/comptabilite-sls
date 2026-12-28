@@ -1,5 +1,7 @@
 import {
+  type DocumentExport,
   type Dossier,
+  type Rubrique,
   accueil,
   annualData,
   annualTotals,
@@ -136,6 +138,61 @@ export type NomCalcul = keyof typeof CALCULS;
 export const NOMS_CALCULS = Object.keys(CALCULS) as NomCalcul[];
 
 export const estCalcul = (nom: string): nom is NomCalcul => Object.hasOwn(CALCULS, nom);
+
+/**
+ * Les rubriques qu'un compte limité doit pouvoir ouvrir pour lire un calcul : toutes celles dont il
+ * montre les chiffres. Une liste vide : jamais (la paie de chacun reste au comptable).
+ */
+export const RUBRIQUES_CALCULS: Readonly<Record<NomCalcul, readonly Rubrique[]>> = {
+  accueil: ['accueil', 'resultat'],
+  factures: ['ventes'],
+  devis: ['ventes'],
+  clients: ['ventes'],
+  relances: ['ventes'],
+  encaissements: ['ventes', 'banque'],
+  achats: ['achats'],
+  stock: ['stock'],
+  banque: ['banque'],
+  justificatifs: ['justificatifs', 'achats', 'banque'],
+  controles: ['justificatifs', 'resultat'],
+  tva: ['resultat'],
+  ca3: ['resultat'],
+  'tva-annee': ['resultat'],
+  resultat: ['resultat'],
+  tresorerie: ['resultat'],
+  bilan: ['resultat'],
+  balance: ['resultat'],
+  journal: ['resultat'],
+  immobilisations: ['resultat'],
+  'fin-annee': ['resultat'],
+  'comptes-annuels': ['resultat'],
+  paie: [],
+  salaries: [],
+  social: [],
+  documents: ['documents'],
+  'avant-envoi': ['resultat'],
+};
+
+/** La rubrique qui ouvre chaque téléchargement ; aucune : jamais pour un compte limité. */
+export const RUBRIQUE_EXPORT: Readonly<Record<DocumentExport, Rubrique | null>> = {
+  comptes: 'resultat',
+  plaquette: 'resultat',
+  immos: 'resultat',
+  liasse: 'resultat',
+  bilan: 'resultat',
+  resultat: 'resultat',
+  balance: 'resultat',
+  gl: 'resultat',
+  journal: 'resultat',
+  fec: 'resultat',
+  tva: 'resultat',
+  ventes: 'ventes',
+  achats: 'achats',
+  banque: 'banque',
+  stock: 'stock',
+  paie: null,
+  registre: null,
+};
 
 /** Fait un calcul sur un dossier. */
 export const calculer = (nom: NomCalcul, d: Dossier, p: Periode): unknown =>

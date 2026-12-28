@@ -1,7 +1,7 @@
-import type { Collection, Dossier, Modification, Reglage } from '@compta/engine';
+import type { Collection, Dossier, Droits, Modification, Reglage } from '@compta/engine';
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
-import { CompteConnecte } from '../commun/decorateurs';
+import { CompteConnecte, Droit, MesDroits } from '../commun/decorateurs';
 import { introuvable } from '../commun/erreurs';
 import { type Compte, estAdministrateur } from '../commun/requete';
 import { valider } from '../commun/validation';
@@ -52,8 +52,9 @@ const schemaLot = z.object({
 });
 
 /** Qui écrit : le nom montré dans l'historique, et s'il peut corriger les champs définitifs. */
-const qui = (c: Compte): { auteur: string; administrateur: boolean } => ({
+const qui = (c: Compte): { auteur: string; identifiant: string; administrateur: boolean } => ({
   auteur: c.nom || c.identifiant,
+  identifiant: c.identifiant,
   administrateur: estAdministrateur(c),
 });
 
@@ -65,15 +66,22 @@ interface Ecrit {
 /**
  * Les données d'une société. La garde d'accès a déjà vérifié, pour chaque
  * requête, que le compte a le droit d'ouvrir `:societeId` (et d'y écrire).
+ *
+ * Un compte limité par son comptable ne lit que ce que montrent ses écrans
+ * (`lirePour`), et chaque modification est vérifiée une par une (`appliquer`).
  */
 @Controller('societes/:societeId')
+@Droit('verifie-sur-place')
 export class DossierController {
   constructor(private readonly dossiers: DossierService) {}
 
   /** Tout le dossier d'un coup (ce que `/api/all` rendait en v1). */
   @Get('dossier')
-  async dossier(@Param('societeId') societeId: string): Promise<{ version: number } & Dossier> {
-    const { version, dossier } = await this.dossiers.lire(societeId);
+  async dossier(
+    @Param('societeId') societeId: string,
+    @MesDroits() droits: Droits | null,
+  ): Promise<{ version: number } & Dossier> {
+    const { version, dossier } = await this.dossiers.lirePour(societeId, droits);
     return { version, ...dossier };
   }
 
@@ -90,12 +98,14 @@ export class DossierController {
     @Param('societeId') societeId: string,
     @Body() corps: unknown,
     @CompteConnecte() compte: Compte,
+    @MesDroits() droits: Droits | null,
   ): Promise<Ecrit & { ids: (string | null)[] }> {
     const { modifications, version } = valider(schemaLot, corps, INVALIDE);
     return {
       ok: true,
       ...(await this.dossiers.appliquer(societeId, modifications, {
         siVersion: version,
+        droits,
         ...qui(compte),
       })),
     };
@@ -107,13 +117,14 @@ export class DossierController {
     @Param('reglage') reglage: string,
     @Body() corps: unknown,
     @CompteConnecte() compte: Compte,
+    @MesDroits() droits: Droits | null,
   ): Promise<Ecrit> {
     const r: Reglage = valider(schemaReglage, reglage, INVALIDE);
     const donnees = valider(schemaFiche, corps, INVALIDE);
     const { version } = await this.dossiers.appliquer(
       societeId,
       [{ op: 'regler', reglage: r, donnees }],
-      qui(compte),
+      { droits, ...qui(compte) },
     );
     return { ok: true, version };
   }
@@ -122,9 +133,10 @@ export class DossierController {
   async liste(
     @Param('societeId') societeId: string,
     @Param('collection') collection: string,
+    @MesDroits() droits: Droits | null,
   ): Promise<unknown[]> {
     const c: Collection = valider(schemaCollection, collection, INVALIDE);
-    return (await this.dossiers.lire(societeId)).dossier[c];
+    return (await this.dossiers.lirePour(societeId, droits)).dossier[c];
   }
 
   @Get('donnees/:collection/:id')
@@ -132,9 +144,15 @@ export class DossierController {
     @Param('societeId') societeId: string,
     @Param('collection') collection: string,
     @Param('id') id: string,
+    @MesDroits() droits: Droits | null,
   ): Promise<Fiche> {
     const c: Collection = valider(schemaCollection, collection, INVALIDE);
-    const fiche = await this.dossiers.fiche(societeId, c, valider(schemaId, id, INVALIDE));
+    const fiche = await this.dossiers.fichePour(
+      societeId,
+      c,
+      valider(schemaId, id, INVALIDE),
+      droits,
+    );
     if (!fiche) throw introuvable();
     return { id, ...fiche };
   }
@@ -145,12 +163,13 @@ export class DossierController {
     @Param('societeId') societeId: string,
     @Param('collection') collection: string,
     @Param('id') id: string,
+    @MesDroits() droits: Droits | null,
   ): Promise<{ le: string; par: string; action: string }[]> {
-    return this.dossiers.historique(
-      societeId,
-      valider(schemaSuivie, collection, INVALIDE),
-      valider(schemaId, id, INVALIDE),
-    );
+    const c = valider(schemaSuivie, collection, INVALIDE);
+    const document = valider(schemaId, id, INVALIDE);
+    if (droits && !(await this.dossiers.fichePour(societeId, c, document, droits)))
+      throw introuvable();
+    return this.dossiers.historique(societeId, c, document);
   }
 
   /** Nouvelle fiche : l'identifiant est créé ici, dans le style de la v1. */
@@ -161,13 +180,14 @@ export class DossierController {
     @Param('collection') collection: string,
     @Body() corps: unknown,
     @CompteConnecte() compte: Compte,
+    @MesDroits() droits: Droits | null,
   ): Promise<Ecrit & { id: string }> {
     const c: Collection = valider(schemaCollection, collection, INVALIDE);
     const donnees = valider(schemaFiche, corps, INVALIDE);
     const { version, ids } = await this.dossiers.appliquer(
       societeId,
       [{ op: 'ajouter', collection: c, donnees }],
-      qui(compte),
+      { droits, ...qui(compte) },
     );
     return { ok: true, version, id: ids[0] as string };
   }
@@ -180,8 +200,9 @@ export class DossierController {
     @Param('id') id: string,
     @Body() corps: unknown,
     @CompteConnecte() compte: Compte,
+    @MesDroits() droits: Droits | null,
   ): Promise<Ecrit> {
-    return this.ecrire(societeId, compte, {
+    return this.ecrire(societeId, compte, droits, {
       op: 'remplacer',
       collection: valider(schemaCollection, collection, INVALIDE),
       id: valider(schemaId, id, INVALIDE),
@@ -197,8 +218,9 @@ export class DossierController {
     @Param('id') id: string,
     @Body() corps: unknown,
     @CompteConnecte() compte: Compte,
+    @MesDroits() droits: Droits | null,
   ): Promise<Ecrit> {
-    return this.ecrire(societeId, compte, {
+    return this.ecrire(societeId, compte, droits, {
       op: 'modifier',
       collection: valider(schemaCollection, collection, INVALIDE),
       id: valider(schemaId, id, INVALIDE),
@@ -212,16 +234,22 @@ export class DossierController {
     @Param('collection') collection: string,
     @Param('id') id: string,
     @CompteConnecte() compte: Compte,
+    @MesDroits() droits: Droits | null,
   ): Promise<Ecrit> {
-    return this.ecrire(societeId, compte, {
+    return this.ecrire(societeId, compte, droits, {
       op: 'supprimer',
       collection: valider(schemaCollection, collection, INVALIDE),
       id: valider(schemaId, id, INVALIDE),
     });
   }
 
-  private async ecrire(societeId: string, compte: Compte, m: Modification): Promise<Ecrit> {
-    const { version } = await this.dossiers.appliquer(societeId, [m], qui(compte));
+  private async ecrire(
+    societeId: string,
+    compte: Compte,
+    droits: Droits | null,
+    m: Modification,
+  ): Promise<Ecrit> {
+    const { version } = await this.dossiers.appliquer(societeId, [m], { droits, ...qui(compte) });
     return { ok: true, version };
   }
 }
