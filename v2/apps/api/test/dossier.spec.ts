@@ -35,6 +35,7 @@ describe('données d’une société', () => {
       ouv: {},
       soc: {},
       fiscal: {},
+      modeles: {},
     });
     expect((await admin.get(`/societes/${a}/version`)).body).toEqual({ version: 0 });
   });
@@ -389,7 +390,7 @@ describe('données d’une société', () => {
     await admin.put(`/societes/${id}/donnees/clients/c1`, { nom: 'Un' });
     expect(await lire()).toMatchObject({ version: 1, clients: [{ id: 'c1', nom: 'Un' }] });
     // le dossier lu est gardé dans Redis sous son numéro de version
-    expect(await appli.redis.client.exists(`compta:dossier:2:${id}:1`)).toBe(1);
+    expect(await appli.redis.client.exists(`compta:dossier:3:${id}:1`)).toBe(1);
     await admin.patch(`/societes/${id}/donnees/clients/c1`, { nom: 'Deux' });
     expect(await lire()).toMatchObject({ version: 2, clients: [{ id: 'c1', nom: 'Deux' }] });
     // sans Redis pour le cache, la lecture reste juste
