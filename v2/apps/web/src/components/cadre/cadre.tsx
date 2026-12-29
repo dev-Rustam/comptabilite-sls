@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { CompteurSupport } from '@/components/support/compteur';
 import { Badge } from '@/components/ui/badge';
 import { Vide } from '@/components/ui/card';
 import { Select } from '@/components/ui/input';
@@ -121,6 +122,7 @@ export function Cadre({ children }: { children: ReactNode }) {
               {moi.role === 'superadmin' && (
                 <Link href="/admin" className="mr-1.5 font-medium">
                   Super admin
+                  <CompteurSupport />
                 </Link>
               )}
               {estDuCabinet(moi) && (
@@ -207,7 +209,7 @@ export function Cadre({ children }: { children: ReactNode }) {
           </nav>
         </div>
       </header>
-      <main className="bande pt-6 pb-16">
+      <main className="bande pt-6 pb-20">
         <div className={page}>
           {moi.lecture && (
             <div className="text-muted-foreground mb-4 text-sm" data-testid="lecture-seule">

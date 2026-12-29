@@ -54,11 +54,15 @@ export const ENVIRONNEMENT_API: Record<string, string> = {
   COMPTA_INSCRIPTION: '1',
   COMPTA_2FA: '0',
   COMPTA_DATA: path.join(os.tmpdir(), 'ma-compta-parcours'),
-  // ni banque ni IA pendant les parcours, quoi que règle la machine
+  // ni banque, ni IA, ni mail pendant les parcours, quoi que règle la machine
   QONTO_LOGIN: '',
   QONTO_SECRET_KEY: '',
   ANTHROPIC_API_KEY: '',
   ANTHROPIC_MODEL: '',
+  COMPTA_MAIL_SERVEUR: '',
+  COMPTA_MAIL_PORT: '',
+  COMPTA_MAIL_ADRESSE: '',
+  COMPTA_MAIL_MOT_DE_PASSE: '',
 };
 
 /** Ce que reçoit le site lancé pour les parcours. */

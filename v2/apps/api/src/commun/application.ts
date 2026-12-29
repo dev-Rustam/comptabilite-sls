@@ -8,8 +8,11 @@ export const TAILLE_JSON = 512 * 1024;
 /** Taille maximale d'une demande de connexion ou d'inscription : 10 Ko, comme en v1. */
 export const TAILLE_JSON_PUBLIC = 10_000;
 
-/** Les routes qui reçoivent un fichier brut : dépôt d'un fichier, lecture d'un relevé de banque en PDF. */
-const DEPOT = /^\/societes\/[^/]+\/(fichiers|banque\/releve)\/?$/;
+/**
+ * Les routes qui reçoivent un fichier brut : dépôt d'un fichier, lecture d'un relevé de banque en
+ * PDF, capture jointe à un message du support.
+ */
+const DEPOT = /^\/(societes\/[^/]+\/(fichiers|banque\/releve)|support\/fichiers)\/?$/;
 
 /**
  * Réglages communs au serveur et aux tests : en-têtes de sécurité, taille des

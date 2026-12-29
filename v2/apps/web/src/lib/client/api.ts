@@ -1,3 +1,5 @@
+import type { JointVu } from '@/lib/support';
+
 /**
  * Appels du navigateur vers le site, qui relaie à l'API (`/api/compta/…`).
  * Le navigateur ne connaît ni l'adresse de l'API ni le jeton de la session.
@@ -159,9 +161,8 @@ export interface FichierEnvoye {
   sizeBytes: number;
 }
 
-/** Envoie un fichier dans une société (20 Mo au plus) ; l'API en vérifie le contenu. */
-export async function envoyerFichier(societeId: string, fichier: File): Promise<FichierEnvoye> {
-  const reponse = await requete(base(cheminSociete(societeId, '/fichiers')), {
+async function deposer<T>(chemin: string, fichier: File): Promise<T> {
+  const reponse = await requete(base(chemin), {
     method: 'POST',
     headers: {
       ...ENTETES_ECRITURE,
@@ -170,8 +171,20 @@ export async function envoyerFichier(societeId: string, fichier: File): Promise<
     },
     body: fichier,
   });
-  return (await reponse.json()) as FichierEnvoye;
+  return (await reponse.json()) as T;
 }
+
+/** Envoie un fichier dans une société (20 Mo au plus) ; l'API en vérifie le contenu. */
+export const envoyerFichier = (societeId: string, fichier: File): Promise<FichierEnvoye> =>
+  deposer(cheminSociete(societeId, '/fichiers'), fichier);
+
+/** Envoie une capture pour le support, avant le message qui la portera. */
+export const envoyerJoint = (fichier: File): Promise<JointVu> =>
+  deposer('/support/fichiers', fichier);
+
+/** Adresse d'une capture du support. */
+export const adresseJoint = (id: string): string =>
+  base('/support/fichiers/' + encodeURIComponent(id));
 
 /** Envoie des octets bruts à une route (relevé bancaire en PDF) et rend la réponse JSON. */
 export async function envoyerOctets<T>(chemin: string, fichier: Blob, type: string): Promise<T> {

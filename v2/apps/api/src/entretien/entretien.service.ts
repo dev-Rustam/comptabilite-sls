@@ -3,6 +3,7 @@ import { InvitationsService } from '../cabinet/invitations.service';
 import { DepotsService } from '../depots/depots.service';
 import { Journal } from '../securite/journal.service';
 import { Sessions } from '../securite/sessions.service';
+import { JointsService } from '../support/joints.service';
 import { Taches } from '../taches/taches';
 
 const UN_JOUR_MS = 24 * 3600e3;
@@ -16,6 +17,8 @@ export interface BilanMenage {
   liens: number;
   /** Invitations finies depuis un mois. */
   invitations: number;
+  /** Captures du support jamais envoyées, ou restées après la suppression d'un compte. */
+  captures: number;
 }
 
 /**
@@ -33,6 +36,7 @@ export class EntretienService implements OnApplicationBootstrap {
     private readonly journal: Journal,
     private readonly depots: DepotsService,
     private readonly invitations: InvitationsService,
+    private readonly joints: JointsService,
     private readonly taches: Taches,
   ) {}
 
@@ -50,10 +54,11 @@ export class EntretienService implements OnApplicationBootstrap {
       journal: await this.journal.purger(maintenant),
       liens: await this.depots.purger(maintenant),
       invitations: await this.invitations.purger(maintenant),
+      captures: await this.joints.purger(maintenant),
     };
-    if (bilan.sessions || bilan.journal || bilan.liens || bilan.invitations) {
+    if (Object.values(bilan).some((n) => n > 0)) {
       this.console.log(
-        `Ménage : ${bilan.sessions} session(s) expirée(s), ${bilan.journal} ligne(s) de journal, ${bilan.liens} lien(s) de dépôt et ${bilan.invitations} invitation(s) effacés`,
+        `Ménage : ${bilan.sessions} session(s) expirée(s), ${bilan.journal} ligne(s) de journal, ${bilan.liens} lien(s) de dépôt, ${bilan.invitations} invitation(s) et ${bilan.captures} capture(s) effacés`,
       );
     }
     return bilan;

@@ -14,6 +14,7 @@ import {
   CLE_DROIT,
   CLE_EN_REGARDANT,
   CLE_EQUIPE,
+  CLE_MEME_EN_LECTURE,
   CLE_PUBLIC,
   CLE_SANS_CODE,
   CLE_SANS_DEBIT,
@@ -137,7 +138,11 @@ export class GardeAcces implements CanActivate {
       requete.compta.droits = droitsSur(compte, societeId);
     }
 
-    if (ecriture && compte.lecture && !marque(CLE_COMPTE) && !marque(CLE_CALCUL)) {
+    if (
+      ecriture &&
+      compte.lecture &&
+      ![CLE_COMPTE, CLE_CALCUL, CLE_MEME_EN_LECTURE].some((cle) => marque(cle))
+    ) {
       throw new ErreurApi(403, 'read_only', MESSAGES.lectureSeule);
     }
     const { droits } = requete.compta;

@@ -20,6 +20,8 @@ export type TypeEvenement =
   | 'bulletin'
   /** Clé Qonto d'une société ajoutée ou retirée. */
   | 'qonto'
+  /** Réglages du support changés. */
+  | 'support'
   /** Reprise des données de la v1 (`scripts/import-v1.ts`). */
   | 'reprise';
 

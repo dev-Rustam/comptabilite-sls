@@ -58,6 +58,7 @@ L'API et le site s'en servent tous les deux.
 | Documents de la société   | `documents`, `societe`, `entreprise` (recherche par SIRET), `zip`     |
 | Téléchargements           | `exports` (CSV), `pdf/` (factures, bulletins, liasse, plaquette…)     |
 | Accueil                   | `accueil`                                                             |
+| Support                   | `support` (horaires, états, réponse automatique)                      |
 | Ce qu'il faut enregistrer | `modifications`                                                       |
 
 Trois principes :
@@ -152,6 +153,7 @@ moteur et lance les tâches de fond. Le site ne fait que lui parler.
 | Tableau de bord            | `/administration` (chiffres), `…/recherche`, `…/comptes/:id`, `…/comptes/:id/blocage`, `…/comptes/:id/code`, `…/societes/:id`, `…/invitations`, `…/equipe` (super administrateurs, et leur équipe pour les gestes confiés) |
 | Comptable et clients       | `/cabinet` (ses clients), `…/clients`, `…/clients/:id/etat`, `…/clients/:id/acces/:compte` (autorisations, blocage), `…/invitations` ; `/invitation` pour la personne invitée                                              |
 | Équipes                    | `/cabinet/equipe`, `…/invitations`, `…/:compte` (collaborateurs du comptable) ; `/societes/:id/sous-comptes`, `…/invitations`, `…/:compte` (gens de l'entreprise d'un client)                                              |
+| Support                    | `/support` (ses questions), `…/conversations`, `…/fichiers` ; `/administration/support` (toutes, pour qui répond), `…/:id`, `…/:id/messages`, `…/reglages`                                                                 |
 | Données d'une société      | `/societes/:id/dossier`, `…/modifications`, `…/donnees/:liste`, `…/reglages/:reglage`, `…/version`, `…/historique/:liste/:id`                                                                                              |
 | Écran simple d'un client   | `/societes/:id/espace` (sa TVA, ses factures à encaisser, ses tickets, ses bulletins)                                                                                                                                      |
 | Fichiers                   | `/societes/:id/fichiers` (dépôt), `/fichiers/:id` (lecture)                                                                                                                                                                |
@@ -179,7 +181,7 @@ Dans cet ordre, pour chaque requête (`src/commun/garde.ts`) :
    ou aux comptables ;
 6. la société demandée : il faut y avoir accès, sinon « Tu n'as pas accès à cette société »
    (même réponse si la société n'existe pas : on ne peut pas deviner lesquelles existent) ;
-7. pas d'écriture pour un compte en lecture seule ;
+7. pas d'écriture pour un compte en lecture seule, sauf un message au support ;
 8. la rubrique demandée, pour un compte limité (client, sous-compte, collaborateur) : elle doit être
    ouverte à voir, ou à faire (voir « Ce qu'un client peut ouvrir » et « Les équipes »).
 
@@ -216,6 +218,7 @@ Elles passent par BullMQ, dans Redis, et tournent dans le même programme que l'
 | `rapprochement` | rattache factures et paiements après chaque écriture, et toutes les heures                  |
 | `qonto`         | synchronise la banque de chaque société reliée, toutes les 30 minutes                       |
 | `entretien`     | chaque jour, efface les sessions expirées, les liens finis et le journal de plus de 12 mois |
+| `courrier`      | prévient par mail quand un message du support n'est pas lu au bout de deux minutes          |
 
 À l'arrêt du serveur, la tâche en cours va au bout avant que la base ne soit fermée.
 
@@ -747,6 +750,7 @@ lien, et coche ce qu'il lui confie.
 | Geste                      | Ce qu'il permet                                                    |
 | -------------------------- | ------------------------------------------------------------------ |
 | (aucun)                    | voir le tableau de bord, les profils des comptes et des sociétés   |
+| **Répondre au support**    | lire toutes les questions posées depuis « Aide », et y répondre    |
 | **Voir comme**             | regarder l'écran d'un comptable, d'un collaborateur ou d'un client |
 | **Inviter un comptable**   | créer et arrêter ces invitations                                   |
 | **Bloquer un compte**      | bloquer et débloquer un client, un comptable ou un collaborateur   |
@@ -756,6 +760,44 @@ Une personne de l'équipe voit vers le bas, jamais à côté ni au-dessus : ni l
 ni ceux de l'équipe. Elle n'ouvre pas de dossier avec son propre compte, ne change pas le comptable
 d'une société et n'invite personne dans l'équipe. Un droit retiré vaut tout de suite, même sur un écran
 déjà ouvert.
+
+### Le support (nouveau, absent de la v1)
+
+Un client, un comptable ou un collaborateur clique sur **Aide**, en bas à droite de chaque page. Il
+écrit, joint une capture (choisie ou collée) et retrouve ses anciens échanges. Un chiffre signale une
+réponse. Pour une question de comptabilité, l'écran le renvoie vers son comptable, par son nom.
+
+En face, l'onglet **Support** (`/admin/support`) est au super admin et à ceux de son équipe à qui il a
+confié « Répondre au support ». Trois listes :
+
+| Liste         | Ce qu'elle contient                                                                 |
+| ------------- | ----------------------------------------------------------------------------------- |
+| **À traiter** | quelqu'un attend une réponse, celui qui attend depuis le plus longtemps d'abord     |
+| **En cours**  | on lui a répondu                                                                    |
+| **Réglées**   | c'est fini ; un nouveau message de la personne remet la question dans « À traiter » |
+
+À côté des messages : qui écrit, sa société, la page où il était, et « Voir comme ».
+
+- **On ne répond pas à deux.** Qui répond le premier s'en occupe. Un autre doit « Prendre la main » avant
+  d'écrire, et l'API refuse une réponse partie au même instant.
+- **Rien ne se perd.** On ne peut pas régler une question si un message vient d'arriver sans avoir été vu.
+- **Chacun chez soi.** Une question n'appartient qu'au compte qui la pose : ni son comptable, ni ses
+  collègues ne la voient, captures comprises. Le client voit le nom de qui lui répond, jamais son
+  identifiant.
+- **Les horaires** se règlent dans « Réglages », à l'heure de Paris. En dehors, ou quand on coche « Je suis
+  absent », une réponse automatique part, une fois par demi-journée au plus.
+- **Les captures** sont rangées dans `/data/support`, à part des justificatifs. Images et PDF seulement.
+
+**Les mails.** Si un message n'est pas lu au bout de deux minutes, un mail part : à la personne qui s'en
+occupe, sinon aux adresses des réglages, sinon à ceux qui répondent et dont l'identifiant est une adresse.
+Le client est prévenu de la même façon quand on lui répond. Un seul mail par question tant qu'elle n'a
+pas été lue, avec un lien, et jamais le texte du message. La boîte qui envoie se règle avec les variables
+`COMPTA_MAIL_…` ([BASCULE.md](BASCULE.md) donne l'exemple d'OVH et de Gmail) ; sans elles, le chat marche,
+sans mail. Un mail qui ne part pas s'affiche en haut de l'onglet « Support ».
+
+Le lien d'un mail mène à `/ouvrir`, une page sans session qui repart vers la bonne : le cookie
+`SameSite=Strict` n'accompagne pas un clic venu d'un autre site. Elle n'accepte que deux destinations,
+« Aide » et une question de l'onglet « Support ».
 
 ### Le code à la connexion (double authentification)
 
@@ -913,32 +955,33 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
   les parcours ci-dessous. Tout test échoue aussi si la page a une erreur de script ou si la
   politique de contenu bloque quelque chose.
 
-| Fichier                   | Ce qui est joué                                                                                                                                                                                                         |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `connexion`               | renvoi à la connexion sans session, en-têtes de sécurité, mauvais mot de passe, cookie de session, déconnexion, écriture sans en-tête anti-CSRF refusée                                                                 |
-| `inscription`             | création de compte ; **un client ne lit jamais une autre société ni ses fichiers** ; l'administrateur voit le compte et retire l'accès                                                                                  |
-| `double-authentification` | activation (clé et QR code), connexion avec le code, codes de secours ; un comptable installe le code avant tout le reste, change de téléphone, puis le perd                                                            |
-| `sessions`                | « déconnecter tous mes autres appareils », changement de mot de passe, journal des connexions                                                                                                                           |
-| `ventes`                  | factures, numérotation, recherche, filtre, tri, PDF, paiement, devis transformé en facture                                                                                                                              |
-| `achats-stock`            | import hors UE : TVA autoliquidée (44566 / 4452), droits de douane dans le coût moyen pondéré, marge                                                                                                                    |
-| `banque-justificatifs`    | relevé importé sans doublon, encaissement retrouvé, classement dans le plan de comptes, facture PDF lue, rattachée à son paiement puis passée en achat                                                                  |
-| `social`                  | fiche de salarié et bulletin : **24 h à 12,31 € donnent un net de 233,03 €**, PDF, registre du personnel                                                                                                                |
-| `comptabilite`            | une vente retrouvée dans l'accueil, la TVA, la CA3, le résultat, le FEC (18 colonnes, équilibré), la balance, le bilan équilibré                                                                                        |
-| `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, Qonto connecté par un client (réponses inventées), relevé importé, une société par onglet du navigateur           |
-| `paiements-ventes`        | paiement choisi depuis la facture, reste à payer, compte client, un virement pour deux factures ; facture supprimée partout puis rajoutée                                                                               |
-| `stock-articles`          | articles d'une facture importée vérifiés puis rangés, achat avec port et outillage, « déjà vendu », page d'un produit, anciennes factures reprises, articles tapés à la main, écran de 390 px                           |
-| `avoirs-frais`            | avoir relié au virement conseillé, avoir qui annule sa facture, lien retiré ; note de frais au nom d'un salarié depuis « À vérifier », une autre tapée à la main, un virement qui rembourse les deux                    |
-| `lien-depot`              | lien de 24 h créé pour un salarié ; depuis un téléphone sans compte, un ticket payé par carte retrouve son paiement, un autre payé avec son argent devient une note à valider ; lien arrêté                             |
-| `connexions`              | schéma des connexions, un trait ouvert, opération sans facture complétée depuis sa page ; chaîne d'un achat et d'une vente jusqu'à la TVA, sur ordinateur et téléphone                                                  |
-| `modele-facture`          | créer son modèle (questions, aperçu, logo) puis une facture qui le suit ; importer une facture, ajuster le cadre du logo ; ancienne facture inchangée ; téléphone                                                       |
-| `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                                |
-| `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                                      |
-| `super-admin`             | compte super admin séparé, recherche (e-mail, nom, SIREN), profils reliés, `admin` devenu administrateur test et limité à ses sociétés, écran de 390 px                                                                 |
-| `autorisations`           | écran simple d'un client (facture, ticket manquant, bulletin), paie refusée par l'écran et par l'API ; son comptable passe d'« Essentiel » à « Suivi », « Sur mesure », « Autonome » ; téléphone                        |
-| `equipes`                 | un collaborateur « Paie » invité, sans client puis avec un seul ; un vendeur invité par le client, vu par le comptable, puis bloqué ; téléphone                                                                         |
-| `voir-comme`              | écran d'un client puis d'un comptable, enregistrement refusé, « Quitter », page restée ouverte, compte bloqué entre-temps ; une personne invitée dans l'équipe, un geste confié après l'autre, puis bloquée ; téléphone |
-| `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque                                                                                        |
-| `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone                                                                         |
+| Fichier                   | Ce qui est joué                                                                                                                                                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connexion`               | renvoi à la connexion sans session, en-têtes de sécurité, mauvais mot de passe, cookie de session, déconnexion, écriture sans en-tête anti-CSRF refusée                                                                           |
+| `inscription`             | création de compte ; **un client ne lit jamais une autre société ni ses fichiers** ; l'administrateur voit le compte et retire l'accès                                                                                            |
+| `double-authentification` | activation (clé et QR code), connexion avec le code, codes de secours ; un comptable installe le code avant tout le reste, change de téléphone, puis le perd                                                                      |
+| `sessions`                | « déconnecter tous mes autres appareils », changement de mot de passe, journal des connexions                                                                                                                                     |
+| `ventes`                  | factures, numérotation, recherche, filtre, tri, PDF, paiement, devis transformé en facture                                                                                                                                        |
+| `achats-stock`            | import hors UE : TVA autoliquidée (44566 / 4452), droits de douane dans le coût moyen pondéré, marge                                                                                                                              |
+| `banque-justificatifs`    | relevé importé sans doublon, encaissement retrouvé, classement dans le plan de comptes, facture PDF lue, rattachée à son paiement puis passée en achat                                                                            |
+| `social`                  | fiche de salarié et bulletin : **24 h à 12,31 € donnent un net de 233,03 €**, PDF, registre du personnel                                                                                                                          |
+| `comptabilite`            | une vente retrouvée dans l'accueil, la TVA, la CA3, le résultat, le FEC (18 colonnes, équilibré), la balance, le bilan équilibré                                                                                                  |
+| `societe`                 | fiche remplie par le SIRET, convention collective appliquée aux salariés, comptable en lecture seule, Qonto connecté par un client (réponses inventées), relevé importé, une société par onglet du navigateur                     |
+| `paiements-ventes`        | paiement choisi depuis la facture, reste à payer, compte client, un virement pour deux factures ; facture supprimée partout puis rajoutée                                                                                         |
+| `stock-articles`          | articles d'une facture importée vérifiés puis rangés, achat avec port et outillage, « déjà vendu », page d'un produit, anciennes factures reprises, articles tapés à la main, écran de 390 px                                     |
+| `avoirs-frais`            | avoir relié au virement conseillé, avoir qui annule sa facture, lien retiré ; note de frais au nom d'un salarié depuis « À vérifier », une autre tapée à la main, un virement qui rembourse les deux                              |
+| `lien-depot`              | lien de 24 h créé pour un salarié ; depuis un téléphone sans compte, un ticket payé par carte retrouve son paiement, un autre payé avec son argent devient une note à valider ; lien arrêté                                       |
+| `connexions`              | schéma des connexions, un trait ouvert, opération sans facture complétée depuis sa page ; chaîne d'un achat et d'une vente jusqu'à la TVA, sur ordinateur et téléphone                                                            |
+| `modele-facture`          | créer son modèle (questions, aperçu, logo) puis une facture qui le suit ; importer une facture, ajuster le cadre du logo ; ancienne facture inchangée ; téléphone                                                                 |
+| `documents`               | attestation, nouvelle version gardée, alerte avant expiration, archive zip, faux fichier Word refusé, XML en bac à sable                                                                                                          |
+| `telephone`               | écran de 390 px : les 12 onglets s'utilisent sans rien qui dépasse                                                                                                                                                                |
+| `super-admin`             | compte super admin séparé, recherche (e-mail, nom, SIREN), profils reliés, `admin` devenu administrateur test et limité à ses sociétés, écran de 390 px                                                                           |
+| `autorisations`           | écran simple d'un client (facture, ticket manquant, bulletin), paie refusée par l'écran et par l'API ; son comptable passe d'« Essentiel » à « Suivi », « Sur mesure », « Autonome » ; téléphone                                  |
+| `equipes`                 | un collaborateur « Paie » invité, sans client puis avec un seul ; un vendeur invité par le client, vu par le comptable, puis bloqué ; téléphone                                                                                   |
+| `voir-comme`              | écran d'un client puis d'un comptable, enregistrement refusé, « Quitter », page restée ouverte, compte bloqué entre-temps ; une personne invitée dans l'équipe, un geste confié après l'autre, puis bloquée ; téléphone           |
+| `support`                 | question avec capture depuis « Aide », réponse, « C'est réglé », réponse automatique, « Prendre la main », personne de l'équipe sans ce droit, « Voir comme » sans écrire, réglages, lien d'un mail avant la connexion, téléphone |
+| `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque                                                                                                  |
+| `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone                                                                                   |
 
 **Voir les écrans sans rien installer.** La visite garde une capture de chaque écran (une
 soixantaine d'images) et une page `index.html` pour les feuilleter. Dans GitHub : onglet

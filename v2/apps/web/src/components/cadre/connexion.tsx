@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Champ } from '@/components/ui/label';
 import { ErreurApi, appelSession } from '@/lib/client/api';
+import { suiteDeConnexion } from '@/lib/client/ouvrir';
 import { PageMenthe } from './page-menthe';
 
 const message = (e: unknown): string =>
@@ -16,7 +17,7 @@ const message = (e: unknown): string =>
 export function Connexion({
   inscription = false,
   titre = 'Ma compta',
-  suite = () => window.location.assign('/'),
+  suite = () => window.location.assign(suiteDeConnexion()),
   pied,
 }: {
   /** Proposer de créer un compte. */

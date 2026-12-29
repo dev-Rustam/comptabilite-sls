@@ -10,9 +10,10 @@ import { RedisService } from '../redis/redis.service';
  * - `lecture` : lecture des justificatifs (texte des PDF, OCR, IA) ;
  * - `rapprochement` : factures ↔ paiements, après chaque écriture et toutes les heures ;
  * - `qonto` : synchronisation de la banque toutes les 30 minutes ;
- * - `entretien` : ménage quotidien (sessions expirées, vieux journal).
+ * - `entretien` : ménage quotidien (sessions expirées, vieux journal) ;
+ * - `courrier` : mails du support, quand un message attend sans être lu.
  */
-export const FILES = ['lecture', 'rapprochement', 'qonto', 'entretien'] as const;
+export const FILES = ['lecture', 'rapprochement', 'qonto', 'entretien', 'courrier'] as const;
 export type NomFile = (typeof FILES)[number];
 
 /** Préfixe des clés de BullMQ dans Redis. */
@@ -58,8 +59,9 @@ export class Taches implements OnModuleDestroy {
     @InjectQueue('rapprochement') rapprochement: Queue,
     @InjectQueue('qonto') qonto: Queue,
     @InjectQueue('entretien') entretien: Queue,
+    @InjectQueue('courrier') courrier: Queue,
   ) {
-    this.files = { lecture, rapprochement, qonto, entretien };
+    this.files = { lecture, rapprochement, qonto, entretien, courrier };
     this.automatique = configuration.env.NODE_ENV !== 'test';
   }
 

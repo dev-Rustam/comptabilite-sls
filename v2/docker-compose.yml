@@ -137,6 +137,11 @@ services:
       QONTO_SECRET_KEY: ${QONTO_SECRET_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      # facultatif : la boîte mail qui prévient des messages du support (port 465 si rien n'est mis)
+      COMPTA_MAIL_SERVEUR: ${COMPTA_MAIL_SERVEUR:-}
+      COMPTA_MAIL_PORT: ${COMPTA_MAIL_PORT:-}
+      COMPTA_MAIL_ADRESSE: ${COMPTA_MAIL_ADRESSE:-}
+      COMPTA_MAIL_MOT_DE_PASSE: ${COMPTA_MAIL_MOT_DE_PASSE:-}
       # fichiers déposés : sur le volume, hors de l'image et hors du dossier web
       COMPTA_DATA: /data
       # fixé ici : Coolify donne les mêmes variables à tous les services, et une

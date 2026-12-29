@@ -28,6 +28,7 @@ const RELAYEES = new Set([
   'societes',
   'fichiers',
   'entreprise',
+  'support',
 ]);
 
 /** Un fichier fait 20 Mo au plus (limite de l'API) ; le reste est bien plus petit. */

@@ -34,6 +34,24 @@ export class Configuration {
     return this.env.ANTHROPIC_MODEL ?? MODELE_IA_PAR_DEFAUT;
   }
 
+  /** La boîte mail qui envoie les avis, ou `null` si elle n'est pas réglée en entier. */
+  get boiteMail(): { serveur: string; port: number; adresse: string; motDePasse: string } | null {
+    const {
+      COMPTA_MAIL_SERVEUR: serveur,
+      COMPTA_MAIL_PORT: port,
+      COMPTA_MAIL_ADRESSE: adresse,
+      COMPTA_MAIL_MOT_DE_PASSE: motDePasse,
+    } = this.env;
+    return serveur && adresse && motDePasse ? { serveur, port, adresse, motDePasse } : null;
+  }
+
+  /** Les variables de la boîte mail qui restent à remplir, pour le dire au super administrateur. */
+  get mailManquant(): string[] {
+    return (
+      ['COMPTA_MAIL_SERVEUR', 'COMPTA_MAIL_ADRESSE', 'COMPTA_MAIL_MOT_DE_PASSE'] as const
+    ).filter((nom) => !this.env[nom]);
+  }
+
   /** Dossier des données sur disque (monté sur un volume dans le conteneur). */
   get dossierDonnees(): string {
     return resolve(this.env.COMPTA_DATA ?? join(process.cwd(), 'data'));
@@ -42,6 +60,11 @@ export class Configuration {
   /** Dossier des fichiers déposés : même nom qu'en v1, pour la reprise des données. */
   get dossierFichiers(): string {
     return join(this.dossierDonnees, 'justificatifs');
+  }
+
+  /** Les captures jointes aux messages du support, à part des justificatifs. */
+  get dossierSupport(): string {
+    return join(this.dossierDonnees, 'support');
   }
 }
 
