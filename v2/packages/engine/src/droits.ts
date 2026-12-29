@@ -370,7 +370,7 @@ export function dossierVisible(d: Dossier, droits: Droits | null): Dossier {
 const champsCaches = (droits: Droits): (keyof ConfigSociete)[] => [
   ...(permet(droits, 'banque', 'voir') || permet(droits, 'resultat', 'voir')
     ? []
-    : (['soldeBanque', 'soldeDate', 'regles'] as const)),
+    : (['soldeBanque', 'soldeDate', 'regles', 'couleurs'] as const)),
   ...(permet(droits, 'societe', 'voir') || permet(droits, 'bulletins', 'faire')
     ? []
     : (['prevNc', 'prevCa', 'matricule'] as const)),
@@ -433,7 +433,7 @@ const ECRIRE_REGLAGE: Readonly<Record<Reglage, readonly Rubrique[]>> = {
 /** Les champs de la fiche de la société qu'une autre rubrique met à jour en passant : les compteurs, le solde… */
 const CHAMPS_SOCIETE: Partial<Record<Rubrique, readonly (keyof ConfigSociete)[]>> = {
   ventes: ['next', 'nextDevis'],
-  banque: ['soldeBanque', 'soldeDate', 'regles'],
+  banque: ['soldeBanque', 'soldeDate', 'regles', 'couleurs'],
   resultat: ['presentation', 'demande', 'dirigeant', 'creation'],
 };
 const champsPermis = (droits: Droits): (keyof ConfigSociete)[] =>

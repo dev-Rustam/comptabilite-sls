@@ -241,6 +241,16 @@ describe('ce qu’écrit un compte limité', () => {
       REFUS_DROITS.rien('societe'),
     );
     expect(ficheSocietePermise(null, reelle, envoyee)).toBe(envoyee);
+    // les couleurs du camembert se règlent avec la banque
+    const couleurs = { carburant: 'fixe' };
+    expect(
+      ficheSocietePermise(avec({ banque: 'faire' }), reelle, { ...envoyee, couleurs }),
+    ).toEqual({ ...reelle, couleurs });
+    expect(ficheSocietePermise(essentiel.droits, { ...reelle, couleurs }, envoyee)).toEqual({
+      ...reelle,
+      couleurs,
+      next: 5,
+    });
   });
 });
 

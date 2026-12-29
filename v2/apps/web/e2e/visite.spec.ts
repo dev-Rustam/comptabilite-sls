@@ -3,6 +3,7 @@ import { ONGLETS } from '../src/lib/types';
 import { ENTREPRISE_INVENTEE, connaitre } from './outils/annuaire';
 import { type PartieVisite, ecrireIndex, photographier, viderCaptures } from './outils/captures';
 import {
+  afficherMontants,
   annee,
   aujourdhui,
   aujourdhuiFr,
@@ -77,7 +78,7 @@ const PAGES: Readonly<Record<string, readonly string[]>> = {
  * noms dans la page). Une liste vide : seul le titre est attendu.
  */
 const BLOCS: Readonly<Record<string, readonly string[]>> = {
-  'Accueil · Résumé': ['tva-montant'],
+  'Accueil · Résumé': ['cashflow-parts', 'tva-montant'],
   'Accueil · Schéma des connexions': ['resume-connexions'],
   'Ventes · Factures': ['liste-factures'],
   'Ventes · Devis': ['liste-devis'],
@@ -372,6 +373,7 @@ async function parcourir(page: Page, dossier: PartieVisite, telephone: boolean):
       const titre = partie ? `${onglet} · ${partie}` : onglet;
       await ouvrirPartie(page, onglet, partie);
       await expect(page.getByRole('main').locator('h2, h3').first()).toBeVisible();
+      if (titre === 'Accueil · Résumé') await afficherMontants(page);
       const blocs = BLOCS[titre];
       expect(blocs, `la visite ne sait pas quoi attendre de l'écran « ${titre} »`).toBeDefined();
       for (const bloc of blocs ?? []) {

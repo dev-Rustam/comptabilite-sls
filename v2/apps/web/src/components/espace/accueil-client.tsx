@@ -1,8 +1,10 @@
 'use client';
 
-import { type GenreVente, eur } from '@compta/engine';
+import { type GenreVente, eur, voitCashflow } from '@compta/engine';
 import Link from 'next/link';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
+import { BLOC_CASHFLOW, BlocCashflow } from '@/components/accueil/cashflow';
+import { Discretion, Oeil, useBloc } from '@/components/accueil/discretion';
 import { ACCEPTE_JUSTIFICATIFS, useDepot } from '@/components/ecrans/justificatifs/depot';
 import { FormulaireVente } from '@/components/ecrans/ventes/formulaire-vente';
 import { BoutonFichiers } from '@/components/outils';
@@ -22,28 +24,51 @@ function Chiffre({
   valeur,
   note,
   onglet,
+  oeil,
 }: {
   libelle: string;
   valeur: string | number;
   note: string;
   onglet: Onglet;
+  /** L'œil qui cache le montant, posé à côté du lien. */
+  oeil?: ReactNode;
 }) {
   const { societeId } = useDossier();
   return (
-    <Link
-      href={adressePage(societeId, onglet)}
-      className="border-border hover:bg-muted focus-visible:outline-ring block border-r px-5 py-[18px] no-underline outline-none last:border-r-0 focus-visible:outline-[3px] focus-visible:outline-offset-[-3px] max-[760px]:border-r-0 max-[760px]:border-b max-[760px]:last:border-b-0"
-    >
-      <span className="text-muted-foreground block text-sm">{libelle}</span>
-      <span className="num block text-[28px] font-bold whitespace-nowrap">{valeur}</span>
-      <span className="text-muted-foreground block text-sm">{note}</span>
-    </Link>
+    <div className="border-border relative border-r last:border-r-0 max-[760px]:border-r-0 max-[760px]:border-b max-[760px]:last:border-b-0">
+      <Link
+        href={adressePage(societeId, onglet)}
+        className="hover:bg-muted focus-visible:outline-ring block h-full px-5 py-[18px] no-underline outline-none focus-visible:outline-[3px] focus-visible:outline-offset-[-3px]"
+      >
+        <span className="text-muted-foreground block pr-9 text-sm">{libelle}</span>
+        <span className="num block text-[28px] font-bold whitespace-nowrap">{valeur}</span>
+        <span className="text-muted-foreground block text-sm">{note}</span>
+      </Link>
+      {oeil && <div className="absolute top-4 right-4">{oeil}</div>}
+    </div>
+  );
+}
+
+const BLOCS = [BLOC_CASHFLOW, 'tva', 'encaisser', 'bulletins'] as const;
+
+export function AccueilClient() {
+  const { droits } = useDossier();
+  return (
+    <section aria-label="Accueil">
+      <Discretion blocs={BLOCS}>
+        {voitCashflow(droits) && <BlocCashflow />}
+        <Essentiel />
+      </Discretion>
+    </section>
   );
 }
 
 /** L'accueil d'un client : sa TVA, ses trois gestes de tous les jours, ce qu'on lui doit, ses tickets et ses bulletins. */
-export function AccueilClient() {
+function Essentiel() {
   const { societeId, peut } = useDossier();
+  const vueTva = useBloc('tva');
+  const vueEncaisser = useBloc('encaisser');
+  const vueBulletins = useBloc('bulletins');
   const { espace: E, erreur } = useEspace();
   const { enCours, deposer } = useDepot();
   const [ouvert, setOuvert] = useState<GenreVente | null>(null);
@@ -59,18 +84,21 @@ export function AccueilClient() {
   const deposes = peut('justificatifs');
 
   return (
-    <section aria-label="Accueil">
+    <>
       <div className="border-border grid grid-cols-2 border max-[760px]:grid-cols-1">
         {tva && (
           <div className="bg-accent text-accent-foreground p-7">
-            <div className="font-semibold" data-testid="tva-titre">
-              {tva.titre}
+            <div className="flex items-start gap-2">
+              <div className="grow font-semibold" data-testid="tva-titre">
+                {tva.titre}
+              </div>
+              <Oeil bloc="tva" nom="ta TVA" />
             </div>
             <div
               className="num text-[clamp(44px,6vw,76px)] font-bold whitespace-nowrap"
               data-testid="tva-montant"
             >
-              {eur(tva.montant)}
+              {vueTva.montre(eur(tva.montant))}
             </div>
             <p className="mt-1.5 mb-0 text-[15px]">{tva.echeance}</p>
           </div>
@@ -111,7 +139,7 @@ export function AccueilClient() {
           {encaisser && (
             <Chiffre
               libelle="Factures à encaisser"
-              valeur={eur(encaisser.montant)}
+              valeur={vueEncaisser.montre(eur(encaisser.montant))}
               note={
                 encaisser.nombre
                   ? nombre(encaisser.nombre, 'facture') +
@@ -119,6 +147,7 @@ export function AccueilClient() {
                   : 'Tout est payé'
               }
               onglet="ventes"
+              oeil={<Oeil bloc="encaisser" nom="les factures à encaisser" />}
             />
           )}
           {tickets && (
@@ -135,8 +164,11 @@ export function AccueilClient() {
       )}
       {!!bulletins?.length && (
         <div className="mt-7">
-          <h3>Derniers bulletins de paie</h3>
-          <ListeBulletins bulletins={bulletins.slice(0, DERNIERS)} />
+          <div className="flex items-start gap-2">
+            <h3 className="grow">Derniers bulletins de paie</h3>
+            <Oeil bloc="bulletins" nom="les derniers bulletins" />
+          </div>
+          <ListeBulletins bulletins={bulletins.slice(0, DERNIERS)} montre={vueBulletins.montre} />
           {bulletins.length > DERNIERS && (
             <p className="mt-3 mb-0">
               <Link href={adressePage(societeId, 'bulletins')}>
@@ -147,6 +179,6 @@ export function AccueilClient() {
         </div>
       )}
       {ouvert && <FormulaireVente document={null} genre={ouvert} fermer={() => setOuvert(null)} />}
-    </section>
+    </>
   );
 }

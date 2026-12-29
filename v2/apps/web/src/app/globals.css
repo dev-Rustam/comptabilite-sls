@@ -24,6 +24,11 @@
   --ring: #b8f5d0;
   /* barres « déductible » et « charges » des graphiques : l'encre à 28 % */
   --encre-pale: color-mix(in srgb, var(--foreground) 28%, transparent);
+  /* camembert de l'accueil : rouge, orange et vert restent distincts pour une personne daltonienne */
+  --cash-fixe: light-dark(#c4261d, #cf3a30);
+  --cash-flexible: light-dark(#f0920a, #db7f00);
+  --cash-surplus: light-dark(#0b7f45, #0d7d45);
+  --cash-aclasser: light-dark(#a3a3a3, #8a8a8a);
 }
 
 @theme inline {

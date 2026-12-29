@@ -553,6 +553,8 @@ export interface ConfigSociete {
   matricule?: string;
   /** Règles de classement écrites dans Banque (v2). */
   regles?: RegleBanque[];
+  /** Dépenses passées de rouge à orange, ou l'inverse, dans le camembert de l'accueil (v2). */
+  couleurs?: Record<string, string>;
   /** Prévoyance de la convention : [part salarié, part employeur] en % du brut. */
   prevNc?: number[] | null;
   prevCa?: number[] | null;

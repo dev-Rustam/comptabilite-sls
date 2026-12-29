@@ -12,6 +12,7 @@ export * from './avoirs';
 export * from './banque';
 export * from './banque-import';
 export * from './bilan';
+export * from './cashflow';
 export * from './comptes-annuels';
 export * from './comptes-tiers';
 export * from './connexions';

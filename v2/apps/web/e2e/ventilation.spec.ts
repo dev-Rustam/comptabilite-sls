@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import {
+  afficherMontants,
   aujourdhuiFr,
   connecter,
   creerFacture,
@@ -87,6 +88,7 @@ test('une facture de vente : sa page, sa ventilation, sa note, son rangement et 
   await boite(page, 'Archives').click();
   await expect(ligne).toContainText('Ventilé sur 2 comptes');
   await ouvrirOnglet(page, 'Accueil');
+  await afficherMontants(page);
   await expect(page.getByTestId('tva-montant')).toHaveText('216,00 €');
 
   // plusieurs documents à la fois, avec les cases à cocher
@@ -179,5 +181,6 @@ test('un justificatif et une opération bancaire se ventilent, avec leur TVA', a
 
   // la TVA du mois : 20 € collectés, 20 € déduits
   await ouvrirOnglet(page, 'Accueil');
+  await afficherMontants(page);
   await expect(page.getByTestId('tva-montant')).toHaveText('0,00 €');
 });

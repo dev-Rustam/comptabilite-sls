@@ -1,4 +1,5 @@
 import {
+  afficherMontants,
   annee,
   connecter,
   creerFacture,
@@ -40,6 +41,7 @@ test('TVA, résultat et comptabilité : une vente se retrouve partout, au centim
 
   // accueil : la TVA de la période
   await ouvrirOnglet(page, 'Accueil');
+  await afficherMontants(page);
   await expect(page.getByTestId('tva-montant')).toHaveText('60,20 €');
 
   // TVA : le mois, puis la déclaration CA3 de la période
