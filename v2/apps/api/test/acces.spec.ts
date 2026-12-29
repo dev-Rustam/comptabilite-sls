@@ -92,6 +92,15 @@ const SUPER_ADMIN = [
   'GET /administration/invitations',
   'POST /administration/invitations',
   'DELETE /administration/invitations/:id',
+  'GET /administration/support',
+  'GET /administration/support/nouveau',
+  'GET /administration/support/reglages',
+  'PUT /administration/support/reglages',
+  'POST /administration/support/reglages/essai',
+  'GET /administration/support/:id',
+  'POST /administration/support/:id/messages',
+  'PUT /administration/support/:id',
+  'POST /administration/support/:id/lu',
 ];
 /** Parmi elles, celles qu'une personne de son équipe ouvre quand tous les gestes lui sont confiés. */
 const EQUIPE_DU_SUPER = [
@@ -105,6 +114,12 @@ const EQUIPE_DU_SUPER = [
   'GET /administration/invitations',
   'POST /administration/invitations',
   'DELETE /administration/invitations/:id',
+  'GET /administration/support',
+  'GET /administration/support/nouveau',
+  'GET /administration/support/:id',
+  'POST /administration/support/:id/messages',
+  'PUT /administration/support/:id',
+  'POST /administration/support/:id/lu',
 ];
 /** Envoyées en POST mais sans rien enregistrer, et la sortie : seules permises pendant « Voir comme ». */
 const PERMISES_EN_REGARDANT = [
@@ -151,6 +166,15 @@ const CONNECTE = [
   'GET /fichiers/:id/lisible',
   // se servir d'une invitation avec son compte : vérifié dans `cabinet.spec.ts`
   'POST /invitation/accepter',
+  // une question au support n'appartient qu'à son auteur : vérifié dans `support.spec.ts`
+  'GET /support',
+  'GET /support/nouveau',
+  'POST /support/conversations',
+  'GET /support/conversations/:id',
+  'POST /support/conversations/:id/messages',
+  'POST /support/conversations/:id/lu',
+  'POST /support/fichiers',
+  'GET /support/fichiers/:id',
 ];
 /** Lecture d'une société (un calcul envoyé en POST n'enregistre rien). */
 const LECTURE = [

@@ -27,6 +27,7 @@
     "bullmq": "5.81.6",
     "ioredis": "5.11.1",
     "jspdf": "4.2.1",
+    "nodemailer": "11.4.1",
     "pdfjs-dist": "5.4.624",
     "prisma": "6.19.3",
     "reflect-metadata": "0.2.2",

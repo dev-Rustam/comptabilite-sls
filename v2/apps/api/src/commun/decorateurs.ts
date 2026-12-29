@@ -14,6 +14,7 @@ export const CLE_DROIT = 'compta:droit';
 export const CLE_AIDE = 'compta:aide';
 export const CLE_SANS_CODE = 'compta:sans-code';
 export const CLE_EN_REGARDANT = 'compta:en-regardant';
+export const CLE_MEME_EN_LECTURE = 'compta:meme-en-lecture';
 
 /** Route ouverte sans connexion (connexion, inscription, surveillance). */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_PUBLIC, true);
@@ -61,6 +62,13 @@ export const EnRegardant = (): MethodDecorator => SetMetadata(CLE_EN_REGARDANT, 
  * permise à un compte en lecture seule.
  */
 export const SansEcriture = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_CALCUL, true);
+
+/**
+ * Écriture permise à un compte en lecture seule, parce qu'elle ne touche à aucun dossier : écrire au
+ * support. Interdite pendant « Voir comme », comme les autres.
+ */
+export const MemeEnLecture = (): MethodDecorator & ClassDecorator =>
+  SetMetadata(CLE_MEME_EN_LECTURE, true);
 
 /** Ce qu'une route d'une société demande à un compte limité (client, sous-compte, collaborateur). */
 export type DroitDemande =

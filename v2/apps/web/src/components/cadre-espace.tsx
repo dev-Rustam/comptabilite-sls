@@ -21,13 +21,21 @@ export function CadreEspace({
   sous: ReactNode;
   /** Nom du menu, pour les lecteurs d'écran. */
   nom: string;
-  /** Adresse et titre de chaque page ; la première est allumée par défaut. */
-  pages: readonly (readonly [string, string])[];
+  /**
+   * Adresse et titre de chaque page, et ce qui s'affiche à côté du titre. La première est allumée
+   * par défaut.
+   */
+  pages: readonly (readonly [adresse: string, titre: string, repere?: ReactNode])[];
   children: ReactNode;
 }) {
   const chemin = usePathname();
   const dire = useMessage();
-  const courant = pages.some(([adresse]) => adresse === chemin) ? chemin : pages[0]?.[0];
+  // l'onglet le plus précis : « /admin/support/… » allume « Support », pas « /admin »
+  const courant =
+    pages
+      .map(([adresse]) => adresse)
+      .filter((adresse) => chemin === adresse || chemin.startsWith(adresse + '/'))
+      .sort((a, b) => b.length - a.length)[0] ?? pages[0]?.[0];
 
   const deconnecter = (): void => {
     appelSession('deconnexion')
@@ -57,7 +65,7 @@ export function CadreEspace({
             )}
           </div>
           <nav aria-label={nom} className="sans-barre mt-4 flex gap-1 overflow-x-auto">
-            {pages.map(([adresse, titre]) => (
+            {pages.map(([adresse, titre, repere]) => (
               <Link
                 key={adresse}
                 href={adresse}
@@ -70,12 +78,13 @@ export function CadreEspace({
                 )}
               >
                 {titre}
+                {repere}
               </Link>
             ))}
           </nav>
         </div>
       </header>
-      <main className="bande py-7">
+      <main className="bande pt-7 pb-20">
         <div className="page">{children}</div>
       </main>
     </>

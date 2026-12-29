@@ -26,6 +26,11 @@ export const LIMITES = {
   /** Liens de dépôt ou d'invitation faux ou éteints : 20 essais par adresse sur 15 minutes. */
   liensRates: 20,
   fenetreLiensRates: 15 * MINUTE,
+  /** Support, par compte et par heure : messages, nouvelles questions, captures jointes. */
+  messagesSupport: 60,
+  questionsSupport: 10,
+  jointsSupport: 20,
+  fenetreSupport: 60 * MINUTE,
 } as const;
 
 /** Ajoute 1 au compteur et lui donne sa durée de vie à sa création, d'un seul geste. */

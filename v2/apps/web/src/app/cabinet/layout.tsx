@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { BandeauVue } from '@/components/cadre/bandeau-vue';
 import { CadreEspace } from '@/components/cadre-espace';
+import { Aide } from '@/components/support/aide';
 import { Messages } from '@/components/ui/toast';
 import { ROLES } from '@/lib/administration';
 import { cabinet } from '@/lib/serveur/comptable';
@@ -29,6 +30,7 @@ export default async function PagesCabinet({ children }: { children: ReactNode }
       >
         {children}
       </CadreEspace>
+      <Aide moi={moi} />
     </Messages>
   );
 }

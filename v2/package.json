@@ -37,5 +37,8 @@
     "prettier-plugin-tailwindcss": "0.8.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0"
+  },
+  "overrides": {
+    "nodemailer": "11.4.1"
   }
 }

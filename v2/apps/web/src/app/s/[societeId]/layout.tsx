@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { BandeauVue } from '@/components/cadre/bandeau-vue';
 import { Cadre } from '@/components/cadre/cadre';
+import { Aide } from '@/components/support/aide';
 import { Messages } from '@/components/ui/toast';
 import { FournisseurDossier } from '@/lib/client/dossier';
 import { compteConnecte, exigerCompte } from '@/lib/serveur/session';
@@ -37,6 +38,7 @@ export default async function PagesSociete({
       <FournisseurDossier societeId={societeId} moi={moi}>
         <Cadre>{children}</Cadre>
       </FournisseurDossier>
+      <Aide moi={moi} />
     </Messages>
   );
 }

@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { CadreEspace } from '@/components/cadre-espace';
+import { CompteurSupport } from '@/components/support/compteur';
 import { ROLES } from '@/lib/administration';
-import type { Moi } from '@/lib/types';
+import { type Moi, peutAider } from '@/lib/types';
 
 const TABLEAU = ['/admin', 'Tableau de bord'] as const;
+const SUPPORT = ['/admin/support', 'Support', <CompteurSupport key="support" />] as const;
 const EQUIPE = ['/admin/equipe', 'Mon équipe'] as const;
 const SECURITE = ['/admin/securite', 'Sécurité de mon compte'] as const;
 
@@ -14,7 +16,12 @@ export function CadreAdmin({ moi, children }: { moi: Moi; children: ReactNode })
       moi={moi}
       nom="Pages du super admin"
       sous={`${ROLES[moi.role]} · ${moi.login}`}
-      pages={moi.role === 'superadmin' ? [TABLEAU, EQUIPE, SECURITE] : [TABLEAU, SECURITE]}
+      pages={[
+        TABLEAU,
+        ...(peutAider(moi, 'support') ? [SUPPORT] : []),
+        ...(moi.role === 'superadmin' ? [EQUIPE] : []),
+        SECURITE,
+      ]}
     >
       {children}
     </CadreEspace>

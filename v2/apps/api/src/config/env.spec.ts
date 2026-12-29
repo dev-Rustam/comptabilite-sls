@@ -49,6 +49,12 @@ describe('lecture de la configuration', () => {
     expect(env.COMPTA_2FA).toBe('1');
   });
 
+  it('la boîte mail : le port 465 par défaut, et un port mal écrit refusé', () => {
+    expect(lireEnv({ ...complet, COMPTA_MAIL_PORT: '' }).COMPTA_MAIL_PORT).toBe(465);
+    expect(lireEnv({ ...complet, COMPTA_MAIL_PORT: ' 587 ' }).COMPTA_MAIL_PORT).toBe(587);
+    expect(() => lireEnv({ ...complet, COMPTA_MAIL_PORT: 'ssl' })).toThrow(/COMPTA_MAIL_PORT/);
+  });
+
   it('refuse une adresse de base mal écrite sans afficher sa valeur', () => {
     let message = '';
     try {

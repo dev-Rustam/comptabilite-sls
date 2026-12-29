@@ -16,7 +16,7 @@ import { HSTS, enHttps, politiqueContenu } from './lib/securite/csp';
  */
 
 /** Pages ouvertes sans session. */
-const PUBLIQUES = new Set(['/connexion', '/inscription', '/depot', '/invitation']);
+const PUBLIQUES = new Set(['/connexion', '/inscription', '/depot', '/invitation', '/ouvrir']);
 
 async function sessionPresente(requete: NextRequest): Promise<boolean> {
   const contenu = await getToken({

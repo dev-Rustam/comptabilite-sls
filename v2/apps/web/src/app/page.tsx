@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { BandeauVue } from '@/components/cadre/bandeau-vue';
 import { SansSociete } from '@/components/cadre/sans-societe';
+import { Aide } from '@/components/support/aide';
 import { Messages } from '@/components/ui/toast';
 import { compteConnecte, exigerCompte } from '@/lib/serveur/session';
 import { estDuCabinet } from '@/lib/types';
@@ -22,6 +23,7 @@ export default async function Entree() {
     <Messages>
       <BandeauVue moi={moi} />
       <SansSociete moi={moi} />
+      <Aide moi={moi} />
     </Messages>
   );
 }

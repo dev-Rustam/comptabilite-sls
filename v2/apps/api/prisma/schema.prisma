@@ -80,15 +80,20 @@ model Utilisateur {
   cabinetId         String?
   droits            Json?
 
-  cabinet                Utilisateur?   @relation("Cabinet", fields: [cabinetId], references: [id], onDelete: SetNull)
-  collaborateurs         Utilisateur[]  @relation("Cabinet")
+  cabinet                Utilisateur?          @relation("Cabinet", fields: [cabinetId], references: [id], onDelete: SetNull)
+  collaborateurs         Utilisateur[]         @relation("Cabinet")
   codesSecours           CodeSecours[]
   sessions               Session[]
   acces                  AccesSociete[]
   /// Invitations envoyées par un comptable à ses clients et à ses collaborateurs.
   invitations            Invitation[]
   /// Invitations envoyées par un client aux gens de son entreprise.
-  invitationsSousComptes Invitation[]   @relation("SousCompte")
+  invitationsSousComptes Invitation[]          @relation("SousCompte")
+  /// Support : ses questions, et celles dont il s'occupe.
+  questions              ConversationSupport[] @relation("Auteur")
+  questionsPrises        ConversationSupport[] @relation("PrisePar")
+  messagesSupport        MessageSupport[]
+  jointsSupport          FichierSupport[]
 
   @@index([cabinetId])
   @@map("utilisateurs")
@@ -123,7 +128,7 @@ model Session {
   agent         String?
 
   /// « Voir comme » : la session de la personne qui regarde l'écran de `utilisateur`. Elle se ferme avec.
-  parentId      String?
+  parentId String?
 
   utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
   parent      Session?    @relation("VoirComme", fields: [parentId], references: [id], onDelete: Cascade)
@@ -232,6 +237,108 @@ model JournalSecurite {
   @@map("journal_securite")
 }
 
+// ───────────────────────── Support ─────────────────────────
+
+enum StatutSupport {
+  /// La personne attend une réponse.
+  A_TRAITER
+  /// On lui a répondu.
+  EN_COURS
+  REGLEE
+}
+
+/// Une question posée depuis « Aide » (v2). Elle appartient au compte qui la pose : ni les autres
+/// comptes de la société, ni son comptable ne la voient.
+model ConversationSupport {
+  id          String        @id @default(cuid())
+  auteurId    String
+  /// La société et la page ouvertes quand la question a été posée.
+  societeId   String?
+  page        String        @default("")
+  statut      StatutSupport @default(A_TRAITER)
+  /// Qui s'en occupe, au support.
+  prisParId   String?
+  creeLe      DateTime      @default(now())
+  /// Depuis quand la personne attend une réponse ; vide : elle n'attend rien.
+  attendLe    DateTime?
+  /// Date du dernier message, d'un côté ou de l'autre.
+  dernierLe   DateTime      @default(now())
+  /// Dernier message lu de chaque côté, et dernier mail envoyé pour prévenir.
+  luAuteur    DateTime?
+  luSupport   DateTime?
+  mailAuteur  DateTime?
+  mailSupport DateTime?
+
+  auteur   Utilisateur      @relation("Auteur", fields: [auteurId], references: [id], onDelete: Cascade)
+  prisPar  Utilisateur?     @relation("PrisePar", fields: [prisParId], references: [id], onDelete: SetNull)
+  societe  Societe?         @relation(fields: [societeId], references: [id], onDelete: SetNull)
+  messages MessageSupport[]
+
+  @@index([auteurId, dernierLe])
+  @@index([statut, dernierLe])
+  @@index([prisParId])
+  @@index([societeId])
+  @@map("conversations_support")
+}
+
+model MessageSupport {
+  id             String   @id @default(cuid())
+  conversationId String
+  /// Écrit par le support, ou par la personne qui pose la question.
+  duSupport      Boolean
+  /// Réponse automatique, quand personne n'est là.
+  automatique    Boolean  @default(false)
+  /// Vide pour une réponse automatique, ou si le compte a été supprimé.
+  auteurId       String?
+  texte          String
+  creeLe         DateTime @default(now())
+
+  conversation ConversationSupport @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  auteur       Utilisateur?        @relation(fields: [auteurId], references: [id], onDelete: SetNull)
+  joint        FichierSupport?
+
+  @@index([conversationId, creeLe])
+  @@index([auteurId])
+  @@map("messages_support")
+}
+
+/// Une capture ou un PDF joint à un message. Le contenu est sur disque, hors du dossier web, à part
+/// des justificatifs. Sans message : envoyé, mais pas encore utilisé.
+model FichierSupport {
+  /// 32 caractères hexadécimaux et l'extension.
+  id          String   @id
+  messageId   String?  @unique
+  deposeParId String?
+  nom         String
+  taille      Int
+  creeLe      DateTime @default(now())
+
+  message   MessageSupport? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  deposePar Utilisateur?    @relation(fields: [deposeParId], references: [id], onDelete: SetNull)
+
+  @@index([deposeParId])
+  @@map("fichiers_support")
+}
+
+/// Les réglages du support : une seule ligne, choisie par le super administrateur.
+model ReglagesSupport {
+  id       Int      @id @default(1)
+  /// Horaires de réponse (1 : lundi … 7 : dimanche), à l'heure de Paris.
+  jours    Int[]
+  de       String
+  a        String
+  /// Absent pour l'instant, quels que soient les horaires.
+  absent   Boolean  @default(false)
+  /// Sa phrase d'absence ; vide : celle du logiciel.
+  message  String   @default("")
+  /// Les adresses à prévenir ; vide : celles des super administrateurs.
+  adresses String[]
+  /// Adresse du site, pour les liens des mails.
+  site     String   @default("")
+
+  @@map("reglages_support")
+}
+
 // ───────────────────────── Société et réglages ─────────────────────────
 
 /// Une société et sa fiche (`config/societe` en v1).
@@ -313,6 +420,7 @@ model Societe {
   odinv        EcritureInventaire[]
   fichiers     Fichier[]
   historique   HistoriqueDocument[]
+  questions    ConversationSupport[]
 
   @@map("societes")
 }

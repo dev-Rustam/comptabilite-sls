@@ -7,6 +7,13 @@ export const nomDuCompte = (u: { nom: string; identifiant: string }): string =>
   u.nom.trim() || u.identifiant;
 
 /**
+ * Le nom qu'un client voit quand le support lui répond ; vide pour l'administrateur principal, dont
+ * le nom (« Administrateur ») ne dit rien : c'est alors « Support » qui s'affiche.
+ */
+export const nomPublic = (u: { nom: string; principal: boolean }): string =>
+  u.principal ? '' : u.nom.trim();
+
+/**
  * Verrouille des sociétés jusqu'à la fin de la transaction : deux demandes au même instant ne
  * donnent pas deux comptables à la même société.
  */

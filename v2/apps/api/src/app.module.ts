@@ -17,6 +17,7 @@ import { RapprochementModule } from './rapprochement/rapprochement.module';
 import { RedisModule } from './redis/redis.module';
 import { SanteModule } from './sante/sante.module';
 import { SecuriteModule } from './securite/securite.module';
+import { SupportModule } from './support/support.module';
 import { TachesModule } from './taches/taches.module';
 
 @Module({
@@ -39,6 +40,7 @@ import { TachesModule } from './taches/taches.module';
     RapprochementModule,
     QontoModule,
     DepotsModule,
+    SupportModule,
     EntretienModule,
   ],
 })

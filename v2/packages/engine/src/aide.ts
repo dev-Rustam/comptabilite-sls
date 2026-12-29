@@ -3,11 +3,15 @@
  * est permis ou non. Tous voient le tableau de bord et les profils ; aucun n'ouvre un dossier, ne
  * crée de super administrateur, ni ne change le comptable d'une société.
  */
-export const GESTES_AIDE = ['voirComme', 'inviter', 'bloquer', 'journal'] as const;
+export const GESTES_AIDE = ['support', 'voirComme', 'inviter', 'bloquer', 'journal'] as const;
 export type GesteAide = (typeof GESTES_AIDE)[number];
 export type DroitsAide = Readonly<Record<GesteAide, boolean>>;
 
 export const TEXTES_AIDE: Readonly<Record<GesteAide, { nom: string; aide: string }>> = {
+  support: {
+    nom: 'Répondre au support',
+    aide: 'Lire les messages des clients et des comptables, et leur répondre.',
+  },
   voirComme: {
     nom: 'Voir comme',
     aide: 'Regarder l’écran d’un comptable, d’un collaborateur ou d’un client, sans rien modifier.',

@@ -32,7 +32,17 @@ export function lireCorps(requete: Request, limite: number): Promise<Buffer> {
   });
 }
 
-function envoyer(reponse: Response, { flux, entetes }: FichierServi): StreamableFile {
+/** Le nom annoncé par l'en-tête `X-Filename`. Mal encodé, il est refusé plus loin pour son extension. */
+export function nomAnnonce(requete: Request): string {
+  try {
+    return decodeURIComponent(String(requete.headers['x-filename'] ?? '') || 'fichier');
+  } catch {
+    return 'fichier';
+  }
+}
+
+/** Envoie un fichier avec ses en-têtes. */
+export function envoyer(reponse: Response, { flux, entetes }: FichierServi): StreamableFile {
   for (const [nom, valeur] of Object.entries(entetes)) reponse.setHeader(nom, valeur);
   // la politique « rien ne se charge » de l'API ne vaut pas pour un PDF affiché
   if (!entetes['Content-Security-Policy']) reponse.removeHeader('Content-Security-Policy');
@@ -67,12 +77,7 @@ export class FichiersController {
     @Req() requete: Request,
     @CompteConnecte() compte: Compte,
   ): Promise<FichierDepose> {
-    let nom = 'fichier';
-    try {
-      nom = decodeURIComponent(String(requete.headers['x-filename'] ?? '') || 'fichier');
-    } catch {
-      // nom mal encodé : il sera refusé pour son extension
-    }
+    const nom = nomAnnonce(requete);
     // l'extension est contrôlée avant de lire quoi que ce soit
     this.fichiers.extensionAcceptee(nom);
     const contenu = await lireCorps(requete, TAILLE_FICHIER_MAX);

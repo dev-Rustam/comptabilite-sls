@@ -23,6 +23,7 @@ export * from './depot-lien';
 export * from './documents';
 export * from './dossier-fiscal';
 export * from './aide';
+export * from './support';
 export * from './droits';
 export * from './dsn';
 export * from './ecritures';

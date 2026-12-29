@@ -65,15 +65,16 @@ La v2 a donc **sa propre base PostgreSQL et son propre Redis**. Elle ne partage 
 Page **Environment Variables**. Coolify y a déjà créé les variables que la v2 attend. Les trois
 premières du tableau sont obligatoires : Coolify refuse de déployer tant qu'elles sont vides.
 
-| Nom                               | Valeur                                                                                                                                                                                                                                    |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`               | Le mot de passe de la base : une trentaine de lettres et de chiffres au hasard, sans autre signe. Tu n'auras jamais à le taper.                                                                                                           |
-| `AUTH_SECRET`                     | Le secret de l'application : au moins 32 caractères au hasard. **Ne le change plus jamais ensuite** : il protège les connexions, la double authentification et les clés Qonto.                                                            |
-| `COMPTA_PASSWORD`                 | Le mot de passe de l'administrateur principal, 10 caractères au moins. Mets le même que dans la v1 : tu n'en auras qu'un à retenir.                                                                                                       |
-| `COMPTA_2FA`                      | Coolify propose `0`. Mets `1` si la v1 a `COMPTA_2FA=1`, ou pour demander un code du téléphone à la connexion. Il est alors obligatoire pour toi, ton équipe, les comptables et leurs collaborateurs : garde ton téléphone à côté de toi. |
-| `COMPTA_INSCRIPTION`              | Coolify propose `1`. Mets `0` si la v1 a `COMPTA_INSCRIPTION=0` (création de compte fermée).                                                                                                                                              |
-| `ANTHROPIC_API_KEY`               | La même que dans la v1 si tu utilises la lecture par l'IA (et `ANTHROPIC_MODEL` si la v1 l'a). Sinon, laisse vide.                                                                                                                        |
-| `QONTO_LOGIN`, `QONTO_SECRET_KEY` | **Laisse vide pour l'instant.** Tu les mettras le jour de la bascule.                                                                                                                                                                     |
+| Nom                                                                      | Valeur                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`                                                      | Le mot de passe de la base : une trentaine de lettres et de chiffres au hasard, sans autre signe. Tu n'auras jamais à le taper.                                                                                                           |
+| `AUTH_SECRET`                                                            | Le secret de l'application : au moins 32 caractères au hasard. **Ne le change plus jamais ensuite** : il protège les connexions, la double authentification et les clés Qonto.                                                            |
+| `COMPTA_PASSWORD`                                                        | Le mot de passe de l'administrateur principal, 10 caractères au moins. Mets le même que dans la v1 : tu n'en auras qu'un à retenir.                                                                                                       |
+| `COMPTA_2FA`                                                             | Coolify propose `0`. Mets `1` si la v1 a `COMPTA_2FA=1`, ou pour demander un code du téléphone à la connexion. Il est alors obligatoire pour toi, ton équipe, les comptables et leurs collaborateurs : garde ton téléphone à côté de toi. |
+| `COMPTA_INSCRIPTION`                                                     | Coolify propose `1`. Mets `0` si la v1 a `COMPTA_INSCRIPTION=0` (création de compte fermée).                                                                                                                                              |
+| `ANTHROPIC_API_KEY`                                                      | La même que dans la v1 si tu utilises la lecture par l'IA (et `ANTHROPIC_MODEL` si la v1 l'a). Sinon, laisse vide.                                                                                                                        |
+| `QONTO_LOGIN`, `QONTO_SECRET_KEY`                                        | **Laisse vide pour l'instant.** Tu les mettras le jour de la bascule.                                                                                                                                                                     |
+| `COMPTA_MAIL_SERVEUR`, `COMPTA_MAIL_ADRESSE`, `COMPTA_MAIL_MOT_DE_PASSE` | Facultatif : la boîte mail qui te prévient quand on t'écrit dans « Support ». Voir [Être prévenu par mail](#être-prévenu-par-mail).                                                                                                       |
 
 Pour fabriquer les deux premières valeurs, tape sur le VPS `openssl rand -hex 24` (mot de passe
 de la base), puis `openssl rand -base64 32` (secret de l'application), et copie ce qui s'affiche.
@@ -499,6 +500,22 @@ Pour repartir d'une copie automatique, sors-la d'abord de son volume, puis utili
 docker cp "$COPIES":/sauvegardes/compta-2027-01-15.sql.gz ~/copies-compta/
 COPIE_BASE=~/copies-compta/compta-2027-01-15.sql.gz
 ```
+
+## Être prévenu par mail
+
+Quand un client ou un comptable t'écrit par le bouton « Aide » et que tu n'as pas lu son message au
+bout de deux minutes, la v2 peut t'envoyer un mail. Il lui faut une boîte mail pour l'envoyer. Dans
+Coolify, page **Environment Variables**, remplis :
+
+| Nom                        | Chez OVH                         | Chez Gmail                                                                                                    |
+| -------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `COMPTA_MAIL_SERVEUR`      | `ssl0.ovh.net`                   | `smtp.gmail.com`                                                                                              |
+| `COMPTA_MAIL_ADRESSE`      | l'adresse de la boîte, en entier | ton adresse Gmail                                                                                             |
+| `COMPTA_MAIL_MOT_DE_PASSE` | le mot de passe de cette boîte   | un « mot de passe d'application » (compte Google, une fois la validation en deux étapes activée), pas le tien |
+
+Laisse `COMPTA_MAIL_PORT` vide : c'est 465, le bon pour ces deux-là. Redéploie, puis dans la v2 :
+**Super admin**, **Support**, **Réglages**. Mets l'adresse à prévenir et clique sur « Enregistrer et
+envoyer un mail d'essai ». S'il ne part pas, l'écran dit ce qu'il faut corriger.
 
 ## Mettre à jour la v2 plus tard
 
