@@ -19,7 +19,14 @@ const nomPdf = (b: BulletinClient): string =>
   `bulletin ${b.mois} ${b.salarie}`.toLowerCase().trim().replace(/\s+/g, '-') + '.pdf';
 
 /** Les bulletins de paie, à voir et à télécharger. */
-export function ListeBulletins({ bulletins }: { bulletins: readonly BulletinClient[] }) {
+export function ListeBulletins({
+  bulletins,
+  montre = (t) => t,
+}: {
+  bulletins: readonly BulletinClient[];
+  /** Sur l'accueil, les montants peuvent être cachés. */
+  montre?: (texte: string) => string;
+}) {
   const { societeId } = useDossier();
   const telecharger = useTelechargement();
   const [ouvert, setOuvert] = useState<BulletinClient | null>(null);
@@ -35,7 +42,7 @@ export function ListeBulletins({ bulletins }: { bulletins: readonly BulletinClie
         ]}
         lignes={bulletins.map((b) => ({
           cle: b.id,
-          cases: [b.mois, b.salarie, eur(b.net), ''],
+          cases: [b.mois, b.salarie, montre(eur(b.net)), ''],
           rendu: [
             <b key="m">{b.mois}</b>,
             undefined,

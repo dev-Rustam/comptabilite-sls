@@ -1,4 +1,5 @@
 import {
+  afficherMontants,
   annee,
   aujourdhui,
   connecter,
@@ -92,6 +93,7 @@ test('import hors UE et stock : TVA autoliquidée, droits de douane dans le coû
 
   // TVA : 570,00 € collectés ; l'import est dû et déduit en même temps, donc rien à payer dessus
   await ouvrirOnglet(page, 'Accueil');
+  await afficherMontants(page);
   await expect(page.getByTestId('tva-montant')).toHaveText('570,00 €');
   await expect(page.getByRole('region', { name: 'Accueil' })).toContainText(
     'Import autoliquidé : 220,00 € dû et déduit',

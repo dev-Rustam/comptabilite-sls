@@ -30,6 +30,10 @@ const FORMAT_EUR = new Intl.NumberFormat('fr-FR', { style: 'currency', currency:
 /** Montant en euros à la française : 1 234,56 €. */
 export const eur = (n: Nombre): string => FORMAT_EUR.format(r2(n));
 
+/** Remplace chaque montant en euros d'une phrase : « Collectée 120,00 € » devient « Collectée •••• € ». */
+export const cacherMontants = (texte: string): string =>
+  texte.replace(/-?\d[\d\u202f\u00a0]*(?:,\d+)?[\u202f\u00a0 ]?€/g, '••••\u00a0€');
+
 const FORMAT_2 = new Intl.NumberFormat('fr-FR', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,

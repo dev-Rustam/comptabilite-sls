@@ -57,7 +57,7 @@ L'API et le site s'en servent tous les deux.
 | Fin d'année               | `immobilisations`, `inventaire`, `fin-annee`, `comptes-annuels`       |
 | Documents de la société   | `documents`, `societe`, `entreprise` (recherche par SIRET), `zip`     |
 | Téléchargements           | `exports` (CSV), `pdf/` (factures, bulletins, liasse, plaquette…)     |
-| Accueil                   | `accueil`                                                             |
+| Accueil                   | `accueil`, `cashflow` (le camembert du mois)                          |
 | Support                   | `support` (horaires, états, réponse automatique)                      |
 | Ce qu'il faut enregistrer | `modifications`                                                       |
 
@@ -304,6 +304,39 @@ Comptabilité, Société), avec les mêmes mots, les mêmes couleurs et les mêm
   largeur.
 - **Partout** : tri en cliquant sur un titre de colonne, recherche sans accents ni majuscules,
   filtre « montant minimum / maximum » sur la colonne choisie (`src/components/liste.tsx`).
+
+### L'argent du mois et les montants cachés (nouveau, absent de la v1)
+
+**Le camembert** ouvre l'accueil. Le cercle entier est l'argent du mois : ce que la société avait en banque
+au 1er, plus ce qui est rentré depuis. C'est une vue de trésorerie : on compte l'argent quand il sort de
+la banque, toutes taxes comprises.
+
+| Couleur                            | Ce qu'elle compte                                                                                               | Estimé d'ici la fin du mois                    |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Rouge, **charges fixes**           | salaires, cotisations, loyers, énergie, assurances, téléphone, abonnements, honoraires, emprunts, impôts et TVA | dépense par dépense                            |
+| Orange, **charges flexibles**      | carburant, déplacements, hôtels, repas, entretien, publicité, fournitures, notes de frais, autres dépenses      | sur le total : la médiane des six mois d'avant |
+| Noir, **stock et investissements** | achats de marchandises, immobilisations ; la part n'existe que les mois où il y en a                            | rien                                           |
+| Gris, **à classer**                | les paiements sans compte dans Banque                                                                           | rien                                           |
+| Vert, **surplus**                  | ce qui reste ; s'il n'y en a pas, l'écran dit combien il manque                                                 |                                                |
+
+- **L'estimation d'une charge fixe** est la médiane des six mois d'avant (moins si la banque est plus
+  récente). Une charge payée tous les trois mois ou une fois par an est retrouvée le mois où elle revient.
+  Les salaires viennent des bulletins du mois dès qu'ils sont tous faits, et la TVA d'un trimestre est
+  comptée le mois qui le suit, comme dans la trésorerie de l'onglet Résultat.
+- **Hors du cercle** : les virements entre ses comptes, l'argent rendu à un client et les comptes
+  d'associés (leur montant est dit sous le camembert). Ce que les clients doivent et les factures
+  fournisseurs pas encore payées ne sont pas comptés.
+- **Une dépense dans la mauvaise couleur** passe de rouge à orange, ou l'inverse, dans le détail. Le choix
+  est gardé dans la fiche de la société (`couleurs`) ; il faut pouvoir modifier la banque.
+- **L'électricité et le carburant** ont le même compte (6061) : le libellé du paiement les sépare.
+- **Un mois passé** montre ce qui s'est vraiment passé, sans estimation.
+- **Les salaires y sont** : il faut voir la paie, la banque, les ventes et les achats pour que le camembert
+  s'affiche.
+
+**Les montants cachés.** L'accueil, simple ou complet, arrive toujours avec ses montants remplacés par
+« •••• € » et ses graphiques cachés : un montant caché n'est pas dans la page. Un bouton affiche ou masque
+tout, un œil sur chaque bloc n'en montre qu'un. Rien n'est retenu : à la visite suivante, tout est de
+nouveau caché. Les autres onglets ne changent pas.
 
 ### Les boîtes de documents et la ventilation (nouveau, absent de la v1)
 
@@ -979,6 +1012,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `autorisations`           | écran simple d'un client (facture, ticket manquant, bulletin), paie refusée par l'écran et par l'API ; son comptable passe d'« Essentiel » à « Suivi », « Sur mesure », « Autonome » ; téléphone                                  |
 | `equipes`                 | un collaborateur « Paie » invité, sans client puis avec un seul ; un vendeur invité par le client, vu par le comptable, puis bloqué ; téléphone                                                                                   |
 | `voir-comme`              | écran d'un client puis d'un comptable, enregistrement refusé, « Quitter », page restée ouverte, compte bloqué entre-temps ; une personne invitée dans l'équipe, un geste confié après l'autre, puis bloquée ; téléphone           |
+| `accueil`                 | montants cachés à l'arrivée, un seul bloc montré, camembert et ses montants, dépense qui change de couleur, mois d'avant, argent qui manque, téléphone                                                                            |
 | `support`                 | question avec capture depuis « Aide », réponse, « C'est réglé », réponse automatique, « Prendre la main », personne de l'équipe sans ce droit, « Voir comme » sans écrire, réglages, lien d'un mail avant la connexion, téléphone |
 | `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque                                                                                                  |
 | `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone                                                                                   |
@@ -1027,6 +1061,8 @@ schéma PostgreSQL `parcours` et la base Redis n° 13 sont remis à zéro
     s'ouvre en HTTPS, ou sur `http://localhost` avec Chrome, Edge ou Firefox.
 13. **Comptes et sociétés** : la liste de la v1, au bas de l'onglet Société, est devenue le tableau de
     bord du super admin.
+14. **Accueil** : l'argent du mois passe avant la TVA, et les montants sont cachés à l'arrivée. Les
+    chiffres de la v1 sont les mêmes, un clic plus loin.
 
 ## La reprise des données de la v1 (`apps/api/src/reprise`)
 

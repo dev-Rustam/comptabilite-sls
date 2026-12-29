@@ -300,6 +300,12 @@ export async function ouvrirOnglet(page: Page, nom: string): Promise<void> {
   await expect(lien).toHaveAttribute('aria-current', 'page');
 }
 
+/** L'accueil arrive avec ses montants cachés : les affiche tous. */
+export async function afficherMontants(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Afficher les montants' }).click();
+  await expect(page.getByRole('button', { name: 'Masquer les montants' })).toBeVisible();
+}
+
 /** Ouvre une page d'un onglet par son menu de gauche (« Devis » dans Ventes). */
 export async function ouvrirPage(page: Page, onglet: string, nom: string): Promise<void> {
   const lien = page

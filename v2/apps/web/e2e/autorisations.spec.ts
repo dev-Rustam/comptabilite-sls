@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import {
+  afficherMontants,
   appeler,
   aujourdhui,
   autreNavigateur,
@@ -121,7 +122,11 @@ test('le client ouvre un écran simple, et son comptable choisit ce qu’il peut
   await pret(C);
   expect(await onglets(C)).toEqual(['Accueil', 'Factures et devis', 'Justificatifs', 'Bulletins']);
   await expect(C.getByTestId('son-comptable')).toHaveText('Mon comptable : Cabinet Martin');
-  await expect(C.getByTestId('tva-montant')).toBeVisible();
+  // tout arrive caché, et l'argent du mois, qui contient les salaires, n'est pas pour lui
+  await expect(C.getByTestId('tva-montant')).toHaveText('•••• €');
+  await expect(C.getByRole('region', { name: 'Argent du mois' })).toHaveCount(0);
+  await afficherMontants(C);
+  await expect(C.getByTestId('tva-montant')).not.toContainText('••••');
   const chiffres = C.getByTestId('chiffres-client');
   await expect(chiffres.getByRole('link', { name: /Tickets manquants/ })).toContainText('1');
   await expect(C.getByTestId('liste-bulletins')).toContainText('Dupont Marie');

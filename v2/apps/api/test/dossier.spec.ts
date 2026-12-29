@@ -250,6 +250,7 @@ describe('données d’une société', () => {
         next: 4,
         isPlafond: 42500,
         prevNc: [0.4, 0.6],
+        couleurs: { carburant: 'fixe' },
       })
       .expect(200);
     await admin
@@ -268,6 +269,7 @@ describe('données d’une société', () => {
       next: 4,
       isPlafond: 42500,
       prevNc: [0.4, 0.6],
+      couleurs: { carburant: 'fixe' },
     });
     expect(d.taux).toEqual({ maj: '2026-06-01', smicH: 12.31 });
     expect(d.ouv).toEqual({ annee: 2026, capital: 1000, reserves: '' });
