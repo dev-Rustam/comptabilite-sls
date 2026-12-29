@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { FenetreAutorisations, nomAutorisations } from '@/components/autorisations';
 import { BoutonBloquer } from '@/components/comptes';
 import { TableJournal } from '@/components/ecrans/societe/securite';
+import { BoutonSupprimer } from '@/components/outils';
 import { Tuiles } from '@/components/phrase';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,9 +26,10 @@ import {
 } from '@/lib/administration';
 import { ErreurApi, appel } from '@/lib/client/api';
 import { useDonnees } from '@/lib/client/donnees';
-import type { Moi } from '@/lib/types';
+import { type Moi, type NomRole, peutAider } from '@/lib/types';
 import { FenetreCompte } from './fenetre-compte';
 import { EtiquetteActive, EtiquetteRole, Titre } from './listes';
+import { BoutonVoirComme } from './voir-comme';
 
 /** Des informations deux par deux ; celles qui manquent se disent « pas rempli ». */
 function Infos({ lignes }: { lignes: readonly (readonly [string, ReactNode])[] }) {
@@ -84,6 +86,9 @@ function EnAttente({ erreur }: { erreur: string }) {
   );
 }
 
+/** Les comptes dont l'écran se regarde (l'API refuse les autres). */
+const SE_REGARDENT: ReadonlySet<NomRole> = new Set(['client', 'comptable', 'collaborateur']);
+
 /** Le profil d'une personne : son accès, les sociétés qu'elle gère, ses dernières connexions. */
 export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
   const routeur = useRouter();
@@ -96,6 +101,16 @@ export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
   const [ouverte, setOuverte] = useState(false);
   if (!c || erreur) return <EnAttente erreur={erreur} />;
   const soi = c.login === moi.login;
+  const chef = moi.role === 'superadmin';
+  const retirerCode = async (): Promise<void> => {
+    try {
+      await appel(`/administration/comptes/${c.id}/code`, { methode: 'DELETE' });
+      dire('Code retiré : la personne en installera un autre');
+      relire();
+    } catch (e) {
+      dire(e instanceof ErreurApi && e.message ? e.message : 'Retrait impossible');
+    }
+  };
 
   return (
     <>
@@ -104,7 +119,7 @@ export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
         etiquettes={
           <>
             <EtiquetteRole role={c.role} lecture={c.lecture} />{' '}
-            {c.bloque && <Badge variant="no">Bloqué</Badge>}
+            {c.bloque && <Badge variant="no">Bloqué</Badge>} {c.inactif && <Badge>Inactif</Badge>}
           </>
         }
         boutons={
@@ -114,8 +129,15 @@ export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
             </Button>
           ) : (
             <>
-              <Button onClick={() => setOuverte(true)}>Modifier l&apos;accès</Button>
-              {!c.principal && (
+              {SE_REGARDENT.has(c.role) && !c.bloque && peutAider(moi, 'voirComme') && (
+                <BoutonVoirComme id={c.id} />
+              )}
+              {chef && (
+                <Button variant="outline" onClick={() => setOuverte(true)}>
+                  Modifier l&apos;accès
+                </Button>
+              )}
+              {!c.principal && peutAider(moi, 'bloquer') && (
                 <BoutonBloquer
                   petit={false}
                   bloque={c.bloque}
@@ -134,50 +156,71 @@ export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
             ['Créé le', jourFr(c.cree) + (c.inscrit ? ', par la personne elle-même' : '')],
             ['Dernière connexion', jourFr(c.derniere) || 'jamais'],
             ['Appareils connectés', String(c.appareils)],
-            ['Double authentification', c.doubleAuth ? 'active' : 'désactivée'],
+            [
+              'Code à la connexion',
+              c.doubleAuth ? (
+                <span key="code" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  actif
+                  {chef && !soi && (
+                    <BoutonSupprimer
+                      petit
+                      texte="Téléphone perdu"
+                      confirmer="Retirer son code"
+                      supprimer={retirerCode}
+                    />
+                  )}
+                </span>
+              ) : (
+                'pas installé'
+              ),
+            ],
             ...(c.principal ? ([['Mot de passe', 'réglé sur le serveur']] as const) : []),
           ]}
         />
       </Card>
-      <Card data-testid="societes">
-        <h3 className="mb-2">
-          Sociétés qu&apos;il gère{c.role === 'superadmin' ? '' : ` (${c.societes.length})`}
-        </h3>
-        {c.role === 'superadmin' ? (
-          <p>Un super admin ouvre toutes les sociétés.</p>
-        ) : c.societes.length ? (
-          <Table empile>
-            <thead>
-              <tr>
-                <Th>Société</Th>
-                <Th>SIRET</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {c.societes.map((s) => (
-                <tr key={s.id}>
-                  <Td titre="Société">
-                    <Link href={adresseProfilSociete(s.id)} className="font-semibold">
-                      {s.nom}
-                    </Link>
-                  </Td>
-                  <Td titre="SIRET">{s.siret || 'pas encore rempli'}</Td>
+      {c.role !== 'aide' && (
+        <Card data-testid="societes">
+          <h3 className="mb-2">
+            Sociétés qu&apos;il gère{c.role === 'superadmin' ? '' : ` (${c.societes.length})`}
+          </h3>
+          {c.role === 'superadmin' ? (
+            <p>Un super admin ouvre toutes les sociétés.</p>
+          ) : c.societes.length ? (
+            <Table empile>
+              <thead>
+                <tr>
+                  <Th>Société</Th>
+                  <Th>SIRET</Th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
-        ) : (
-          <p>Aucune : ce compte ne peut rien ouvrir pour l&apos;instant.</p>
-        )}
-      </Card>
-      <Card data-testid="journal">
-        <h3 className="mb-2">Derniers événements</h3>
-        {c.journal.length ? (
-          <TableJournal lignes={c.journal} compte={false} />
-        ) : (
-          <p>Aucun pour l&apos;instant.</p>
-        )}
-      </Card>
+              </thead>
+              <tbody>
+                {c.societes.map((s) => (
+                  <tr key={s.id}>
+                    <Td titre="Société">
+                      <Link href={adresseProfilSociete(s.id)} className="font-semibold">
+                        {s.nom}
+                      </Link>
+                    </Td>
+                    <Td titre="SIRET">{s.siret || 'pas encore rempli'}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <p>Aucune : ce compte ne peut rien ouvrir pour l&apos;instant.</p>
+          )}
+        </Card>
+      )}
+      {c.journal && (
+        <Card data-testid="journal">
+          <h3 className="mb-2">Derniers événements</h3>
+          {c.journal.length ? (
+            <TableJournal lignes={c.journal} compte={false} />
+          ) : (
+            <p>Aucun pour l&apos;instant.</p>
+          )}
+        </Card>
+      )}
       {ouverte && (
         <FenetreCompte
           compte={c}
@@ -264,7 +307,7 @@ function ChoixComptable({
 }
 
 /** Le profil d'une société : son identité, ce qu'elle contient, et qui la gère. */
-export function EcranProfilSociete({ id }: { id: string }) {
+export function EcranProfilSociete({ id, moi }: { id: string; moi: Moi }) {
   const dire = useMessage();
   const {
     donnees: s,
@@ -276,6 +319,7 @@ export function EcranProfilSociete({ id }: { id: string }) {
   const [autorise, setAutorise] = useState('');
   if (!s || erreur) return <EnAttente erreur={erreur} />;
   const limite = s.comptes.find((c) => c.id === autorise);
+  const chef = moi.role === 'superadmin';
 
   return (
     <>
@@ -283,14 +327,16 @@ export function EcranProfilSociete({ id }: { id: string }) {
         titre={s.nom}
         etiquettes={<EtiquetteActive active={s.active} />}
         boutons={
-          <>
-            <Button asChild>
-              <Link href={`/s/${s.id}`}>Ouvrir la comptabilité</Link>
-            </Button>
-            <Button variant="outline" onClick={() => setOuverte(true)}>
-              Créer un compte pour elle
-            </Button>
-          </>
+          chef && (
+            <>
+              <Button asChild>
+                <Link href={`/s/${s.id}`}>Ouvrir la comptabilité</Link>
+              </Button>
+              <Button variant="outline" onClick={() => setOuverte(true)}>
+                Créer un compte pour elle
+              </Button>
+            </>
+          )
         }
       />
       <div className="border-border mt-5 border-t" data-testid="contenu">
@@ -335,9 +381,11 @@ export function EcranProfilSociete({ id }: { id: string }) {
               )}
             </p>
           </div>
-          <Button variant="outline" onClick={() => setChoix(true)}>
-            {s.comptable ? 'Changer de comptable' : 'Choisir un comptable'}
-          </Button>
+          {chef && (
+            <Button variant="outline" onClick={() => setChoix(true)}>
+              {s.comptable ? 'Changer de comptable' : 'Choisir un comptable'}
+            </Button>
+          )}
         </div>
       </Card>
       <Card data-testid="comptes">
@@ -368,7 +416,7 @@ export function EcranProfilSociete({ id }: { id: string }) {
                   <Td titre="Autorisations">
                     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5">
                       {c.donnePar ? `Réglées par ${c.donnePar}` : nomAutorisations(c.droits)}
-                      {c.role === 'client' && s.comptable && !c.donnePar && (
+                      {chef && c.role === 'client' && s.comptable && !c.donnePar && (
                         <Button size="sm" variant="outline" onClick={() => setAutorise(c.id)}>
                           Changer
                         </Button>
@@ -382,10 +430,12 @@ export function EcranProfilSociete({ id }: { id: string }) {
         ) : (
           <p>Aucun : seul un super admin peut l&apos;ouvrir.</p>
         )}
-        <p className="note">
-          Pour donner cette société à un compte qui existe déjà, ouvre le profil de ce compte, puis
-          clique sur Modifier l&apos;accès.
-        </p>
+        {chef && (
+          <p className="note">
+            Pour donner cette société à un compte qui existe déjà, ouvre le profil de ce compte,
+            puis clique sur Modifier l&apos;accès.
+          </p>
+        )}
       </Card>
       {limite && (
         <FenetreAutorisations

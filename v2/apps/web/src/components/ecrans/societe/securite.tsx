@@ -12,19 +12,27 @@ import { Table, Td, Th } from '@/components/ui/table';
 import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, appel, enregistrerSous } from '@/lib/client/api';
 import type { LigneJournal } from '@/lib/administration';
-import type { Moi } from '@/lib/types';
+import { type Moi, peutAider } from '@/lib/types';
 
 interface EtatSecurite {
   login: string;
   /** Vrai si la double authentification est proposée sur ce serveur (`COMPTA_2FA=1`). */
   totpDispo: boolean;
   totp: boolean;
+  /** Ce compte ne peut pas s'en passer : il voit plusieurs dossiers. */
+  obligatoire: boolean;
   /** Codes de secours restants. */
   secours: number;
 }
 
+/** Le secret à entrer dans l'application du téléphone, et la même chose à scanner. */
+interface CleCode {
+  secret: string;
+  uri: string;
+}
+
 type FenetreOuverte =
-  | { type: 'activer'; secret: string; uri: string }
+  | ({ type: 'activer' } & CleCode)
   | { type: 'codes'; secours: string[] }
   | { type: 'desactiver' }
   | { type: 'motDePasse' }
@@ -36,6 +44,7 @@ const EVENEMENTS: Readonly<Record<string, string>> = {
   connexion: 'connexion',
   inscription: 'création de compte',
   double_auth: 'double authentification',
+  voir_comme: 'écran regardé',
   mot_de_passe: 'mot de passe',
   sessions: 'déconnexion des autres appareils',
   compte: 'comptes',
@@ -59,7 +68,8 @@ function Code({
   /** Code à 6 chiffres seulement (pas de code de secours). */
   chiffres?: boolean;
   envoyer: (code: string) => Promise<void>;
-  fermer: () => void;
+  /** Absent : on ne peut pas passer cette étape. */
+  fermer?: () => void;
 }) {
   const [code, setCode] = useState('');
   const [envoi, setEnvoi] = useState(false);
@@ -85,11 +95,107 @@ function Code({
         <Button type="submit" disabled={envoi}>
           {bouton}
         </Button>
-        <Button variant="outline" onClick={fermer}>
-          Annuler
-        </Button>
+        {fermer && (
+          <Button variant="outline" onClick={fermer}>
+            Annuler
+          </Button>
+        )}
       </BoutonsFenetre>
     </form>
+  );
+}
+
+/** Demande à l'API un nouveau secret, à installer dans l'application du téléphone. */
+export const nouvelleCle = (): Promise<CleCode> =>
+  appel<CleCode>('/securite/totp/debut', { methode: 'POST' });
+
+/** Le code à scanner, puis le premier code à taper. */
+export function InstallerCode({
+  cle: { secret, uri },
+  fait,
+  fermer,
+}: {
+  cle: CleCode;
+  /** Rend les codes de secours, montrés une seule fois. */
+  fait: (secours: string[]) => void;
+  fermer?: () => void;
+}) {
+  const dire = useMessage();
+  return (
+    <>
+      <ol className="mb-3 list-decimal pl-5">
+        <li>
+          Installe une application d&apos;authentification sur ton téléphone : Google Authenticator,
+          Microsoft Authenticator ou Authy.
+        </li>
+        <li>Scanne ce code, ou ajoute un compte à la main avec la clé ci-dessous.</li>
+        <li>Tape le code à 6 chiffres affiché par l&apos;application.</li>
+      </ol>
+      <div className="my-2 flex justify-center">
+        <QrCode texte={uri} />
+      </div>
+      <p
+        className="text-center font-mono text-[15px] font-semibold tracking-[1px] break-all"
+        data-testid="cle-totp"
+      >
+        {secret.replace(/(.{4})/g, '$1 ').trim()}
+      </p>
+      <p className="my-3 text-center">
+        <a href={uri}>Ouvrir dans l&apos;application (sur le téléphone)</a>
+      </p>
+      <Code
+        libelle="Code à 6 chiffres"
+        bouton="Activer"
+        chiffres
+        fermer={fermer}
+        envoyer={async (code) => {
+          try {
+            const r = await appel<{ secours: string[] }>('/securite/totp/confirmer', {
+              corps: { code },
+            });
+            fait(r.secours);
+          } catch (e) {
+            dire(messageDe(e, 'Code incorrect.'));
+          }
+        }}
+      />
+    </>
+  );
+}
+
+/** Les codes de secours, juste après l'installation. */
+export function CodesSecours({ codes, fini }: { codes: readonly string[]; fini: () => void }) {
+  return (
+    <>
+      <p className="mb-3">
+        Garde ces <b>codes de secours</b> en lieu sûr (imprimés ou dans un coffre-fort de mots de
+        passe). Chacun sert une seule fois si tu perds ton téléphone. Ils ne seront plus affichés.
+      </p>
+      <pre
+        className="bg-muted mb-3 columns-2 rounded-md p-3 font-mono text-base font-semibold"
+        data-testid="codes-secours"
+      >
+        {codes.join('\n')}
+      </pre>
+      <BoutonsFenetre>
+        <Button
+          onClick={() =>
+            enregistrerSous(
+              'codes-de-secours-ma-compta.txt',
+              new Blob(
+                ['Codes de secours Ma compta (un seul usage chacun)\n\n' + codes.join('\n') + '\n'],
+                { type: 'text/plain;charset=utf-8' },
+              ),
+            )
+          }
+        >
+          Télécharger les codes
+        </Button>
+        <Button variant="outline" onClick={fini}>
+          J&apos;ai noté mes codes
+        </Button>
+      </BoutonsFenetre>
+    </>
   );
 }
 
@@ -247,6 +353,10 @@ export function SecuriteCompte({ moi }: { moi: Moi }) {
   const [tour, setTour] = useState(0);
   const fermer = (): void => setFenetre(null);
   const relire = (): void => setTour((n) => n + 1);
+  const fini = (): void => {
+    fermer();
+    relire();
+  };
 
   useEffect(() => {
     let actif = true;
@@ -264,10 +374,7 @@ export function SecuriteCompte({ moi }: { moi: Moi }) {
 
   const activer = async (): Promise<void> => {
     try {
-      const s = await appel<{ secret: string; uri: string }>('/securite/totp/debut', {
-        methode: 'POST',
-      });
-      setFenetre({ type: 'activer', ...s });
+      setFenetre({ type: 'activer', ...(await nouvelleCle()) });
     } catch (e) {
       dire(messageDe(e, 'Activation impossible'));
     }
@@ -312,7 +419,7 @@ export function SecuriteCompte({ moi }: { moi: Moi }) {
         {etat.totpDispo &&
           (etat.totp ? (
             <Button variant="outline" onClick={() => setFenetre({ type: 'desactiver' })}>
-              Désactiver
+              {etat.obligatoire ? 'Changer de téléphone' : 'Désactiver'}
             </Button>
           ) : (
             <Button onClick={() => void activer()}>Activer la double authentification</Button>
@@ -323,7 +430,7 @@ export function SecuriteCompte({ moi }: { moi: Moi }) {
         <Button variant="outline" onClick={() => setFenetre({ type: 'motDePasse' })}>
           Changer mon mot de passe
         </Button>
-        {moi.role === 'superadmin' && (
+        {peutAider(moi, 'journal') && (
           <Button variant="outline" onClick={() => void ouvrirJournal()}>
             Journal des connexions
           </Button>
@@ -332,105 +439,45 @@ export function SecuriteCompte({ moi }: { moi: Moi }) {
 
       {fenetre?.type === 'activer' && (
         <Fenetre titre="Activer la double authentification" ouverte fermer={fermer}>
-          <ol className="mb-3 list-decimal pl-5">
-            <li>
-              Installe une application d&apos;authentification sur ton téléphone : Google
-              Authenticator, Microsoft Authenticator ou Authy.
-            </li>
-            <li>Scanne ce code, ou ajoute un compte à la main avec la clé ci-dessous.</li>
-            <li>Tape le code à 6 chiffres affiché par l&apos;application.</li>
-          </ol>
-          <div className="my-2 flex justify-center">
-            <QrCode texte={fenetre.uri} />
-          </div>
-          <p
-            className="text-center font-mono text-[15px] font-semibold tracking-[1px] break-all"
-            data-testid="cle-totp"
-          >
-            {fenetre.secret.replace(/(.{4})/g, '$1 ').trim()}
-          </p>
-          <p className="my-3 text-center">
-            <a href={fenetre.uri}>Ouvrir dans l&apos;application (sur le téléphone)</a>
-          </p>
-          <Code
-            libelle="Code à 6 chiffres"
-            bouton="Activer"
-            chiffres
+          <InstallerCode
+            cle={fenetre}
             fermer={fermer}
-            envoyer={async (code) => {
-              try {
-                const r = await appel<{ secours: string[] }>('/securite/totp/confirmer', {
-                  corps: { code },
-                });
-                setFenetre({ type: 'codes', secours: r.secours });
-              } catch (e) {
-                dire(messageDe(e, 'Code incorrect.'));
-              }
-            }}
+            fait={(secours) => setFenetre({ type: 'codes', secours })}
           />
         </Fenetre>
       )}
 
       {fenetre?.type === 'codes' && (
-        <Fenetre
-          titre="Double authentification active"
-          ouverte
-          fermer={() => {
-            fermer();
-            relire();
-          }}
-        >
-          <p className="mb-3">
-            Garde ces <b>codes de secours</b> en lieu sûr (imprimés ou dans un coffre-fort de mots
-            de passe). Chacun sert une seule fois si tu perds ton téléphone. Ils ne seront plus
-            affichés.
-          </p>
-          <pre
-            className="bg-muted mb-3 columns-2 rounded-md p-3 font-mono text-base font-semibold"
-            data-testid="codes-secours"
-          >
-            {fenetre.secours.join('\n')}
-          </pre>
-          <BoutonsFenetre>
-            <Button
-              onClick={() =>
-                enregistrerSous(
-                  'codes-de-secours-ma-compta.txt',
-                  new Blob(
-                    [
-                      'Codes de secours Ma compta (un seul usage chacun)\n\n' +
-                        fenetre.secours.join('\n') +
-                        '\n',
-                    ],
-                    { type: 'text/plain;charset=utf-8' },
-                  ),
-                )
-              }
-            >
-              Télécharger les codes
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                fermer();
-                relire();
-              }}
-            >
-              J&apos;ai noté mes codes
-            </Button>
-          </BoutonsFenetre>
+        <Fenetre titre="Double authentification active" ouverte fermer={fini}>
+          <CodesSecours codes={fenetre.secours} fini={fini} />
         </Fenetre>
       )}
 
       {fenetre?.type === 'desactiver' && (
-        <Fenetre titre="Désactiver la double authentification" ouverte fermer={fermer}>
+        <Fenetre
+          titre={
+            etat.obligatoire ? 'Changer de téléphone' : 'Désactiver la double authentification'
+          }
+          ouverte
+          fermer={fermer}
+        >
+          {etat.obligatoire && (
+            <p className="aide mt-0">
+              Donne un dernier code de l’ancien téléphone, ou un code de secours. Tu scanneras
+              ensuite un nouveau code avec l’autre téléphone.
+            </p>
+          )}
           <Code
             libelle="Code de ton application ou code de secours"
-            bouton="Désactiver"
+            bouton={etat.obligatoire ? 'Continuer' : 'Désactiver'}
             fermer={fermer}
             envoyer={async (code) => {
               try {
                 await appel('/securite/totp/desactiver', { corps: { code } });
+                if (etat.obligatoire) {
+                  window.location.assign('/securiser');
+                  return;
+                }
                 fermer();
                 dire('Double authentification désactivée');
                 relire();

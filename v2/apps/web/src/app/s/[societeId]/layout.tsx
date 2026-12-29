@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { BandeauVue } from '@/components/cadre/bandeau-vue';
 import { Cadre } from '@/components/cadre/cadre';
 import { Messages } from '@/components/ui/toast';
 import { FournisseurDossier } from '@/lib/client/dossier';
-import { compteConnecte } from '@/lib/serveur/session';
+import { compteConnecte, exigerCompte } from '@/lib/serveur/session';
 import { ID_SOCIETE } from '@/lib/types';
 
 interface Parametres {
@@ -28,14 +29,12 @@ export default async function PagesSociete({
   params,
 }: Parametres & { children: ReactNode }) {
   const { societeId } = await params;
-  const compte = await compteConnecte();
-  if (!compte) redirect('/connexion');
-  if (!ID_SOCIETE.test(societeId) || !compte.moi.societes.some((s) => s.id === societeId)) {
-    notFound();
-  }
+  const moi = await exigerCompte(compteConnecte);
+  if (!ID_SOCIETE.test(societeId) || !moi.societes.some((s) => s.id === societeId)) notFound();
   return (
     <Messages>
-      <FournisseurDossier societeId={societeId} moi={compte.moi}>
+      <BandeauVue moi={moi} />
+      <FournisseurDossier societeId={societeId} moi={moi}>
         <Cadre>{children}</Cadre>
       </FournisseurDossier>
     </Messages>

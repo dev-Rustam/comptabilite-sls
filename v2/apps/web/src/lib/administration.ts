@@ -1,4 +1,5 @@
-import type { Droits } from '@compta/engine';
+import type { Droits, DroitsAide } from '@compta/engine';
+import type { Invitation } from './cabinet';
 import type { NomRole, ResumeSociete } from './types';
 
 /** Un événement du journal des connexions. */
@@ -25,7 +26,25 @@ export interface FicheCompte {
   derniere: string;
   /** Il ne peut plus se connecter ; rien n'est effacé. */
   bloque: boolean;
+  /** Personne ne s'y est connecté depuis 90 jours. */
+  inactif: boolean;
   societes: ResumeSociete[];
+}
+
+/** Ce que la liste des comptes peut trier. */
+export type FiltreComptes = 'tous' | 'inactifs' | 'bloques';
+
+/** L'équipe du super administrateur (`GET /administration/equipe`). */
+export interface EquipeSuper {
+  membres: {
+    id: string;
+    login: string;
+    nom: string;
+    derniere: string;
+    bloque: boolean;
+    droits: DroitsAide;
+  }[];
+  invitations: (Invitation & { droits: DroitsAide })[];
 }
 
 /** Une société et les comptes qui la gèrent. */
@@ -58,6 +77,8 @@ export interface TableauDeBord {
     parRole: Record<NomRole, number>;
     connectes: number;
     nouveaux: number;
+    inactifs: number;
+    bloques: number;
   };
   jours: { active: number; recent: number };
   acces: {
@@ -77,7 +98,8 @@ export interface ResultatRecherche {
 export interface ProfilCompte extends FicheCompte {
   doubleAuth: boolean;
   appareils: number;
-  journal: LigneJournal[];
+  /** `null` : le journal n'est pas confié à cette personne. */
+  journal: LigneJournal[] | null;
 }
 
 export interface ProfilSociete extends FicheSociete {
@@ -102,6 +124,7 @@ export const ROLES: Readonly<Record<NomRole, string>> = {
   client: 'Client',
   comptable: 'Comptable',
   collaborateur: 'Collaborateur',
+  aide: 'Équipe du super admin',
 };
 
 /** « 1 compte », « 3 comptes », « aucun compte ». */
@@ -114,6 +137,7 @@ export function detailRoles(parRole: Readonly<Record<NomRole, number>>): string 
     ['client', 'client', 'clients'],
     ['comptable', 'comptable', 'comptables'],
     ['collaborateur', 'collaborateur', 'collaborateurs'],
+    ['aide', 'personne de ton équipe', 'personnes de ton équipe'],
     ['admintest', 'admin test', 'admins test'],
     ['superadmin', 'super admin', 'super admins'],
   ];

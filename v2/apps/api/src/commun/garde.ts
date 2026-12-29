@@ -1,4 +1,4 @@
-import { type Droits, REFUS_DROITS, permet, refusDroit } from '@compta/engine';
+import { type Droits, type GesteAide, REFUS_DROITS, permet, refusDroit } from '@compta/engine';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,22 +7,27 @@ import { Sessions } from '../securite/sessions.service';
 import { Adresses } from './adresses';
 import {
   CLE_ADMIN,
+  CLE_AIDE,
   CLE_CABINET,
   CLE_CALCUL,
   CLE_COMPTE,
   CLE_DROIT,
+  CLE_EN_REGARDANT,
   CLE_EQUIPE,
   CLE_PUBLIC,
+  CLE_SANS_CODE,
   CLE_SANS_DEBIT,
   CLE_SUPER,
   type DroitDemande,
 } from './decorateurs';
 import { ErreurApi, MESSAGES, interdit, introuvable, nonConnecte } from './erreurs';
 import {
+  type Compte,
   ID_SOCIETE,
   type RequeteCompta,
   droitsSur,
   estAdministrateur,
+  estAide,
   estComptable,
   estDuCabinet,
   estSuper,
@@ -38,10 +43,11 @@ export const ENTETE_ECRITURE = 'x-compta';
  * 1. pas plus de 900 requêtes par minute et par adresse ;
  * 2. une session valide, sauf pour les routes publiques ;
  * 3. l'en-tête anti-CSRF sur toute écriture ;
- * 4. le rôle, pour les routes réservées aux administrateurs ou aux comptables ;
- * 5. la société visée (`/societes/:societeId/…`) : il faut y avoir accès ;
- * 6. pas d'écriture pour un compte en lecture seule ;
- * 7. les autorisations du compte sur cette société : rien, voir ou faire, rubrique par rubrique.
+ * 4. aucune écriture pendant « Voir comme », et rien d'ouvert sans le code quand il est obligatoire ;
+ * 5. le rôle, pour les routes réservées aux administrateurs ou aux comptables ;
+ * 6. la société visée (`/societes/:societeId/…`) : il faut y avoir accès ;
+ * 7. pas d'écriture pour un compte en lecture seule ;
+ * 8. les autorisations du compte sur cette société : rien, voir ou faire, rubrique par rubrique.
  *
  * Rien n'est laissé au site : une requête envoyée directement à l'API passe
  * par les mêmes contrôles.
@@ -91,9 +97,20 @@ export class GardeAcces implements CanActivate {
     requete.compta.sessionId = session.sessionId;
 
     csrf();
+    if (compte.regardePar && ecriture && !marque(CLE_CALCUL) && !marque(CLE_EN_REGARDANT))
+      throw interdit(MESSAGES.tuRegardes, 'regarde');
+    if (compte.codeAFaire && !marque(CLE_COMPTE) && !marque(CLE_SANS_CODE))
+      throw interdit(MESSAGES.codeAFaire, 'code_a_faire');
+
+    const geste = this.reflector.getAllAndOverride<GesteAide | 'lire' | undefined>(
+      CLE_AIDE,
+      cibles,
+    );
+    if (geste && compte.role === 'AIDE' && !estAide(compte, geste)) throw interdit(MESSAGES.aide);
+    const superOuAide = (c: Compte): boolean => estSuper(c) || (!!geste && estAide(c, geste));
 
     for (const [cle, permis, refus] of [
-      [CLE_SUPER, estSuper, MESSAGES.superAdmin],
+      [CLE_SUPER, superOuAide, MESSAGES.superAdmin],
       [CLE_ADMIN, estAdministrateur, MESSAGES.administrateur],
       [CLE_CABINET, marque(CLE_EQUIPE) ? estDuCabinet : estComptable, MESSAGES.comptable],
     ] as const) {

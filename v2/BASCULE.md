@@ -65,15 +65,15 @@ La v2 a donc **sa propre base PostgreSQL et son propre Redis**. Elle ne partage 
 Page **Environment Variables**. Coolify y a déjà créé les variables que la v2 attend. Les trois
 premières du tableau sont obligatoires : Coolify refuse de déployer tant qu'elles sont vides.
 
-| Nom                               | Valeur                                                                                                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POSTGRES_PASSWORD`               | Le mot de passe de la base : une trentaine de lettres et de chiffres au hasard, sans autre signe. Tu n'auras jamais à le taper.                                                |
-| `AUTH_SECRET`                     | Le secret de l'application : au moins 32 caractères au hasard. **Ne le change plus jamais ensuite** : il protège les connexions, la double authentification et les clés Qonto. |
-| `COMPTA_PASSWORD`                 | Le mot de passe de l'administrateur principal, 10 caractères au moins. Mets le même que dans la v1 : tu n'en auras qu'un à retenir.                                            |
-| `COMPTA_2FA`                      | Coolify propose `0`. Mets `1` si la v1 a `COMPTA_2FA=1` (double authentification activée).                                                                                     |
-| `COMPTA_INSCRIPTION`              | Coolify propose `1`. Mets `0` si la v1 a `COMPTA_INSCRIPTION=0` (création de compte fermée).                                                                                   |
-| `ANTHROPIC_API_KEY`               | La même que dans la v1 si tu utilises la lecture par l'IA (et `ANTHROPIC_MODEL` si la v1 l'a). Sinon, laisse vide.                                                             |
-| `QONTO_LOGIN`, `QONTO_SECRET_KEY` | **Laisse vide pour l'instant.** Tu les mettras le jour de la bascule.                                                                                                          |
+| Nom                               | Valeur                                                                                                                                                                                                                                    |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`               | Le mot de passe de la base : une trentaine de lettres et de chiffres au hasard, sans autre signe. Tu n'auras jamais à le taper.                                                                                                           |
+| `AUTH_SECRET`                     | Le secret de l'application : au moins 32 caractères au hasard. **Ne le change plus jamais ensuite** : il protège les connexions, la double authentification et les clés Qonto.                                                            |
+| `COMPTA_PASSWORD`                 | Le mot de passe de l'administrateur principal, 10 caractères au moins. Mets le même que dans la v1 : tu n'en auras qu'un à retenir.                                                                                                       |
+| `COMPTA_2FA`                      | Coolify propose `0`. Mets `1` si la v1 a `COMPTA_2FA=1`, ou pour demander un code du téléphone à la connexion. Il est alors obligatoire pour toi, ton équipe, les comptables et leurs collaborateurs : garde ton téléphone à côté de toi. |
+| `COMPTA_INSCRIPTION`              | Coolify propose `1`. Mets `0` si la v1 a `COMPTA_INSCRIPTION=0` (création de compte fermée).                                                                                                                                              |
+| `ANTHROPIC_API_KEY`               | La même que dans la v1 si tu utilises la lecture par l'IA (et `ANTHROPIC_MODEL` si la v1 l'a). Sinon, laisse vide.                                                                                                                        |
+| `QONTO_LOGIN`, `QONTO_SECRET_KEY` | **Laisse vide pour l'instant.** Tu les mettras le jour de la bascule.                                                                                                                                                                     |
 
 Pour fabriquer les deux premières valeurs, tape sur le VPS `openssl rand -hex 24` (mot de passe
 de la base), puis `openssl rand -base64 32` (secret de l'application), et copie ce qui s'affiche.
@@ -519,7 +519,7 @@ elle-même sa base à jour. Tes données, dans les volumes, ne sont pas touchée
 | `REPRISE REFUSÉE`                                                                                     | Voir [Si la reprise est refusée](#si-la-reprise-est-refusée).                                                                    |
 | Après la reprise, le téléphone de double authentification n'est plus reconnu                          | `COMPTA_2FA` n'a pas la même valeur que dans la v1, ou `AUTH_SECRET` a été changé depuis la reprise : remets l'ancienne valeur.  |
 | Tu as oublié le mot de passe de l'administrateur principal                                            | Change `COMPTA_PASSWORD` dans **Environment Variables**, puis **Redeploy**.                                                      |
-| Tu n'arrives plus à entrer avec ton compte super admin                                                | Même chose : `admin` retrouve tous ses droits avec le nouveau mot de passe, et peut te redonner un accès.                        |
+| Tu n'arrives plus à entrer avec ton compte super admin (mot de passe ou téléphone perdu)              | Même chose : `admin` retrouve tous ses droits avec le nouveau mot de passe, et peut te redonner un accès.                        |
 
 ## Ce qui est vérifié automatiquement, et ce qui ne l'est pas
 

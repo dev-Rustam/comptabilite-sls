@@ -128,9 +128,11 @@ export class ComptesService {
       throw invalide(MESSAGES_COMPTES.identifiant);
 
     const motDePasse = texte(b.password);
-    // un collaborateur le reste : c'est son comptable qui règle ce qu'il ouvre
-    const collaborateur = ancien?.role === 'COLLABORATEUR';
-    const role: Role = collaborateur ? 'COLLABORATEUR' : (ROLES[texte(b.role)] ?? 'CLIENT');
+    // un collaborateur le reste : c'est son comptable qui règle ce qu'il ouvre ; l'équipe du super
+    // administrateur se règle dans « Mon équipe »
+    const fige =
+      ancien?.role === 'COLLABORATEUR' || ancien?.role === 'AIDE' ? ancien.role : undefined;
+    const role: Role = fige ?? ROLES[texte(b.role)] ?? 'CLIENT';
     if (ancien?.id === acteur.id && ancien.role !== role)
       throw invalide(MESSAGES_COMPTES.sonRole, 'self');
     if (ancien?.principal) {
@@ -145,8 +147,8 @@ export class ComptesService {
       if (refus)
         throw invalide(refus === MESSAGES_MOT_DE_PASSE.court ? MESSAGES_COMPTES.motDePasse : refus);
     }
-    const demandees = collaborateur
-      ? ancien.acces.map((a) => a.societeId)
+    const demandees = fige
+      ? (ancien?.acces.map((a) => a.societeId) ?? [])
       : Array.isArray(b.societes)
         ? b.societes.filter((s) => typeof s === 'string')
         : [];
@@ -173,7 +175,7 @@ export class ComptesService {
         if (role === 'CLIENT') await ouvrirAuClient(tx, u.id, societes);
         else {
           // sorti de l'équipe d'un client : ses accès ne dépendent plus de lui
-          if (!collaborateur)
+          if (!fige)
             await tx.accesSociete.updateMany({
               where: { utilisateurId: u.id, donneParId: { not: null } },
               data: { donneParId: null, bloqueLe: null },

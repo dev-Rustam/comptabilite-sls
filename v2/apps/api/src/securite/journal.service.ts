@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Familles d'événements du journal. */
@@ -8,6 +8,8 @@ export type TypeEvenement =
   | 'inscription'
   | 'double_auth'
   | 'sessions'
+  /** Écran d'un autre compte regardé (« Voir comme »). */
+  | 'voir_comme'
   | 'mot_de_passe'
   | 'compte'
   | 'societe'
@@ -52,6 +54,13 @@ export interface LigneJournal {
  */
 export const GARDE_JOURNAL_MOIS = 12;
 
+/** Les comptes que l'équipe du super administrateur ne voit pas : ni le sien, ni ceux de l'équipe. */
+export const ROLES_DU_SUPER = [
+  'SUPERADMIN',
+  'ADMIN_TEST',
+  'AIDE',
+] as const satisfies readonly Role[];
+
 /** Journal des connexions et des actions sensibles, lu par les super administrateurs. */
 @Injectable()
 export class Journal {
@@ -86,10 +95,32 @@ export class Journal {
    * Les derniers événements, du plus récent au plus ancien (300 comme en v1).
    *
    * @param identifiant seulement ceux de ce compte
+   * @param pourAide sans ceux du super administrateur ni de son équipe
    */
-  async derniers(nombre = 300, identifiant?: string): Promise<LigneJournal[]> {
+  async derniers({
+    nombre = 300,
+    identifiant,
+    pourAide = false,
+  }: { nombre?: number; identifiant?: string; pourAide?: boolean } = {}): Promise<LigneJournal[]> {
+    const caches = pourAide
+      ? await this.prisma.utilisateur.findMany({
+          where: { role: { in: [...ROLES_DU_SUPER] } },
+          select: { identifiant: true },
+        })
+      : [];
     const lignes = await this.prisma.journalSecurite.findMany({
-      ...(identifiant ? { where: { identifiant } } : {}),
+      where: {
+        ...(identifiant ? { identifiant } : {}),
+        // (une ligne sans identifiant se lit aussi)
+        ...(caches.length
+          ? {
+              OR: [
+                { identifiant: null },
+                { identifiant: { notIn: caches.map((c) => c.identifiant) } },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ date: 'desc' }, { id: 'desc' }],
       take: nombre,
     });

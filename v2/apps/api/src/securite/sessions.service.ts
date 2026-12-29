@@ -1,14 +1,30 @@
-import { type Droits, MAXIMUM_CABINET, lireDroits, plafonner } from '@compta/engine';
+import {
+  type Droits,
+  MAXIMUM_CABINET,
+  lireDroits,
+  lireDroitsAide,
+  plafonner,
+} from '@compta/engine';
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Session, Utilisateur } from '@prisma/client';
 import { nomDuCompte } from '../cabinet/rattachement';
-import { type Compte, estAdministrateur, estSuper } from '../commun/requete';
+import {
+  type Compte,
+  codeObligatoire,
+  estAdministrateur,
+  estAide,
+  estSuper,
+  seRegarde,
+} from '../commun/requete';
+import { Configuration } from '../config/configuration';
 import { PrismaService } from '../prisma/prisma.service';
 import { empreinte, nouveauJeton } from './secrets';
 
 /** Durée d'une session : 30 jours, comme en v1. */
 export const JOURS_SESSION = 30;
 const DUREE_SESSION = JOURS_SESSION * 86_400_000;
+/** « Voir comme » se ferme tout seul au bout d'une heure. */
+const DUREE_VUE = 3600e3;
 /** La date « vue le » d'une session n'est réécrite qu'une fois toutes les 5 minutes. */
 const PAS_VUE = 5 * 60_000;
 
@@ -64,20 +80,35 @@ export function accesOuverts(u: {
   return { societes: societes.sort(), droits, donnePar };
 }
 
+/** Peut-il regarder l'écran des autres ? Le super administrateur, et son équipe s'il le lui confie. */
+const peutRegarder = (u: Pick<Utilisateur, 'role' | 'droits'>): boolean =>
+  estSuper(u) || estAide({ role: u.role, aide: lireDroitsAide(u.droits) }, 'voirComme');
+
+/** Une session tient tant qu'elle n'a pas expiré, et que son compte n'est ni révoqué ni bloqué. */
+const tient = (s: Session & { utilisateur: Utilisateur }, maintenant: number): boolean =>
+  s.expireLe.getTime() > maintenant &&
+  s.generation === s.utilisateur.generation &&
+  !s.utilisateur.bloqueLe;
+
 /**
  * Sessions ouvertes. Chaque requête relit sa session en base : une session
  * fermée, expirée ou révoquée est refusée tout de suite.
  */
 @Injectable()
 export class Sessions {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly configuration: Configuration,
+  ) {}
 
   async ouvrir(
     utilisateur: { id: string; generation: number },
     origine: { ip: string; agent: string },
+    /** « Voir comme » : la session de la personne qui regarde. */
+    parentId: string | null = null,
   ): Promise<SessionOuverte> {
     const jeton = nouveauJeton();
-    const expireLe = new Date(Date.now() + DUREE_SESSION);
+    const expireLe = new Date(Date.now() + (parentId ? DUREE_VUE : DUREE_SESSION));
     await this.prisma.session.create({
       data: {
         jeton: empreinte(jeton),
@@ -86,6 +117,7 @@ export class Sessions {
         expireLe,
         ip: origine.ip,
         agent: origine.agent,
+        parentId,
       },
     });
     return { jeton, expire: expireLe.toISOString() };
@@ -98,14 +130,21 @@ export class Sessions {
       where: { jeton: empreinte(jeton) },
       include: {
         utilisateur: { include: { acces: { select: ACCES } } },
+        parent: { include: { utilisateur: true } },
       },
     });
     if (!s) return null;
     const maintenant = Date.now();
+    const { parent } = s;
     if (
-      s.expireLe.getTime() <= maintenant ||
-      s.generation !== s.utilisateur.generation ||
-      s.utilisateur.bloqueLe
+      !tient(s, maintenant) ||
+      (parent &&
+        !(
+          tient(parent, maintenant) &&
+          peutRegarder(parent.utilisateur) &&
+          !this.codeAFaire(parent.utilisateur) &&
+          seRegarde(s.utilisateur.role)
+        ))
     ) {
       await this.prisma.session.deleteMany({ where: { id: s.id } });
       return null;
@@ -130,8 +169,27 @@ export class Sessions {
         societes: estSuper(u) ? null : societes,
         droits,
         donnePar,
+        aide: u.role === 'AIDE' ? lireDroitsAide(u.droits) : null,
+        codeAFaire: !parent && this.codeAFaire(u),
+        regardePar: parent
+          ? { id: parent.utilisateurId, identifiant: parent.utilisateur.identifiant }
+          : null,
       },
     };
+  }
+
+  /** Le code à la connexion est obligatoire pour ce compte, et il manque. */
+  private codeAFaire(u: Pick<Utilisateur, 'role' | 'totpActif'>): boolean {
+    return this.configuration.doubleAuth && codeObligatoire(u.role) && !u.totpActif;
+  }
+
+  /** Ouvre l'écran d'un autre compte ; celui qui était ouvert depuis la même session se ferme. */
+  async ouvrirVue(
+    utilisateur: { id: string; generation: number },
+    origine: { ip: string; agent: string; sessionId: string },
+  ): Promise<SessionOuverte> {
+    await this.prisma.session.deleteMany({ where: { parentId: origine.sessionId } });
+    return this.ouvrir(utilisateur, origine, origine.sessionId);
   }
 
   async fermer(sessionId: string): Promise<void> {

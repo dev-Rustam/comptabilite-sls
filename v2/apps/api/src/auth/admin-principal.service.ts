@@ -16,9 +16,10 @@ import { SocietesService } from '../societes/societes.service';
  * création du compte, puis à nouveau chaque fois que la variable change.
  *
  * Quand un autre compte est super administrateur, `admin` peut devenir un
- * administrateur test. Changer COMPTA_PASSWORD lui rend alors tous ses droits :
- * c'est la clé de secours si le mot de passe du super administrateur est perdu
- * (il faut déjà être maître du serveur pour changer cette variable).
+ * administrateur test. Changer COMPTA_PASSWORD lui rend alors tous ses droits et
+ * retire son code à la connexion : c'est la clé de secours si le mot de passe ou le
+ * téléphone du super administrateur est perdu (il faut déjà être maître du serveur
+ * pour changer cette variable).
  */
 @Injectable()
 export class AdminPrincipal implements OnApplicationBootstrap {
@@ -90,19 +91,43 @@ export class AdminPrincipal implements OnApplicationBootstrap {
       return;
     }
     // la variable a changé : nouveau mot de passe, et toutes les sessions de l'administrateur sont fermées
+    // (au premier démarrage après une reprise de la v1, son code repris reste)
+    const sansCode = !!admin.motDePasseEnv && admin.totpActif;
     await this.prisma.$transaction([
       this.prisma.utilisateur.update({
         where: { id: admin.id },
-        data: { ...donnees, role: 'SUPERADMIN', principal: true, generation: { increment: 1 } },
+        data: {
+          ...donnees,
+          role: 'SUPERADMIN',
+          principal: true,
+          generation: { increment: 1 },
+          ...(sansCode
+            ? {
+                totpActif: false,
+                totpSecret: null,
+                totpEnAttente: null,
+                totpDernierPas: 0,
+                codesSecours: { deleteMany: {} },
+              }
+            : {}),
+        },
       }),
       this.prisma.session.deleteMany({ where: { utilisateurId: admin.id } }),
     ]);
     await this.noter(
       admin.id,
       'mot_de_passe',
-      admin.role === 'SUPERADMIN'
-        ? 'mot de passe changé sur le serveur (COMPTA_PASSWORD)'
-        : 'mot de passe changé sur le serveur (COMPTA_PASSWORD) : de nouveau super admin',
+      [
+        'mot de passe changé sur le serveur (COMPTA_PASSWORD)',
+        [
+          admin.role === 'SUPERADMIN' ? '' : 'de nouveau super admin',
+          sansCode ? 'code à la connexion retiré' : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+      ]
+        .filter(Boolean)
+        .join(' : '),
     );
     this.console.log(
       "Mot de passe de l'administrateur principal mis à jour depuis COMPTA_PASSWORD.",

@@ -35,6 +35,7 @@ export const MESSAGES_SITE = {
   api: 'Le serveur ne répond pas. Réessaie dans un instant.',
   tropGros: 'Fichier trop lourd (20 Mo maximum).',
   introuvable: 'Introuvable',
+  vue: 'Cet écran s’est refermé : tu es de retour sur ton propre compte.',
 } as const;
 
 /**

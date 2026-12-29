@@ -41,6 +41,9 @@ export const MESSAGES = {
   superAdmin: 'Réservé aux super administrateurs',
   administrateur: 'Réservé aux administrateurs',
   comptable: 'Réservé aux comptables',
+  aide: 'Le super admin ne t’a pas confié ce geste.',
+  tuRegardes: 'Tu regardes. Pour corriger, tu ouvres le dossier avec ton propre compte.',
+  codeAFaire: 'Installe d’abord le code à la connexion : il est obligatoire pour ton compte.',
   societeIntrouvable: 'Société introuvable',
   societeInterdite: "Tu n'as pas accès à cette société",
 } as const;

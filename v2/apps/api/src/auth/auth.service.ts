@@ -3,8 +3,8 @@ import { Prisma, type Role, type Utilisateur } from '@prisma/client';
 import { z } from 'zod';
 import { ADMIN, IDENTIFIANT } from '../comptes/comptes.service';
 import { Configuration } from '../config/configuration';
-import { ErreurApi, interdit, invalide } from '../commun/erreurs';
-import type { Compte, ContexteRequete } from '../commun/requete';
+import { ErreurApi, interdit, introuvable, invalide } from '../commun/erreurs';
+import { type Compte, type ContexteRequete, codeObligatoire, seRegarde } from '../commun/requete';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { Journal } from '../securite/journal.service';
@@ -46,6 +46,8 @@ export const MESSAGES_AUTH = {
   totpDeja: 'La double authentification est déjà active.',
   totpHeure: "Code incorrect : vérifie l'heure de ton téléphone et réessaie.",
   actuel: 'Ton mot de passe actuel est incorrect.',
+  vueInconnue: 'Ce compte n’existe pas, ou son écran ne se regarde pas.',
+  vueBloquee: 'Ce compte est bloqué : il n’a plus d’écran à regarder.',
   identique: "Le nouveau mot de passe doit être différent de l'ancien.",
 } as const;
 
@@ -90,6 +92,7 @@ export interface CreationDeCompte {
   motif: (societe: string) => string;
 }
 
+export const schemaVoirComme = z.object({ compte: z.string().max(60) });
 export const schemaMotDePasse = z.object({ actuel: champ, nouveau: champ });
 
 export type ResultatConnexion =
@@ -102,6 +105,8 @@ export interface EtatSecurite {
   login: string;
   totpDispo: boolean;
   totp: boolean;
+  /** Ce compte ne peut pas s'en passer : il voit plusieurs dossiers. */
+  obligatoire: boolean;
   /** Codes de secours encore utilisables. */
   secours: number;
 }
@@ -361,6 +366,32 @@ export class AuthService {
     return { ...(await this.ouvrir(cree.u, origine)), societe: cree.societeId };
   }
 
+  /**
+   * « Voir comme » : ouvre l'écran exact d'un client, d'un comptable ou d'un collaborateur, en
+   * lecture seule. Chaque passage est noté au journal, au nom de la personne qui regarde.
+   */
+  async voirComme(id: string, acteur: Compte, origine: ContexteRequete): Promise<SessionOuverte> {
+    const cible = await this.prisma.utilisateur.findUnique({ where: { id } });
+    if (!cible || !seRegarde(cible.role)) throw introuvable(MESSAGES_AUTH.vueInconnue);
+    if (cible.bloqueLe) throw invalide(MESSAGES_AUTH.vueBloquee, 'bloque');
+    const vue = await this.sessions.ouvrirVue(cible, {
+      ip: origine.ip,
+      agent: origine.agent,
+      sessionId: origine.sessionId ?? '',
+    });
+    await this.journal.noter(
+      {
+        type: 'voir_comme',
+        motif: `écran de ${cible.identifiant} regardé`,
+        identifiant: acteur.identifiant,
+        utilisateurId: acteur.id,
+        details: { compte: cible.id, identifiant: cible.identifiant },
+      },
+      origine,
+    );
+    return vue;
+  }
+
   // ── réglages de son propre compte ──
 
   private async utilisateur(compte: Compte): Promise<Utilisateur> {
@@ -374,6 +405,7 @@ export class AuthService {
       login: u.identifiant,
       totpDispo: dispo,
       totp: dispo && u.totpActif,
+      obligatoire: dispo && codeObligatoire(u.role),
       secours: u.totpActif
         ? await this.prisma.codeSecours.count({ where: { utilisateurId: u.id, utiliseLe: null } })
         : 0,

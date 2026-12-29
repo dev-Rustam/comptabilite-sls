@@ -281,8 +281,9 @@ export class CalculsController {
       {
         type: 'bulletin',
         motif: 'bulletin de paie téléchargé',
-        identifiant: compte.identifiant,
-        utilisateurId: compte.id,
+        // (pendant « Voir comme », c'est la personne qui regarde qui télécharge)
+        identifiant: compte.regardePar?.identifiant ?? compte.identifiant,
+        utilisateurId: compte.regardePar?.id ?? compte.id,
         societeId,
         details: { bulletin: id },
       },

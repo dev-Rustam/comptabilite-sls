@@ -41,6 +41,8 @@ enum Role {
   ADMIN_TEST
   /// Travaille dans le cabinet d'un comptable, sur les clients que celui-ci lui confie (v2).
   COLLABORATEUR
+  /// Aide le super administrateur, avec les droits que celui-ci lui donne (v2).
+  AIDE
 }
 
 model Utilisateur {
@@ -74,6 +76,7 @@ model Utilisateur {
   /// Compte bloqué : il ne se connecte plus, ce qu'il a fait reste (v2).
   bloqueLe          DateTime?
   /// Collaborateur : le comptable dont il fait partie du cabinet, et ce qu'il ouvre chez ses clients.
+  /// Équipe du super administrateur : les gestes permis (`{"voirComme": true, …}`).
   cabinetId         String?
   droits            Json?
 
@@ -119,10 +122,16 @@ model Session {
   ip            String?
   agent         String?
 
+  /// « Voir comme » : la session de la personne qui regarde l'écran de `utilisateur`. Elle se ferme avec.
+  parentId      String?
+
   utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  parent      Session?    @relation("VoirComme", fields: [parentId], references: [id], onDelete: Cascade)
+  vues        Session[]   @relation("VoirComme")
 
   @@index([utilisateurId])
   @@index([expireLe])
+  @@index([parentId])
   @@map("sessions")
 }
 

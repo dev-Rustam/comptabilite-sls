@@ -137,6 +137,8 @@ const ids = (liste: { id: string }[]): string[] => liste.map((s) => s.id).sort()
 
 describe('reprise des données de la v1', () => {
   let appli: Appli;
+  /** Le même serveur, code à la connexion éteint : le patron, repris sans code, y ouvre ses dossiers. */
+  let sansCode: Appli;
   let services: ServicesReprise;
   let reprise: Reprise;
   /** Le dossier de données de la v1. */
@@ -164,7 +166,7 @@ describe('reprise des données de la v1', () => {
   const action = (r: Rapport, id: string): string | undefined =>
     r.societes.find((s) => s.id === id)?.action;
   const patron = (): Promise<Visiteur> =>
-    appli.visiteur().connecter(PATRON.login, PATRON.motDePasse);
+    sansCode.visiteur().connecter(PATRON.login, PATRON.motDePasse);
 
   /** Nombre de lignes de chaque table : sert à prouver que rien n'a été écrit, ou rien en double. */
   async function compterTout(): Promise<Record<string, number>> {
@@ -346,9 +348,14 @@ describe('reprise des données de la v1', () => {
       dossierFichiers,
     };
     reprise = new Reprise(services);
+    sansCode = await Appli.demarrer(
+      { COMPTA_2FA: '0', COMPTA_DATA: process.env.COMPTA_DATA },
+      true,
+    );
   }, 180_000);
 
   afterAll(async () => {
+    await sansCode?.fermer();
     await appli?.fermer();
     if (source) rmSync(source, { recursive: true, force: true });
   });
@@ -703,6 +710,15 @@ describe('reprise des données de la v1', () => {
     const moi = (await secours.visiteur.get('/moi').expect(200)).body;
     expect(ids(moi.societes as { id: string }[])).toEqual(['main', atelier].sort());
     await secours.visiteur.get(`/societes/${inscrite}/dossier`).expect(403);
+  });
+
+  it('un super administrateur repris sans code l’installe avant d’ouvrir un dossier', async () => {
+    const v = await appli.visiteur().connecter(PATRON.login, PATRON.motDePasse);
+    expect((await v.get('/moi').expect(200)).body).toMatchObject({ codeAFaire: true });
+    expect((await v.get('/societes/main/dossier').expect(403)).body.error).toBe('code_a_faire');
+    // un client, lui, choisit
+    const client = await appli.visiteur().connecter(CLIENT.login, CLIENT.motDePasse);
+    await client.get(`/societes/${atelier}/dossier`).expect(200);
   });
 
   it('les fichiers déposés sont là, à l’octet près, et chacun reste dans sa société', async () => {

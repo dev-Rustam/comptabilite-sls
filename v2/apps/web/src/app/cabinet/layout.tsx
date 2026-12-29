@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import { BandeauVue } from '@/components/cadre/bandeau-vue';
 import { CadreEspace } from '@/components/cadre-espace';
 import { Messages } from '@/components/ui/toast';
 import { ROLES } from '@/lib/administration';
@@ -19,7 +20,9 @@ export default async function PagesCabinet({ children }: { children: ReactNode }
   const moi = await cabinet();
   return (
     <Messages>
+      <BandeauVue moi={moi} />
       <CadreEspace
+        moi={moi}
         nom="Pages du comptable"
         sous={`${ROLES[moi.role]} · ${moi.nom || moi.login}`}
         pages={moi.role === 'comptable' ? [CLIENTS, EQUIPE, SECURITE] : [CLIENTS, SECURITE]}

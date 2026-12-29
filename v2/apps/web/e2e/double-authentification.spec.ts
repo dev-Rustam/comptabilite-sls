@@ -1,7 +1,15 @@
+import { ADRESSE_SITE, ADRESSE_SITE_CODE } from './outils/environnement';
 import {
+  appeler,
+  autreNavigateur,
+  capturer,
   compteInvente,
+  connecter,
+  debordement,
   dit,
   expect,
+  hasard,
+  identifier,
   inscrire,
   ouvrirOnglet,
   ouvrirPage,
@@ -10,6 +18,9 @@ import {
   test,
 } from './outils/parcours';
 import { codeTotp } from './outils/totp';
+
+/** Le site où le code à la connexion est allumé. */
+test.use({ baseURL: ADRESSE_SITE_CODE });
 
 test('double authentification : activation, connexion avec le code, code de secours', async ({
   page,
@@ -74,4 +85,81 @@ test('double authentification : activation, connexion avec le code, code de seco
   await retrait.getByRole('button', { name: 'Désactiver', exact: true }).click();
   await dit(page, 'Double authentification désactivée');
   await expect(securite).toContainText('Double authentification désactivée');
+});
+
+// (un compte créé pour ce parcours : celui de l'administrateur n'est jamais modifié)
+test('un comptable installe le code avant tout le reste, change de téléphone, puis le perd', async ({
+  page,
+  browser,
+}) => {
+  const mail = `martin-${hasard()}@cabinet.example`;
+  const motDePasse = 'Parapluie-Orange-3391';
+  const { page: chef } = await autreNavigateur(browser, { baseURL: ADRESSE_SITE });
+  await connecter(chef);
+  const cree = await appeler(chef, '/api/compta/comptes', {
+    methode: 'POST',
+    corps: { login: mail, nom: 'Cabinet Martin', role: 'comptable', password: motDePasse },
+  });
+  expect(cree.statut, JSON.stringify(cree.corps)).toBe(200);
+
+  const seConnecter = async (): Promise<void> => {
+    await page.goto('/connexion');
+    await identifier(page, mail, motDePasse);
+  };
+  /** Installe le code sur un téléphone inventé, et rend les codes de secours. */
+  const installer = async (): Promise<string[]> => {
+    await page.waitForURL(/\/securiser$/);
+    await page.getByRole('button', { name: 'Installer le code sur mon téléphone' }).click();
+    const cle = (await page.getByTestId('cle-totp').innerText()).replace(/\s+/g, '');
+    await page.getByLabel('Code à 6 chiffres').fill(codeTotp(cle));
+    await page.getByRole('button', { name: 'Activer', exact: true }).click();
+    const secours = (await page.getByTestId('codes-secours').innerText()).trim().split(/\s+/);
+    await capturer(page, 'code-3-secours');
+    await page.getByRole('button', { name: "J'ai noté mes codes" }).click();
+    await page.waitForURL(/\/cabinet$/);
+    return secours;
+  };
+
+  // 1. la première connexion mène à l'installation, et nulle part ailleurs
+  await seConnecter();
+  await page.waitForURL(/\/securiser$/);
+  await expect(page.getByRole('heading', { name: 'Protège ton compte' })).toBeVisible();
+  await capturer(page, 'code-1-securiser');
+  await page.goto('/cabinet');
+  await page.waitForURL(/\/securiser$/);
+  const ferme = await appeler(page, '/api/compta/cabinet');
+  expect(ferme.statut).toBe(403);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Installer le code sur mon téléphone' }).click();
+  await expect(page.getByTestId('cle-totp')).toBeVisible();
+  expect(await debordement(page)).toBe(0);
+  await capturer(page, 'code-2-telephone');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload();
+  const secours = await installer();
+  // une fois installé, la page n'a plus rien à faire
+  await page.goto('/securiser');
+  await page.waitForURL(/\/cabinet$/);
+
+  // 2. changer de téléphone : un dernier code, puis une nouvelle installation
+  await page.goto('/cabinet/securite');
+  await page.getByRole('button', { name: 'Changer de téléphone' }).click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.getByLabel('Code de ton application ou code de secours').fill(secours[0] ?? '');
+  await fenetre.getByRole('button', { name: 'Continuer' }).click();
+  await installer();
+
+  // 3. téléphone perdu : le super admin retire le code, le comptable en installe un autre
+  await chef.goto('/admin');
+  await chef.getByRole('searchbox').fill(mail);
+  const ligne = chef.getByTestId('comptes').getByRole('row').filter({ hasText: mail });
+  await ligne.getByRole('link', { name: 'Cabinet Martin' }).click();
+  await chef.getByRole('button', { name: 'Téléphone perdu' }).click();
+  await chef.getByRole('button', { name: 'Retirer son code' }).click();
+  await dit(chef, 'Code retiré');
+  await expect(chef.getByTestId('infos')).toContainText('pas installé');
+  await page.goto('/cabinet');
+  await expect(page).toHaveURL(/\/connexion/);
+  await seConnecter();
+  await installer();
 });

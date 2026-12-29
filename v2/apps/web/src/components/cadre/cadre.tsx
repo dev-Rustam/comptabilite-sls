@@ -151,13 +151,16 @@ export function Cadre({ children }: { children: ReactNode }) {
                   Mon compte
                 </Link>
               )}
-              <button
-                type="button"
-                className="text-muted-foreground mr-2 underline underline-offset-2"
-                onClick={deconnecter}
-              >
-                Se déconnecter
-              </button>
+              {/* (pendant « Voir comme », le bandeau a son bouton « Quitter ») */}
+              {!moi.regarde && (
+                <button
+                  type="button"
+                  className="text-muted-foreground mr-2 underline underline-offset-2"
+                  onClick={deconnecter}
+                >
+                  Se déconnecter
+                </button>
+              )}
               <label htmlFor="periode-annee">Période</label>
               <Select
                 aria-label="Trimestre"

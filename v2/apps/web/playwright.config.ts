@@ -2,9 +2,13 @@ import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import {
   ADRESSE_API,
+  ADRESSE_API_CODE,
   ADRESSE_SITE,
+  ADRESSE_SITE_CODE,
   ENVIRONNEMENT_API,
+  ENVIRONNEMENT_API_CODE,
   ENVIRONNEMENT_SITE,
+  ENVIRONNEMENT_SITE_CODE,
 } from './e2e/outils/environnement';
 
 /**
@@ -67,6 +71,30 @@ export default defineConfig({
       cwd: __dirname,
       url: `${ADRESSE_SITE}/health`,
       env: ENVIRONNEMENT_SITE,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+    // les mêmes, avec le code à la connexion allumé ; Playwright les lance après les premiers, une
+    // fois la base prête
+    {
+      name: 'API avec code',
+      command: 'node dist/main.js',
+      cwd: path.join(__dirname, '..', 'api'),
+      url: `${ADRESSE_API_CODE}/health`,
+      env: ENVIRONNEMENT_API_CODE,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+    {
+      name: 'Site avec code',
+      command: 'node e2e/outils/site.mjs',
+      cwd: __dirname,
+      url: `${ADRESSE_SITE_CODE}/health`,
+      env: ENVIRONNEMENT_SITE_CODE,
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'pipe',
