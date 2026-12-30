@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useArrivee } from '@/components/support/annonce';
 import { liaison } from '@/lib/client/direct';
 import { useSuivi } from '@/lib/client/suivi';
+import type { MessageArrive } from '@/lib/support';
 
 /** Un serveur inventé : il tient les flux ouverts, et compte les lectures. */
 class Serveur {
@@ -158,5 +160,43 @@ describe('la liaison en direct', () => {
     await laisser();
     await laisser(12_000);
     expect(lu()).toBe('4');
+  });
+});
+
+describe('ce qui s’annonce', () => {
+  const message = (creeLe: string): MessageArrive => ({
+    conversation: 'c1',
+    nom: 'Inès',
+    extrait: `message de ${creeLe}`,
+    creeLe,
+  });
+  function Annonce({ dernier, la }: { dernier?: MessageArrive | null; la?: boolean }) {
+    const { arrive, fermer } = useArrivee(dernier, la ?? false);
+    return <button onClick={fermer}>{arrive?.extrait ?? 'rien'}</button>;
+  }
+  const dit = (): string => screen.getByRole('button').textContent;
+
+  it('ce qui attendait déjà ne s’annonce pas ; ce qui arrive, une seule fois', () => {
+    const { rerender } = render(<Annonce />);
+    rerender(<Annonce dernier={message('10:00')} />);
+    expect(dit()).toBe('rien');
+    rerender(<Annonce dernier={message('10:05')} />);
+    expect(dit()).toBe('message de 10:05');
+    act(() => screen.getByRole('button').click());
+    expect(dit()).toBe('rien');
+    // lu ailleurs : l'ancien message redevient « le dernier », sans se réannoncer
+    rerender(<Annonce dernier={message('10:00')} />);
+    expect(dit()).toBe('rien');
+    rerender(<Annonce dernier={null} />);
+    rerender(<Annonce dernier={message('10:09')} />);
+    expect(dit()).toBe('message de 10:09');
+  });
+
+  it('un message arrivé sous les yeux ne s’annonce pas après coup', () => {
+    const { rerender } = render(<Annonce dernier={null} />);
+    rerender(<Annonce dernier={message('10:05')} la />);
+    expect(dit()).toBe('rien');
+    rerender(<Annonce dernier={message('10:05')} />);
+    expect(dit()).toBe('rien');
   });
 });

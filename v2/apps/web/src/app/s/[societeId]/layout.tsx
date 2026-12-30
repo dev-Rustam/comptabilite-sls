@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { BandeauVue } from '@/components/cadre/bandeau-vue';
 import { Cadre } from '@/components/cadre/cadre';
 import { Aide } from '@/components/support/aide';
+import { AnnonceSupport } from '@/components/support/annonce';
 import { Messages } from '@/components/ui/toast';
 import { FournisseurDossier } from '@/lib/client/dossier';
 import { compteConnecte, exigerCompte } from '@/lib/serveur/session';
@@ -39,6 +40,7 @@ export default async function PagesSociete({
         <Cadre>{children}</Cadre>
       </FournisseurDossier>
       <Aide moi={moi} />
+      <AnnonceSupport moi={moi} />
     </Messages>
   );
 }

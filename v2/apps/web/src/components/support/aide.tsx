@@ -20,6 +20,7 @@ import {
 } from '@/lib/support';
 import type { Moi } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { CarteMessage, useArrivee } from './annonce';
 import { type Envoi, Fil, Redaction } from './messages';
 
 const SECONDE = 1000;
@@ -117,6 +118,7 @@ function Panneau({ moi }: { moi: Moi }) {
     relire: relireAccueil,
   } = useSuivi<AccueilSupport>(ouvert ? '/support' : '', 15 * SECONDE, DIRECT_AIDE);
   const nombre = compteur.donnees?.nombre ?? 0;
+  const { arrive, fermer: refermerAnnonce } = useArrivee(compteur.donnees?.dernier, ouvert);
   const bouton = useRef<HTMLButtonElement>(null);
   const panneau = useRef<HTMLDivElement>(null);
 
@@ -146,25 +148,37 @@ function Panneau({ moi }: { moi: Moi }) {
 
   if (!ouvert)
     return (
-      <button
-        ref={bouton}
-        type="button"
-        aria-label={nombre ? `Aide, ${nombre} réponse${nombre > 1 ? 's' : ''} à lire` : 'Aide'}
-        data-testid="bouton-aide"
-        className="border-background bg-foreground text-background focus-visible:outline-ring fixed right-[max(16px,env(safe-area-inset-right,0px))] bottom-[max(16px,env(safe-area-inset-bottom,0px))] z-20 flex min-h-11 items-center gap-2 rounded-full border-[1.5px] px-5 text-[15px] font-semibold outline-none focus-visible:outline-[3px] focus-visible:outline-offset-2 print:hidden"
-        onClick={() => {
-          // on retrouve la conversation quittée, sauf si une réponse attend ailleurs
-          if (nombre) setVue(LISTE);
-          setOuvert(true);
-        }}
-      >
-        Aide
-        {nombre > 0 && (
-          <span className="bg-accent text-accent-foreground min-w-6 rounded-full px-1.5 text-center text-sm">
-            {nombre}
-          </span>
-        )}
-      </button>
+      <>
+        <CarteMessage
+          message={arrive}
+          nom={arrive?.nom || 'Support'}
+          ouvrir={() => {
+            setVue(arrive?.conversation ?? LISTE);
+            setOuvert(true);
+          }}
+          fermer={refermerAnnonce}
+          className="bottom-[calc(max(16px,env(safe-area-inset-bottom,0px))+56px)]"
+        />
+        <button
+          ref={bouton}
+          type="button"
+          aria-label={nombre ? `Aide, ${nombre} réponse${nombre > 1 ? 's' : ''} à lire` : 'Aide'}
+          data-testid="bouton-aide"
+          className="border-background bg-foreground text-background focus-visible:outline-ring fixed right-[max(16px,env(safe-area-inset-right,0px))] bottom-[max(16px,env(safe-area-inset-bottom,0px))] z-20 flex min-h-11 items-center gap-2 rounded-full border-[1.5px] px-5 text-[15px] font-semibold outline-none focus-visible:outline-[3px] focus-visible:outline-offset-2 print:hidden"
+          onClick={() => {
+            // on retrouve la conversation quittée, sauf si une réponse attend ailleurs
+            if (nombre) setVue(LISTE);
+            setOuvert(true);
+          }}
+        >
+          Aide
+          {nombre > 0 && (
+            <span className="bg-accent text-accent-foreground min-w-6 rounded-full px-1.5 text-center text-sm">
+              {nombre}
+            </span>
+          )}
+        </button>
+      </>
     );
 
   const conversations = accueil?.conversations ?? [];
