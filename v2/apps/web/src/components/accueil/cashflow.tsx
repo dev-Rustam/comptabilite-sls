@@ -92,18 +92,24 @@ function Ligne({ p }: { p: PartCashflow }) {
   const contenu = (
     <>
       <Pastille cle={p.cle} />
-      <span className="grow font-medium">{p.nom}</span>
-      <span className="font-semibold whitespace-nowrap tabular-nums">{eur(p.montant)}</span>
-      <span className="text-muted-foreground w-12 flex-none text-right text-[15px] whitespace-nowrap tabular-nums">
+      <span className="min-w-0 grow font-medium break-words hyphens-auto">{p.nom}</span>
+      <span className="flex-none font-semibold whitespace-nowrap tabular-nums">
+        {eur(p.montant)}
+      </span>
+      <span className="text-muted-foreground w-12 flex-none text-right text-[15px] whitespace-nowrap tabular-nums max-[760px]:w-10 max-[760px]:text-sm">
         {p.pct || '< 1'}&nbsp;%
       </span>
     </>
   );
   if (p.cle === 'surplus')
-    return <div className="flex min-h-11 items-center gap-3 pr-[22px]">{contenu}</div>;
+    return (
+      <div className="flex min-h-11 items-center gap-3 pr-[22px] max-[760px]:gap-2 max-[760px]:text-[15px]">
+        {contenu}
+      </div>
+    );
   return (
     <details className="group">
-      <summary className="focus-visible:outline-ring flex min-h-11 list-none items-center gap-3 outline-none focus-visible:outline-[3px] [&::-webkit-details-marker]:hidden">
+      <summary className="focus-visible:outline-ring flex min-h-11 list-none items-center gap-3 outline-none focus-visible:outline-[3px] max-[760px]:gap-2 max-[760px]:text-[15px] [&::-webkit-details-marker]:hidden">
         {contenu}
         <ChevronDown
           aria-hidden="true"

@@ -146,6 +146,24 @@ test('quand l’argent ne suffit pas, l’accueil dit combien il manque ; il tie
   await expect(bloc).not.toContainText('Surplus');
   await page.getByTestId('cashflow-parts').locator('summary').first().click();
   expect(await debordement(page)).toBe(0);
+  // dans une ligne, le nom, le montant et le pourcentage ne se chevauchent pas
+  const chevauchements = await page
+    .getByTestId('cashflow-parts')
+    .locator('summary')
+    .evaluateAll((lignes) =>
+      lignes.flatMap((ligne) => {
+        const textes = [...ligne.querySelectorAll('span')].filter((s) => s.textContent);
+        const cadres = textes.map((s) => {
+          const r = document.createRange();
+          r.selectNodeContents(s);
+          return r.getBoundingClientRect();
+        });
+        return cadres.some((c, i) => i > 0 && c.left < cadres[i - 1]!.right - 0.5)
+          ? [ligne.textContent]
+          : [];
+      }),
+    );
+  expect(chevauchements).toEqual([]);
   await page.emulateMedia({ colorScheme: 'dark' });
   await capturer(page, 'accueil-4-telephone-sombre');
 });
