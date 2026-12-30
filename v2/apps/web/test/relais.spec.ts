@@ -114,9 +114,7 @@ describe('relais entre le navigateur et l’API', () => {
         headers: { accept: 'text/event-stream' },
         signal: page.signal,
       });
-    const r = await flux();
-    // le proxy de Coolify ne le compresse pas : il le garderait en réserve
-    expect(r.headers.get('content-encoding')).toBe('identity');
+    await flux();
     expect(envoye().init.signal?.aborted).toBe(false);
     page.abort();
     expect(envoye().init.signal?.aborted).toBe(true);
@@ -129,9 +127,8 @@ describe('relais entre le navigateur et l’API', () => {
 
     // une demande ordinaire va au bout, même si la page est partie
     versApi.mockClear();
-    const ordinaire = await appeler(GET, 'support');
+    await appeler(GET, 'support');
     expect(envoye().init.signal).toBeUndefined();
-    expect(ordinaire.headers.get('content-encoding')).toBeNull();
   });
 
   it('ajoute le jeton de la session et l’adresse signée de la personne', async () => {

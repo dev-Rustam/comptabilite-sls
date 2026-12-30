@@ -834,7 +834,7 @@ un clic ouvre la conversation. Ce qui attendait déjà à l'ouverture d'une page
 - **Si elle ne passe pas** (réseau d'entreprise, serveur qui redémarre), les pages se relisent toutes les
   4 à 30 secondes, et la liaison est retentée. Rien à régler dans Coolify : son proxy compresse les
   réponses et garderait ces petits messages en réserve, donc le site lui demande de ne pas toucher à
-  celle-ci (`apps/web/src/lib/serveur/flux.ts`).
+  celle-ci (`apps/web/next.config.ts`).
 - **Un onglet caché n'est pas relié** : il se met à jour quand on y revient. Entre-temps, il y a les mails.
 - **Une seule API.** Les annonces circulent dans sa mémoire (`apps/api/src/support/direct.service.ts`). Avec
   plusieurs exemplaires, il faudrait les relayer par Redis.

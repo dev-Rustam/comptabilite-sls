@@ -18,13 +18,3 @@ export function finDuFlux(requete: Request): AbortSignal {
 /** Cette demande ouvre-t-elle un flux ? */
 export const estUnFlux = (requete: Request): boolean =>
   requete.method === 'GET' && requete.headers.get('accept') === 'text/event-stream';
-
-/**
- * Demande aux proxys de laisser passer chaque message dès qu'il est écrit. Celui de Coolify (Traefik)
- * compresse les réponses, et garde les petits messages en réserve pour cela ; il laisse tranquille une
- * réponse qui annonce déjà son encodage, ici « aucun ». Le second en-tête s'adresse à nginx.
- */
-export function auFilDeLeau(entetes: Headers): void {
-  entetes.set('Content-Encoding', 'identity');
-  entetes.set('X-Accel-Buffering', 'no');
-}

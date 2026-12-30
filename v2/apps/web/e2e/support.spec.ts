@@ -238,8 +238,11 @@ test('en direct : chaque message arrive tout de suite des deux côtés, sans act
   const annonce = (p: Page): Locator => p.getByTestId('message-arrive');
 
   // 1. le super admin travaille ailleurs dans le logiciel : la question s'annonce en bas à droite
+  const liaison = page.waitForResponse((r) => r.url().endsWith('/support/direct'));
   await page.goto(`/s/${societe}/ventes`);
   await pret(page);
+  // sans cet en-tête, le proxy de Coolify garderait les messages en réserve pour les compresser
+  expect((await liaison).headers()['content-encoding']).toBe('identity');
   await expect(annonce(page)).toHaveCount(0);
   await bouton(ines).click();
   await aide(ines).getByLabel('Ta question').fill('Bonjour, comment ajouter un client ?');
