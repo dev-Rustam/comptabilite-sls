@@ -17,13 +17,16 @@ export type Collection =
   | 'salaries'
   | 'documents'
   | 'immos'
-  | 'odinv';
+  | 'odinv'
+  /** Banque bis, dans l'onglet Situation (v2). */
+  | 'banqueBis';
 
 /**
  * Les réglages d'une société : fiche, taux de paie, bilan d'ouverture, organismes sociaux,
- * dossier fiscal (v2) et modèles de facture (v2).
+ * dossier fiscal (v2), modèles de facture (v2) et Situation (v2).
  */
-export type Reglage = 'societe' | 'taux' | 'ouverture' | 'social' | 'fiscal' | 'modeles';
+export type Reglage =
+  'societe' | 'taux' | 'ouverture' | 'social' | 'fiscal' | 'modeles' | 'situation';
 
 export type Modification =
   /** Nouvelle fiche : son identifiant est créé à l'enregistrement. */

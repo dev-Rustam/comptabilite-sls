@@ -420,6 +420,8 @@ const ECRIRE_LISTE: Readonly<Record<Collection, readonly Rubrique[]>> = {
   odinv: ['resultat'],
   paie: ['bulletins'],
   salaries: ['bulletins'],
+  // la Situation n'est à aucune rubrique : ni un client ni un collaborateur ne l'ouvre
+  banqueBis: [],
 };
 const ECRIRE_REGLAGE: Readonly<Record<Reglage, readonly Rubrique[]>> = {
   societe: ['societe'],
@@ -428,6 +430,7 @@ const ECRIRE_REGLAGE: Readonly<Record<Reglage, readonly Rubrique[]>> = {
   ouverture: ['societe', 'resultat'],
   modeles: ['ventes', 'societe'],
   taux: ['bulletins'],
+  situation: [],
 };
 
 /** Les champs de la fiche de la société qu'une autre rubrique met à jour en passant : les compteurs, le solde… */
@@ -445,6 +448,7 @@ export const REFUS_DROITS = {
   paie: 'C’est ton comptable qui prépare la paie : tu peux voir et télécharger les bulletins.',
   voir: (r: Rubrique): string =>
     `Tu peux regarder « ${TEXTES_RUBRIQUES[r].nom} », pas modifier. Demande à la personne qui règle tes accès.`,
+  situation: 'L’onglet Situation n’est pas ouvert pour toi.',
   range: 'Ton comptable a déjà rangé ce document : demande-lui de le changer.',
   rien: (r: Rubrique): string =>
     `« ${TEXTES_RUBRIQUES[r].nom} » n’est pas ouvert pour toi. Demande à la personne qui règle tes accès.`,
@@ -457,6 +461,10 @@ export const refusDroit = (droits: Droits, r: Rubrique, voulu: Niveau): string =
     : voulu === 'faire' && permet(droits, r, 'voir')
       ? REFUS_DROITS.voir(r)
       : REFUS_DROITS.rien(r);
+
+/** Cette modification écrit dans l'onglet Situation. */
+export const toucheSituation = (m: Modification): boolean =>
+  m.op === 'regler' ? m.reglage === 'situation' : m.collection === 'banqueBis';
 
 /**
  * Une note de frais est un achat avancé par quelqu'un : qui prépare la paie peut l'écrire sans avoir
@@ -491,6 +499,7 @@ export function refusModification(droits: Droits | null, m: Modification): strin
       : null;
   }
   if (m.op === 'regler' && m.reglage === 'societe' && champsPermis(droits).length) return null;
+  if (toucheSituation(m)) return REFUS_DROITS.situation;
   return refusDroit(droits, R[0] ?? 'bulletins', 'faire');
 }
 

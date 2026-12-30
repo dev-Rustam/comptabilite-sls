@@ -193,6 +193,7 @@ describe('ce qu’écrit un compte limité', () => {
     'odinv',
     'paie',
     'salaries',
+    'banqueBis',
   ];
   const permises = (droits: Droits | null): string[] =>
     COLLECTIONS.filter((c) => refusModification(droits, ajouter(c, {})) === null);

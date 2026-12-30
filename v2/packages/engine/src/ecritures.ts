@@ -16,13 +16,13 @@ import { cmp, eur } from './texte';
 import { buyT, invT } from './totaux';
 import type { Modification } from './modifications';
 import { NOM_TRAJET, estTrajet } from './trajets';
-import { bankSale, bankTva, ventilationBanque } from './tva';
-import type { Bulletin, Dossier, EcritureInventaire } from './types';
+import { bankSale, bankTva, compteVente, ventilationBanque } from './tva';
+import type { Bulletin, Dossier, EcritureInventaire, LigneBanque, MarqueBis } from './types';
 import { ventilationAchat, ventilationVente, type LigneVentilee } from './ventilation';
 
 /** Une ligne d'écriture. */
 export interface Ecriture {
-  /** Journal : VT, HA, BQ ou OD. */
+  /** Journal : VT, HA, BQ, CA (caisse, dans la Situation) ou OD. */
   j: string;
   /** Date AAAA-MM-JJ. */
   d: string;
@@ -226,6 +226,48 @@ function odEntries(d: Dossier, f: FiltreDate, P: Passer): void {
   });
 }
 
+/**
+ * Les écritures d'une ligne de Banque bis : une seule pièce, avec sa charge ou son produit, sa TVA
+ * et la banque (512) ou la caisse (530). Le même numéro suit la pièce dans tous les documents.
+ */
+function ecrituresBis(bis: MarqueBis, b: LigneBanque, P: Passer): void {
+  const l = bis.lignes[b.id];
+  if (!l) return;
+  const m = num(b.montant);
+  const lib = b.libelle ?? '';
+  const j = l.caisse ? 'CA' : 'BQ';
+  /** Passe un montant du côté de la dépense (débit) ou de l'encaissement (crédit) ; négatif, il change de côté. */
+  const passer = (c: string, texte: string, montant: number, aux = ''): void => {
+    const debit = m < 0 ? montant : -montant;
+    P(j, b.date ?? '', l.numero, c, texte, Math.max(debit, 0), Math.max(-debit, 0), l.piece, aux);
+  };
+  const tresorerie = (): void => {
+    passer(l.caisse ? '530' : '512', lib, -Math.abs(m));
+  };
+  if (m > 0) tresorerie();
+  const tva = new Map<string, number>();
+  const cumuler = (c: string, v: number): void => {
+    if (v) tva.set(c, r2((tva.get(c) ?? 0) + v));
+  };
+  for (const v of l.V) {
+    // le grand livre et le FEC disent quel client, quel fournisseur ou quel salarié
+    passer(v.compte, v.libelle || lib, v.ht, /^(401|411|421)/.test(v.compte) ? lib : '');
+    if (v.auto) {
+      cumuler('44566', v.auto);
+      cumuler('4452', -v.auto);
+    } else
+      cumuler(compteVente(v.compte) ? '44571' : /^2/.test(v.compte) ? '44562' : '44566', v.tva);
+  }
+  for (const [c, v] of tva) {
+    passer(
+      c,
+      lib + (c === '44571' ? ' TVA collectée' : c === '4452' ? ' TVA autoliquidée' : ' TVA'),
+      v,
+    );
+  }
+  if (m <= 0) tresorerie();
+}
+
 /** Les écritures d'un document : une facture, un achat ou une opération de banque ; le reste ensemble. */
 export interface EcrituresDocument {
   collection: 'factures' | 'achats' | 'banque' | null;
@@ -311,6 +353,10 @@ export function ecrituresParDocument(d: Dossier, f: FiltreDate): EcrituresDocume
     .filter((b) => f(b.date))
     .forEach((b) => {
       ouvrir('banque', b.id);
+      if (d.bis) {
+        ecrituresBis(d.bis, b, P);
+        return;
+      }
       const m = num(b.montant);
       const date = b.date ?? '';
       const p = 'BQ-' + b.id.slice(1, 9);

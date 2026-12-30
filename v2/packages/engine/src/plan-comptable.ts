@@ -291,6 +291,8 @@ const PCG: Readonly<Record<string, string>> = (() => {
     '455': 'Associés, comptes courants',
     '471': "Compte d'attente",
     '512': 'Banque',
+    // trois chiffres au moins : le FEC le demande pour chaque compte (article A47 A-1 du LPF) (v2)
+    '530': 'Caisse',
     '580': 'Virements internes',
     '6061': 'Fournitures non stockables (énergie, carburant)',
     '6063': 'Petit équipement et fournitures',
@@ -320,5 +322,6 @@ export const JLIB: Readonly<Record<string, string>> = {
   VT: 'Ventes',
   HA: 'Achats',
   BQ: 'Banque',
+  CA: 'Caisse',
   OD: 'Opérations diverses',
 };

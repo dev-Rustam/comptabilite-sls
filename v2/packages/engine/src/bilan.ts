@@ -170,7 +170,7 @@ export function bilanData(d: Dossier, y: number, annee: number = y): Bilan | nul
     if (l === 'Associés') v = r2(v + num(O.capitalNonVerse));
     return { l, v };
   });
-  const banque = r2(num(O.banque) + sum(/^51/));
+  const banque = r2(num(O.banque) + sum(/^5[13]/));
   const four = r2(-sum(/^40/));
   const cli = sum(/^41/);
   const avances = sum(/^409/);

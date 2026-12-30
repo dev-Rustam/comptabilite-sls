@@ -105,6 +105,10 @@ export const hash = (s: string): string => {
   return h.toString(36);
 };
 
+/** L'identifiant d'une opération importée. Le rang sépare deux opérations identiques. */
+export const idImport = (l: OperationLue, rang: number): string =>
+  'b' + hash(l.date + '|' + l.montant + '|' + l.libelle + '#' + rang);
+
 /** Ce qu'un import ajoute à la banque. */
 export interface ImportBanque {
   /** Lignes à créer, avec leur identifiant. */
@@ -126,7 +130,7 @@ export function importLines(d: Dossier, L: readonly OperationLue[]): ImportBanqu
     const base = l.date + '|' + l.montant + '|' + l.libelle;
     const rang = (seen.get(base) || 0) + 1;
     seen.set(base, rang);
-    const id = 'b' + hash(base + '#' + rang);
+    const id = idImport(l, rang);
     if (!have.has(id)) {
       have.add(id);
       nouvelles.push({ id, donnees: { ...l, lien: null } });

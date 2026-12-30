@@ -248,6 +248,107 @@ export interface LigneBanque extends SuiviDocument {
   frais?: Personne;
 }
 
+/** Une part du montant d'une ligne de Banque bis (v2). */
+export interface VentilationBis {
+  /** Numéro de compte : 6063, 707… */
+  compte?: string;
+  libelle?: string;
+  /** Part du montant payé, TVA comprise. Négative pour une remise ou une commission retenue. */
+  ttc?: Nombre;
+  /** Taux de TVA, en %. */
+  taux?: Nombre;
+  /** TVA écrite sur la facture. */
+  tva?: Nombre;
+  /** `oui`, `80` (carburant d'une voiture), `non`, ou `auto` (TVA autoliquidée). */
+  recup?: string;
+}
+
+/**
+ * Une ligne de Banque bis, dans l'onglet Situation (v2) : un paiement ou un encaissement, présumé
+ * avoir sa facture en papier. Elle vit à côté de Banque : l'une ne change jamais l'autre.
+ */
+export interface LigneBis {
+  id: string;
+  date?: string;
+  libelle?: string;
+  /** Positif pour un encaissement, négatif pour une dépense. */
+  montant?: Nombre;
+  /** `banque` ou `caisse`. */
+  journal?: string;
+  /** Numéro de pièce à recopier sur le papier. */
+  numero?: string;
+  /** La répartition choisie ; vide : celle que le logiciel propose. */
+  ventilation?: VentilationBis[] | null;
+  /** Le comptable a validé la répartition. */
+  validee?: boolean;
+  /** Le papier n'a pas été retrouvé. */
+  papierManquant?: boolean;
+  /** Le document, si on l'a joint quand même. */
+  justif?: FichierJoint | null;
+  /** L'opération de Banque d'où vient la ligne. */
+  banqueId?: string;
+  /** D'où vient une répartition pas encore validée : `facture` (sa vraie TVA) ou `banque` (son compte). */
+  origine?: string;
+  /** Retirée : elle ne compte plus, et son numéro n'est pas redonné. */
+  retiree?: boolean;
+  note?: string;
+}
+
+/** Le stock compté à la main à une fin d'année, pour la Situation (v2). */
+export interface StockCompte {
+  annee?: Nombre;
+  montant?: Nombre;
+}
+
+/** Les réglages de la Situation (v2). */
+export interface ConfigSituation {
+  stocks?: StockCompte[];
+}
+
+/** Où en est une ligne de Banque bis : validée par le comptable, ou proposée avec plus ou moins de certitude. */
+export type EtatBis = 'validee' | 'sur' | 'verifier' | 'inconnu';
+
+/** Une part d'une ligne de Banque bis, telle qu'elle passe en comptabilité. */
+export interface PartBis {
+  compte: string;
+  libelle: string;
+  /** Hors taxe, avec la TVA qu'on ne récupère pas. */
+  ht: number;
+  /** TVA déduite (dépense) ou collectée (vente). */
+  tva: number;
+  /** TVA autoliquidée : due et déduite. */
+  auto: number;
+  taux: number;
+}
+
+/**
+ * Ce qui fait d'un dossier une « situation » : tous les documents se calculent alors depuis Banque
+ * bis. Absent d'un dossier ordinaire, dont aucun calcul ne change (v2).
+ */
+export interface MarqueBis {
+  /** Pour chaque ligne : son numéro, son journal et sa répartition. */
+  lignes: Readonly<
+    Record<
+      string,
+      {
+        numero: string;
+        caisse: boolean;
+        /** Ce que le journal met dans « Justificatif » : le fichier joint, le papier, ou « MANQUANT ». */
+        piece: string;
+        etat: EtatBis;
+        V: PartBis[];
+      }
+    >
+  >;
+  /** Les ventes et les achats qu'on lit dans Banque bis, pour les deux tableaux du même nom. */
+  ventes: Facture[];
+  achats: Achat[];
+  /** Le dossier d'origine : son stock sert quand il n'a pas été compté à la main. */
+  origine: Dossier;
+  /** Stock compté à la main, par date (AAAA-12-31). */
+  stocks: Readonly<Record<string, number>>;
+}
+
 export interface Piece extends Omit<SuiviDocument, 'ventilation'> {
   id: string;
   fileId?: string;
@@ -770,6 +871,11 @@ export interface Dossier {
   fiscal: ConfigFiscale;
   /** Présentation des factures et des devis : le modèle de la société et ses anciennes versions (v2). */
   modeles: ConfigModeles;
+  /** Banque bis : les lignes de l'onglet Situation (v2). */
+  banqueBis: LigneBis[];
+  situation: ConfigSituation;
+  /** Présent seulement dans un dossier calculé depuis Banque bis : voir `dossierSituation` (v2). */
+  bis?: MarqueBis;
 }
 
 /** Un dossier vide, à compléter. */
@@ -793,5 +899,7 @@ export function dossierVide(): Dossier {
     soc: {},
     fiscal: {},
     modeles: {},
+    banqueBis: [],
+    situation: {},
   };
 }

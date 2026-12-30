@@ -20,7 +20,7 @@ import {
   messagesVentilation,
   resteVentilation,
 } from './ventilation';
-import type { Dossier, LigneBanque, LigneVentilation, Piece } from './types';
+import type { Dossier, LigneBanque, LigneVentilation, MarqueBis, Piece } from './types';
 
 /** Taux de TVA (en %) d'un encaissement classé en vente sans facture. */
 export const VAT_SALE = 20;
@@ -231,6 +231,33 @@ export interface Tva {
   net: number;
 }
 
+/** Dans une situation, un compte de vente ou d'avance reçue porte de la TVA collectée ; les autres, de la TVA déduite. */
+export const compteVente = (compte: string): boolean => /^(7|419)/.test(compte);
+
+/** La TVA d'une ligne de Banque bis. Un remboursement compte en moins. */
+export function tvaBis(
+  bis: MarqueBis,
+  b: LigneBanque,
+): Pick<Tva, 'ded' | 'coll' | 'ventesHT' | 'base' | 'auto'> & { immo: number } {
+  const o = { ded: 0, immo: 0, coll: 0, ventesHT: 0, base: 0, auto: 0 };
+  const depense = num(b.montant) < 0;
+  for (const v of bis.lignes[b.id]?.V ?? []) {
+    const vente = compteVente(v.compte);
+    const s = vente === depense ? -1 : 1;
+    if (v.auto) {
+      o.auto = r2(o.auto + s * v.auto);
+      o.base = r2(o.base + s * v.ht);
+    } else if (vente && v.tva) {
+      o.coll = r2(o.coll + s * v.tva);
+      o.ventesHT = r2(o.ventesHT + s * v.ht);
+    } else {
+      o.ded = r2(o.ded + s * v.tva);
+      if (/^2/.test(v.compte)) o.immo = r2(o.immo + s * v.tva);
+    }
+  }
+  return o;
+}
+
 const CLES_TVA = ['ventesHT', 'coll', 'ded', 'base', 'auto'] as const;
 
 /** TVA d'un mois (1 à 12). */
@@ -253,6 +280,15 @@ export function tvaMonth(d: Dossier, y: number, m: number): Tva {
   });
   d.banque.forEach((b) => {
     if (inM(b.date, y, m)) {
+      if (d.bis) {
+        const t = tvaBis(d.bis, b);
+        o.ded += t.ded;
+        o.coll += t.coll;
+        o.ventesHT += t.ventesHT;
+        o.base += t.base;
+        o.auto += t.auto;
+        return;
+      }
       o.ded += bankTva(d, b);
       const v = bankSale(b);
       if (v) {
