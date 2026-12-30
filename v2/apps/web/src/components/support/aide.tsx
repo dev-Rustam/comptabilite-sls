@@ -122,8 +122,9 @@ function Panneau({ moi }: { moi: Moi }) {
     return () => clearTimeout(minuteur);
   }, []);
   useEffect(() => {
+    // à chaque changement de vue aussi : ce qui avait le curseur n'est plus là
     if (ouvert) panneau.current?.focus();
-  }, [ouvert]);
+  }, [ouvert, vue]);
 
   const { relire: relireCompteur } = compteur;
   const lue = useCallback((): void => {

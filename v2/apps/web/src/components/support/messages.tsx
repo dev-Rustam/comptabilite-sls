@@ -154,7 +154,8 @@ export function Redaction({
         maxLength={MESSAGE_SUPPORT_MAX}
         className="max-h-40 resize-none"
         value={texte}
-        disabled={occupe === 'envoi'}
+        // (pas `disabled` : le curseur quitterait la case, et il faudrait recliquer pour continuer)
+        readOnly={occupe === 'envoi'}
         onChange={(e) => changer(e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
