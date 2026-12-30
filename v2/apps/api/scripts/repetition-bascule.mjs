@@ -71,9 +71,11 @@ function dossierDeV1(base) {
     taux: config.taux ?? {},
     ouv: config.ouverture ?? {},
     soc: config.social ?? {},
-    // réglages de la v2 (« Bilan et liasse », « Modèle de facture ») : vides, la v1 ne les connaît pas
+    // ce que la v1 ne connaît pas (« Bilan et liasse », « Modèle de facture », « Situation ») : vide
     fiscal: {},
     modeles: {},
+    situation: {},
+    banqueBis: [],
   };
 }
 
