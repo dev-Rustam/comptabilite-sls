@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { schemaInscription } from '../auth/auth.service';
 import {
+  AussiSituationSeule,
   AussiEquipe,
   Cabinet as ReserveAuComptable,
   CompteConnecte,
@@ -84,15 +85,18 @@ export class CabinetController {
 
   @AussiEquipe()
   @Droit('verifie-sur-place')
+  @AussiSituationSeule()
   @Get('clients/:societeId/etat')
   etat(
     @Param('societeId') societeId: string,
     @MesDroits() droits: Droits | null,
+    @CompteConnecte() compte: Compte,
   ): Promise<EtatClient> {
-    return this.cabinet.etat(societeId, droits);
+    return this.cabinet.etat(societeId, droits, compte.situation);
   }
 
   /** Ce que ce client peut ouvrir (rien, voir ou faire, rubrique par rubrique), et son blocage. */
+  @AussiSituationSeule()
   @Put('clients/:societeId/acces/:compteId')
   async regler(
     @Param('societeId') societeId: string,

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import type { Droits } from '@compta/engine';
-import type { Prisma, Role } from '@prisma/client';
+import { type Droits, type ModeSituation, TEXTES_SITUATION } from '@compta/engine';
+import type { ModeSituation as ModeEnBase, Prisma, Role } from '@prisma/client';
 import { droitsEnBase } from '../cabinet/autorisations.service';
 import {
   nomDuCompte,
@@ -14,6 +14,8 @@ import {
   type ContexteRequete,
   type NomRole,
   estAide,
+  estComptable,
+  modeSituation,
   nomRole,
 } from '../commun/requete';
 import { Configuration } from '../config/configuration';
@@ -42,6 +44,7 @@ export const MESSAGES_ADMINISTRATION = {
   comptable: 'Choisis un compte comptable.',
   soiMeme: 'Tu ne peux pas bloquer ton propre compte.',
   principal: 'Le compte de l’administrateur principal ne se bloque pas.',
+  pasComptable: 'L’onglet Situation s’ouvre seulement à un comptable.',
   sansCode: 'Ce compte n’a pas de code à la connexion.',
   sonCode: 'Pour ton propre compte, passe par « Sécurité de mon compte ».',
 } as const;
@@ -70,6 +73,8 @@ export interface FicheCompte {
   bloque: boolean;
   /** Personne ne s'y est connecté depuis 90 jours. */
   inactif: boolean;
+  /** Comptable : l'onglet Situation lui est ouvert en plus, seul, ou pas (`null`). */
+  situation: ModeSituation | null;
   /** Les sociétés qu'il gère. Un super administrateur les voit toutes : la liste est vide. */
   societes: SocieteLiee[];
 }
@@ -163,6 +168,7 @@ const CHAMPS_COMPTE = {
   creeLe: true,
   derniereConnexion: true,
   bloqueLe: true,
+  situation: true,
   acces: {
     select: {
       societeId: true,
@@ -200,6 +206,7 @@ interface LigneUtilisateur {
   creeLe: Date;
   derniereConnexion: Date | null;
   bloqueLe: Date | null;
+  situation: ModeEnBase | null;
   acces: {
     societeId: string;
     droits: Prisma.JsonValue;
@@ -323,6 +330,7 @@ export class AdministrationService {
       derniere: u.derniereConnexion?.toISOString() ?? '',
       bloque: !!u.bloqueLe,
       inactif: Math.max(u.creeLe.getTime(), u.derniereConnexion?.getTime() ?? 0) < limite,
+      situation: estComptable(u) ? modeSituation(u.situation) : null,
       societes:
         u.role === 'SUPERADMIN'
           ? []
@@ -576,6 +584,36 @@ export class AdministrationService {
       {
         type: 'compte',
         motif: bloque ? 'compte bloqué' : 'compte débloqué',
+        identifiant: cible.identifiant,
+        utilisateurId: id,
+        details: { par: acteur.identifiant },
+      },
+      origine,
+    );
+  }
+
+  /**
+   * Ouvre l'onglet Situation à un comptable, change son mode, ou le ferme. Fermé, ses lignes de Banque
+   * bis restent dans les dossiers : elles reviennent si on le rouvre.
+   */
+  async ouvrirSituation(
+    id: string,
+    mode: ModeSituation | null,
+    acteur: Compte,
+    origine: ContexteRequete,
+  ): Promise<void> {
+    const cible = await this.prisma.utilisateur.findUnique({ where: { id } });
+    if (!cible) throw introuvable(MESSAGES_ADMINISTRATION.compte);
+    if (!estComptable(cible)) throw invalide(MESSAGES_ADMINISTRATION.pasComptable, 'role');
+    if (modeSituation(cible.situation) === mode) return;
+    await this.prisma.utilisateur.update({
+      where: { id },
+      data: { situation: mode && ({ plus: 'PLUS', seule: 'SEULE' } as const)[mode] },
+    });
+    await this.journal.noter(
+      {
+        type: 'compte',
+        motif: `onglet Situation : ${TEXTES_SITUATION[mode ?? 'fermee'].nom.toLowerCase()}`,
         identifiant: cible.identifiant,
         utilisateurId: id,
         details: { par: acteur.identifiant },

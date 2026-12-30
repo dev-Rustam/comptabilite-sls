@@ -1,6 +1,6 @@
 import { type Dossier, dossierVide, inYear, num, r2, resultat, tvaQ } from '@compta/engine';
 import type { Fiche } from '../dossier/champs';
-import { COLLECTIONS } from '../dossier/tables';
+import { COLLECTIONS_V1 } from '../dossier/tables';
 import type { SocieteV1 } from './lecture-v1';
 
 /**
@@ -44,7 +44,7 @@ export interface Totaux {
  */
 export function dossierDeV1(s: SocieteV1): Dossier {
   const d = dossierVide();
-  for (const collection of COLLECTIONS) {
+  for (const collection of COLLECTIONS_V1) {
     const liste = s.listes[collection];
     (d[collection] as unknown[]) = Object.keys(liste)
       .sort()
@@ -112,10 +112,10 @@ export function totaux(d: Dossier): Totaux {
 }
 
 /** Nombre de fiches de chaque liste, et nombre de réglages renseignés. */
-export type Comptage = Record<(typeof COLLECTIONS)[number] | 'reglages', number>;
+export type Comptage = Record<(typeof COLLECTIONS_V1)[number] | 'reglages', number>;
 
 export function compter(d: Dossier): Comptage {
-  const nombre = Object.fromEntries(COLLECTIONS.map((c) => [c, d[c].length])) as Comptage;
+  const nombre = Object.fromEntries(COLLECTIONS_V1.map((c) => [c, d[c].length])) as Comptage;
   const plein = (f: object): number => (Object.keys(f).length ? 1 : 0);
   nombre.reglages = plein(d.cfg) + plein(d.taux) + plein(d.ouv) + plein(d.soc);
   return nombre;

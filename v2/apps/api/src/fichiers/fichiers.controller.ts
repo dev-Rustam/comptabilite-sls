@@ -1,6 +1,6 @@
 import { Controller, Get, HttpCode, Param, Post, Req, Res, StreamableFile } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CompteConnecte, PeutFaire } from '../commun/decorateurs';
+import { AussiSituationSeule, CompteConnecte, PeutFaire } from '../commun/decorateurs';
 import { ErreurApi, MESSAGES } from '../commun/erreurs';
 import type { Compte } from '../commun/requete';
 import { type FichierDepose, type FichierServi, FichiersService } from './fichiers.service';
@@ -70,6 +70,7 @@ export class FichiersController {
     'resultat',
     'bulletins',
   )
+  @AussiSituationSeule()
   @Post('societes/:societeId/fichiers')
   @HttpCode(200)
   async deposer(

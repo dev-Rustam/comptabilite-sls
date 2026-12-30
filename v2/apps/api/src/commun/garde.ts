@@ -1,4 +1,11 @@
-import { type Droits, type GesteAide, REFUS_DROITS, permet, refusDroit } from '@compta/engine';
+import {
+  type Droits,
+  type GesteAide,
+  REFUS_DROITS,
+  REFUS_SITUATION_SEULE,
+  permet,
+  refusDroit,
+} from '@compta/engine';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service';
@@ -8,6 +15,7 @@ import { Adresses } from './adresses';
 import {
   CLE_ADMIN,
   CLE_AIDE,
+  CLE_AUSSI_SEULE,
   CLE_CABINET,
   CLE_CALCUL,
   CLE_COMPTE,
@@ -18,6 +26,7 @@ import {
   CLE_PUBLIC,
   CLE_SANS_CODE,
   CLE_SANS_DEBIT,
+  CLE_SITUATION,
   CLE_SUPER,
   type DroitDemande,
 } from './decorateurs';
@@ -48,7 +57,8 @@ export const ENTETE_ECRITURE = 'x-compta';
  * 5. le rôle, pour les routes réservées aux administrateurs ou aux comptables ;
  * 6. la société visée (`/societes/:societeId/…`) : il faut y avoir accès ;
  * 7. pas d'écriture pour un compte en lecture seule ;
- * 8. les autorisations du compte sur cette société : rien, voir ou faire, rubrique par rubrique.
+ * 8. les autorisations du compte sur cette société : rien, voir ou faire, rubrique par rubrique ;
+ * 9. l'onglet Situation : fermé à qui ne l'a pas, et seul ouvert à un comptable en « Situation seule ».
  *
  * Rien n'est laissé au site : une requête envoyée directement à l'API passe
  * par les mêmes contrôles.
@@ -153,6 +163,10 @@ export class GardeAcces implements CanActivate {
       );
       if (refus) throw new ErreurApi(403, 'droits', refus);
     }
+    if (marque(CLE_SITUATION) && !compte.situation)
+      throw new ErreurApi(403, 'droits', REFUS_DROITS.situation);
+    if (societeId !== undefined && compte.situation === 'seule' && !marque(CLE_AUSSI_SEULE))
+      throw new ErreurApi(403, 'droits', REFUS_SITUATION_SEULE);
     return true;
   }
 }

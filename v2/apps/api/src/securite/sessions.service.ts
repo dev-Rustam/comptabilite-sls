@@ -15,6 +15,7 @@ import {
   estAide,
   estSuper,
   seRegarde,
+  situationDe,
 } from '../commun/requete';
 import { Configuration } from '../config/configuration';
 import { PrismaService } from '../prisma/prisma.service';
@@ -170,6 +171,7 @@ export class Sessions {
         droits,
         donnePar,
         aide: u.role === 'AIDE' ? lireDroitsAide(u.droits) : null,
+        situation: situationDe(u),
         codeAFaire: !parent && this.codeAFaire(u),
         regardePar: parent
           ? { id: parent.utilisateurId, identifiant: parent.utilisateur.identifiant }

@@ -45,33 +45,42 @@ enum Role {
   AIDE
 }
 
+/// L'onglet Situation (Banque bis et Comptabilité bis), ouvert par le super administrateur à un
+/// comptable, pour tous ses dossiers.
+enum ModeSituation {
+  /// En plus des autres onglets.
+  PLUS
+  /// Situation et Société seulement.
+  SEULE
+}
+
 model Utilisateur {
-  id                String    @id @default(cuid())
+  id                String         @id @default(cuid())
   /// Identifiant de connexion en minuscules : l'e-mail, ou `admin` pour l'administrateur principal.
-  identifiant       String    @unique
-  nom               String    @default("")
-  role              Role      @default(CLIENT)
+  identifiant       String         @unique
+  nom               String         @default("")
+  role              Role           @default(CLIENT)
   /// Compte `admin`, créé au premier démarrage : jamais supprimé. Il est super administrateur,
   /// ou administrateur test quand un autre compte est super administrateur.
-  principal         Boolean   @default(false)
+  principal         Boolean        @default(false)
   /// Lecture seule : aucune écriture n'est acceptée.
-  lecture           Boolean   @default(false)
+  lecture           Boolean        @default(false)
   /// Hachage du mot de passe : argon2id, ou `scrypt-v1$sel$hachage` repris de la v1
   /// (remplacé par argon2id au premier login réussi).
   motDePasse        String
   /// Administrateur principal : hachage du mot de passe d'environnement déjà appliqué.
   motDePasseEnv     String?
   /// Compteur de révocation : une session ouverte avec une autre valeur est refusée.
-  generation        Int       @default(1)
+  generation        Int            @default(1)
   /// Compte créé par la page d'inscription publique.
-  inscrit           Boolean   @default(false)
+  inscrit           Boolean        @default(false)
   /// Double authentification (TOTP) : secret chiffré, activé ou non, dernier pas accepté.
-  totpActif         Boolean   @default(false)
+  totpActif         Boolean        @default(false)
   totpSecret        String?
   totpEnAttente     String?
-  totpDernierPas    Int       @default(0)
-  creeLe            DateTime  @default(now())
-  modifieLe         DateTime  @updatedAt
+  totpDernierPas    Int            @default(0)
+  creeLe            DateTime       @default(now())
+  modifieLe         DateTime       @updatedAt
   derniereConnexion DateTime?
   /// Compte bloqué : il ne se connecte plus, ce qu'il a fait reste (v2).
   bloqueLe          DateTime?
@@ -79,6 +88,8 @@ model Utilisateur {
   /// Équipe du super administrateur : les gestes permis (`{"voirComme": true, …}`).
   cabinetId         String?
   droits            Json?
+  /// Comptable : l'onglet Situation lui est-il ouvert, et comment ; vide : fermé (v2).
+  situation         ModeSituation?
 
   cabinet                Utilisateur?          @relation("Cabinet", fields: [cabinetId], references: [id], onDelete: SetNull)
   collaborateurs         Utilisateur[]         @relation("Cabinet")
@@ -418,6 +429,9 @@ model Societe {
   documents    Document[]
   immos        Immobilisation[]
   odinv        EcritureInventaire[]
+  banqueBis    LigneBis[]
+  situation    Situation?
+  compteursBis CompteurBis[]
   fichiers     Fichier[]
   historique   HistoriqueDocument[]
   questions    ConversationSupport[]
@@ -1424,6 +1438,110 @@ model EcritureInventaire {
   @@id([societeId, id])
   @@index([societeId, annee])
   @@map("ecritures_inventaire")
+}
+
+// ───────────────────────── Situation (v2) ─────────────────────────
+
+/// Une ligne de Banque bis : une opération de la banque ou de la caisse, que le comptable ventile
+/// lui-même d'après ses papiers. À part de `LigneBanque` : l'une ne change jamais l'autre.
+model LigneBis {
+  societeId      String
+  id             String
+  date           String?
+  libelle        String?
+  /// Positif pour un encaissement, négatif pour une dépense.
+  montant        Decimal?
+  /// banque ou caisse.
+  journal        String?
+  /// Numéro de pièce à recopier sur le papier : BQ-2026-0001, CA-2026-0001 ou celui du comptable.
+  numero         String?
+  /// Le comptable a vérifié la ventilation. Sinon, c'est la proposition du logiciel.
+  validee        Boolean?
+  /// Le papier manque dans son classeur.
+  papierManquant Boolean?
+  /// Document joint, s'il veut en mettre un.
+  justifId       String?
+  justifNom      String?
+  /// L'opération de Banque dont vient la ligne, ou dans laquelle elle a été copiée.
+  banqueId       String?
+  /// D'où vient la ventilation reprise de Banque : facture ou banque.
+  origine        String?
+  /// Enlevée des comptes : gardée pour que son numéro ne serve jamais deux fois.
+  retiree        Boolean?
+  note           String?
+  extra          String?
+  creeLe         DateTime @default(now())
+  modifieLe      DateTime @updatedAt
+
+  societe     Societe          @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  ventilation LigneBisCompte[]
+
+  @@id([societeId, id])
+  @@index([societeId, date])
+  @@index([societeId, numero])
+  @@map("lignes_bis")
+}
+
+/// La ventilation d'une ligne de Banque bis, compte par compte.
+model LigneBisCompte {
+  societeId String
+  ligneId   String
+  rang      Int
+  /// Numéro de compte.
+  compte    String?
+  libelle   String?
+  ttc       Decimal?
+  /// Taux de TVA, en %.
+  taux      Decimal?
+  tva       Decimal?
+  /// Part récupérable : oui, 80, non ou auto (autoliquidation).
+  recup     String?
+  extra     String?
+
+  parent LigneBis @relation(fields: [societeId, ligneId], references: [societeId, id], onDelete: Cascade)
+
+  @@id([societeId, ligneId, rang])
+  @@map("lignes_bis_comptes")
+}
+
+/// Les réglages de la Situation d'une société.
+model Situation {
+  societeId String   @id
+  extra     String?
+  modifieLe DateTime @updatedAt
+
+  societe Societe       @relation(fields: [societeId], references: [id], onDelete: Cascade)
+  stocks  StockCompte[]
+
+  @@map("situations")
+}
+
+/// Le stock compté à la main à la fin d'une année.
+model StockCompte {
+  societeId String
+  rang      Int
+  annee     Int?
+  montant   Decimal?
+  extra     String?
+
+  situation Situation @relation(fields: [societeId], references: [societeId], onDelete: Cascade)
+
+  @@id([societeId, rang])
+  @@map("stocks_comptes")
+}
+
+/// Le dernier numéro de pièce donné, par journal et par année : il ne redescend jamais.
+model CompteurBis {
+  societeId String
+  /// banque ou caisse.
+  journal   String
+  annee     Int
+  dernier   Int    @default(0)
+
+  societe Societe @relation(fields: [societeId], references: [id], onDelete: Cascade)
+
+  @@id([societeId, journal, annee])
+  @@map("compteurs_bis")
 }
 
 // ───────────────────────── Reprise de la v1 ─────────────────────────

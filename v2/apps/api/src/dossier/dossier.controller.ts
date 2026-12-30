@@ -1,19 +1,27 @@
 import type { Collection, Dossier, Droits, Modification, Reglage } from '@compta/engine';
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
-import { CompteConnecte, Droit, MesDroits } from '../commun/decorateurs';
+import { AussiSituationSeule, CompteConnecte, Droit, MesDroits } from '../commun/decorateurs';
 import { introuvable } from '../commun/erreurs';
 import { type Compte, estAdministrateur } from '../commun/requete';
 import { valider } from '../commun/validation';
 import type { Fiche } from './champs';
-import { DossierService, ID_FICHE } from './dossier.service';
+import { DossierService, ID_FICHE, type OptionsEcriture } from './dossier.service';
 import { COLLECTIONS } from './tables';
 
 const INVALIDE = 'invalid_argument';
 
 const schemaCollection = z.enum(COLLECTIONS);
 const schemaSuivie = z.enum(['factures', 'achats', 'banque', 'pieces']);
-const schemaReglage = z.enum(['societe', 'taux', 'ouverture', 'social', 'fiscal', 'modeles']);
+const schemaReglage = z.enum([
+  'societe',
+  'taux',
+  'ouverture',
+  'social',
+  'fiscal',
+  'modeles',
+  'situation',
+]);
 const schemaId = z.string().regex(ID_FICHE);
 /**
  * Une fiche : un objet JSON. Son contenu est vérifié et nettoyé au rangement
@@ -51,8 +59,11 @@ const schemaLot = z.object({
   version: z.number().int().min(0).optional(),
 });
 
-/** Qui écrit : le nom montré dans l'historique, et s'il peut corriger les champs définitifs. */
-const qui = (c: Compte): { auteur: string; identifiant: string; administrateur: boolean } => ({
+/** Qui écrit : le nom montré dans l'historique, s'il peut corriger les champs définitifs, et sa Situation. */
+const qui = (
+  c: Compte,
+): Required<Pick<OptionsEcriture, 'auteur' | 'identifiant' | 'administrateur' | 'situation'>> => ({
+  situation: c.situation,
   auteur: c.nom || c.identifiant,
   identifiant: c.identifiant,
   administrateur: estAdministrateur(c),
@@ -68,10 +79,12 @@ interface Ecrit {
  * requête, que le compte a le droit d'ouvrir `:societeId` (et d'y écrire).
  *
  * Un compte limité par son comptable ne lit que ce que montrent ses écrans
- * (`lirePour`), et chaque modification est vérifiée une par une (`appliquer`).
+ * (`lirePour`), et chaque modification est vérifiée une par une (`appliquer`). De même pour un
+ * comptable en « Situation seule ».
  */
 @Controller('societes/:societeId')
 @Droit('verifie-sur-place')
+@AussiSituationSeule()
 export class DossierController {
   constructor(private readonly dossiers: DossierService) {}
 
@@ -80,8 +93,9 @@ export class DossierController {
   async dossier(
     @Param('societeId') societeId: string,
     @MesDroits() droits: Droits | null,
+    @CompteConnecte() compte: Compte,
   ): Promise<{ version: number } & Dossier> {
-    const { version, dossier } = await this.dossiers.lirePour(societeId, droits);
+    const { version, dossier } = await this.dossiers.lirePour(societeId, droits, compte.situation);
     return { version, ...dossier };
   }
 
@@ -134,9 +148,10 @@ export class DossierController {
     @Param('societeId') societeId: string,
     @Param('collection') collection: string,
     @MesDroits() droits: Droits | null,
+    @CompteConnecte() compte: Compte,
   ): Promise<unknown[]> {
     const c: Collection = valider(schemaCollection, collection, INVALIDE);
-    return (await this.dossiers.lirePour(societeId, droits)).dossier[c];
+    return (await this.dossiers.lirePour(societeId, droits, compte.situation)).dossier[c];
   }
 
   @Get('donnees/:collection/:id')
@@ -145,6 +160,7 @@ export class DossierController {
     @Param('collection') collection: string,
     @Param('id') id: string,
     @MesDroits() droits: Droits | null,
+    @CompteConnecte() compte: Compte,
   ): Promise<Fiche> {
     const c: Collection = valider(schemaCollection, collection, INVALIDE);
     const fiche = await this.dossiers.fichePour(
@@ -152,22 +168,28 @@ export class DossierController {
       c,
       valider(schemaId, id, INVALIDE),
       droits,
+      compte.situation,
     );
     if (!fiche) throw introuvable();
     return { id, ...fiche };
   }
 
   /** Qui a fait quoi sur un document. */
+  @AussiSituationSeule(false)
   @Get('historique/:collection/:id')
   async historique(
     @Param('societeId') societeId: string,
     @Param('collection') collection: string,
     @Param('id') id: string,
     @MesDroits() droits: Droits | null,
+    @CompteConnecte() compte: Compte,
   ): Promise<{ le: string; par: string; action: string }[]> {
     const c = valider(schemaSuivie, collection, INVALIDE);
     const document = valider(schemaId, id, INVALIDE);
-    if (droits && !(await this.dossiers.fichePour(societeId, c, document, droits)))
+    if (
+      droits &&
+      !(await this.dossiers.fichePour(societeId, c, document, droits, compte.situation))
+    )
       throw introuvable();
     return this.dossiers.historique(societeId, c, document);
   }

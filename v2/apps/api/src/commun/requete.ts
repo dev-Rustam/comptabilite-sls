@@ -1,5 +1,5 @@
-import type { Droits, DroitsAide, GesteAide } from '@compta/engine';
-import type { Role } from '@prisma/client';
+import type { Droits, DroitsAide, GesteAide, ModeSituation } from '@compta/engine';
+import type { ModeSituation as ModeEnBase, Role } from '@prisma/client';
 import type { Request } from 'express';
 
 /** Le compte connecté, tel que l'API le connaît pour cette requête. */
@@ -24,6 +24,8 @@ export interface Compte {
   donnePar: Readonly<Record<string, string>>;
   /** Ce que le super administrateur confie à une personne de son équipe ; `null` pour les autres. */
   aide: DroitsAide | null;
+  /** L'onglet Situation, pour tous ses dossiers : en plus des autres, seul, ou fermé (`null`). */
+  situation: ModeSituation | null;
   /** Le code à la connexion est obligatoire pour ce compte, et il ne l'a pas encore installé. */
   codeAFaire: boolean;
   /** « Voir comme » : la personne qui regarde l'écran de ce compte. Elle ne modifie rien. */
@@ -76,6 +78,20 @@ export const estComptable = (c: Pick<Compte, 'role'> | undefined): boolean =>
 /** Un comptable, ou un collaborateur de son cabinet. */
 export const estDuCabinet = (c: Pick<Compte, 'role'> | undefined): boolean =>
   estComptable(c) || c?.role === 'COLLABORATEUR';
+
+/** Le mode de la Situation, tel que le moteur et le site l'écrivent. */
+export const modeSituation = (m: ModeEnBase | null): ModeSituation | null =>
+  m && ({ PLUS: 'plus', SEULE: 'seule' } as const)[m];
+
+/**
+ * L'onglet Situation d'un compte : ce que le super administrateur a choisi pour un comptable. Les
+ * administrateurs l'ont toujours, pour l'essayer ; un client et un collaborateur ne l'ont jamais.
+ */
+export const situationDe = (u: {
+  role: Role;
+  situation: ModeEnBase | null;
+}): ModeSituation | null =>
+  estAdministrateur(u) ? 'plus' : estComptable(u) ? modeSituation(u.situation) : null;
 
 /** Ce compte a-t-il le droit d'ouvrir cette société ? */
 export const peutVoir = (c: Compte | undefined, societeId: string): boolean =>

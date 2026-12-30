@@ -4,6 +4,8 @@ import {
   type Droits,
   GESTES_AIDE,
   PROFILS_CABINET,
+  REFUS_DROITS,
+  REFUS_SITUATION_SEULE,
   type Rubrique,
   lireDroits,
 } from '@compta/engine';
@@ -85,6 +87,7 @@ const SUPER_ADMIN = [
   'PUT /administration/societes/:id/comptable',
   'PUT /administration/societes/:id/acces/:compteId',
   'PUT /administration/comptes/:id/blocage',
+  'PUT /administration/comptes/:id/situation',
   'DELETE /administration/comptes/:id/code',
   'GET /administration/equipe',
   'PUT /administration/equipe/:id',
@@ -201,6 +204,35 @@ const LECTURE = [
   'GET /societes/:societeId/ocr/:fileId',
   'GET /societes/:societeId/qonto',
   'GET /societes/:societeId/liens-depot',
+];
+/** L'onglet Situation : aux seuls comptables à qui le super administrateur l'a ouvert, et à lui. */
+const SITUATION = [
+  'GET /societes/:societeId/situation/exports/:document',
+  'GET /societes/:societeId/situation/liste',
+  'POST /societes/:societeId/situation/reprise',
+];
+/** Tout ce qu'un comptable en « Situation seule » ouvre dans ses dossiers. */
+const SITUATION_SEULE = [
+  ...SITUATION,
+  'GET /societes/:societeId/dossier',
+  'GET /societes/:societeId/version',
+  'GET /societes/:societeId/donnees/:collection',
+  'GET /societes/:societeId/donnees/:collection/:id',
+  'POST /societes/:societeId/modifications',
+  'PUT /societes/:societeId/reglages/:reglage',
+  'POST /societes/:societeId/donnees/:collection',
+  'PUT /societes/:societeId/donnees/:collection/:id',
+  'PATCH /societes/:societeId/donnees/:collection/:id',
+  'DELETE /societes/:societeId/donnees/:collection/:id',
+  'POST /societes/:societeId/fichiers',
+  'GET /societes/:societeId/ia',
+  'POST /societes/:societeId/dossier-fiscal/lire',
+  'POST /societes/:societeId/banque/releve',
+  'GET /societes/:societeId/qonto',
+  'PUT /societes/:societeId/qonto/cle',
+  'DELETE /societes/:societeId/qonto/cle',
+  'POST /societes/:societeId/qonto/tester',
+  'POST /societes/:societeId/qonto/synchroniser',
 ];
 /** Écriture dans une société : interdite à un compte en lecture seule. */
 const ECRITURE = [
@@ -478,7 +510,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
     await appli.fermer();
   });
 
-  it('chaque route du serveur est rangée dans une des huit familles', () => {
+  it('chaque route du serveur est rangée dans une des neuf familles', () => {
     const rangees = [
       ...PUBLIQUES,
       ...SUPER_ADMIN,
@@ -488,11 +520,12 @@ describe('contrôle d’accès sur toutes les routes', () => {
       ...LECTURE,
       ...ECRITURE,
       ...SOUS_COMPTES,
+      ...SITUATION,
     ];
     expect(new Set(rangees).size).toBe(rangees.length);
     expect(routes.map((r) => r.nom).sort()).toEqual([...rangees].sort());
     // tout ce qui touche une société passe par `/societes/:societeId/…` : c'est là que la garde vérifie l'accès
-    for (const nom of [...LECTURE, ...ECRITURE, ...SOUS_COMPTES])
+    for (const nom of [...LECTURE, ...ECRITURE, ...SOUS_COMPTES, ...SITUATION])
       expect(nom).toContain('/societes/:societeId/');
     for (const nom of [...PUBLIQUES, ...SUPER_ADMIN, ...ADMINISTRATEUR, ...CONNECTE])
       expect(nom).not.toContain(':societeId');
@@ -563,8 +596,8 @@ describe('contrôle d’accès sur toutes les routes', () => {
 
   it('un compte d’une autre société ne lit et n’écrit rien, sur aucune route d’une société', async () => {
     const avant = await etat();
-    const visees = de([...LECTURE, ...ECRITURE, ...SOUS_COMPTES]);
-    expect(visees.length).toBe(45);
+    const visees = de([...LECTURE, ...ECRITURE, ...SOUS_COMPTES, ...SITUATION]);
+    expect(visees.length).toBe(48);
     for (const { nom, visiteur } of voisins) {
       for (const route of visees) {
         const r = await essai(visiteur, route, a);
@@ -768,7 +801,7 @@ describe('contrôle d’accès sur toutes les routes', () => {
         if (r.statut !== 403) passent.push(route.nom);
       }
       expect({ qui, passent: passent.sort() }).toEqual({ qui, passent: [...ouvertes].sort() });
-      for (const route of de([...LECTURE, ...ECRITURE, ...SOUS_COMPTES])) {
+      for (const route of de([...LECTURE, ...ECRITURE, ...SOUS_COMPTES, ...SITUATION])) {
         const r = await essai(visiteur, route, a);
         expect({ qui, route: route.nom, statut: r.statut, corps: r.corps }).toEqual({
           qui,
@@ -894,6 +927,81 @@ describe('contrôle d’accès sur toutes les routes', () => {
     expect(await etat()).toEqual(avant);
     await appli.prisma.utilisateur.deleteMany({
       where: { id: { in: [comptable.id, membre.id] } },
+    });
+  });
+
+  it('l’onglet Situation : fermé à tous tant que le super administrateur ne l’ouvre pas', async () => {
+    const avant = await etat();
+    for (const { nom, visiteur, societeId } of [
+      { nom: 'client de A', visiteur: proprietaire, societeId: a },
+      { nom: 'lecteur de A', visiteur: lecteur, societeId: a },
+      ...voisins
+        .filter((v) => v.nom !== ADMIN_TEST_B)
+        .map(({ nom, visiteur }) => ({ nom, visiteur, societeId: b })),
+    ]) {
+      for (const route of de(SITUATION)) {
+        const r = await essai(visiteur, route, societeId);
+        const attendu =
+          route.methode === 'post' && nom.startsWith('lecteur')
+            ? REFUS_LECTURE_SEULE
+            : { error: 'droits', message: REFUS_DROITS.situation };
+        expect({ nom, route: route.nom, statut: r.statut, corps: r.corps }).toEqual({
+          nom,
+          route: route.nom,
+          statut: 403,
+          corps: attendu,
+        });
+      }
+    }
+    // les administrateurs l'ont toujours, pour l'essayer
+    for (const [visiteur, societeId] of [
+      [admin, a],
+      [voisins.find((v) => v.nom === ADMIN_TEST_B)?.visiteur as Visiteur, b],
+    ] as const)
+      for (const route of de(SITUATION.filter((nom) => nom.startsWith('GET '))))
+        expect([200, 400], route.nom).toContain((await essai(visiteur, route, societeId)).statut);
+    expect(await etat()).toEqual(avant);
+  });
+
+  /** Un comptable de la société A à qui la Situation est ouverte, le temps d'un essai. */
+  const avecSituation = async (
+    situation: 'PLUS' | 'SEULE',
+    essayer: (v: Visiteur) => Promise<void>,
+  ): Promise<void> => {
+    const identifiant = 'comptable-situation@exemple.test';
+    await appli.compte({ identifiant, role: 'comptable' });
+    // la société a déjà son comptable, en lecture seule : celui-ci s'y ajoute, comme après une reprise
+    await appli.prisma.utilisateur.update({
+      where: { identifiant },
+      data: { situation, acces: { create: { societeId: a } } },
+    });
+    await essayer(await appli.visiteur('203.0.113.23').connecter(identifiant, MOT_DE_PASSE_COMPTE));
+    await appli.prisma.utilisateur.delete({ where: { identifiant } });
+  };
+  /** Toutes ses routes, sauf celles qui écrivent même sans rien envoyer : elles sont dans `situation.spec.ts`. */
+  const essayables = [...LECTURE, ...ECRITURE, ...SITUATION].filter(
+    (nom) =>
+      !nom.startsWith('DELETE ') &&
+      nom !== 'POST /societes/:societeId/situation/reprise' &&
+      nom !== 'PUT /societes/:societeId/reglages/:reglage',
+  );
+
+  it('« Situation seule » n’ouvre que ses routes', async () => {
+    await avecSituation('SEULE', async (v) => {
+      const avant = await etat();
+      for (const route of de(essayables)) {
+        const r = await essai(v, route, a);
+        const ferme = (r.corps as { message?: string } | null)?.message === REFUS_SITUATION_SEULE;
+        expect({
+          route: route.nom,
+          ferme: SITUATION_SEULE.includes(route.nom) ? false : ferme,
+        }).toEqual({ route: route.nom, ferme: !SITUATION_SEULE.includes(route.nom) });
+        if (ferme) expect(r.statut).toBe(403);
+        // les factures, la banque et les justificatifs du dossier ne sortent pas
+        if (!/exports|dossier$/.test(route.nom))
+          expect(r.texte, route.nom).not.toContain('b-marque');
+      }
+      expect(await etat()).toEqual(avant);
     });
   });
 
@@ -1029,5 +1137,15 @@ describe('contrôle d’accès sur toutes les routes', () => {
         corps: REFUS_SOCIETE,
       });
     }
+  });
+
+  // après le témoin : ces routes écrivent pour de bon
+  it('la Situation « en plus » ouvre aussi toutes les autres routes du comptable', async () => {
+    await avecSituation('PLUS', async (v) => {
+      for (const route of de(essayables)) {
+        const r = await essai(v, route, a);
+        expect([401, 403], `${route.nom} → ${r.statut}`).not.toContain(r.statut);
+      }
+    });
   });
 });

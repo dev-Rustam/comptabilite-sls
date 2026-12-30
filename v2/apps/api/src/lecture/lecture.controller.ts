@@ -10,7 +10,13 @@ import {
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
-import { CompteConnecte, Droit, MesDroits, PeutFaire } from '../commun/decorateurs';
+import {
+  AussiSituationSeule,
+  CompteConnecte,
+  Droit,
+  MesDroits,
+  PeutFaire,
+} from '../commun/decorateurs';
 import { ErreurApi, introuvable, invalide } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
 import type { Compte } from '../commun/requete';
@@ -74,6 +80,7 @@ export class LectureController {
 
   /** L'IA est-elle réglée sur ce serveur, et avec quel modèle (comme `/api/ia` en v1). */
   @Droit('verifie-sur-place')
+  @AussiSituationSeule()
   @Get('ia')
   ia(): { configure: boolean; modele: string } {
     return { configure: this.lecture.iaConfiguree, modele: this.configuration.iaModele };
@@ -175,6 +182,7 @@ export class LectureController {
    * trouvé, à vérifier : rien n'est enregistré.
    */
   @PeutFaire('societe')
+  @AussiSituationSeule()
   @Post('dossier-fiscal/lire')
   @HttpCode(200)
   async lireFiscal(
@@ -270,6 +278,7 @@ export class LectureController {
    * l'import. Le fichier n'est pas gardé.
    */
   @PeutFaire('banque')
+  @AussiSituationSeule()
   @Post('banque/releve')
   @HttpCode(200)
   async releve(

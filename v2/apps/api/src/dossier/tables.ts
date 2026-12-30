@@ -47,7 +47,7 @@ const VENTILATION = {
   ventilation: liste('ventilation', { compte: T, libelle: T, ht: D, tva: D }),
 };
 
-/** Les douze listes d'une société (mêmes noms qu'en v1). */
+/** Les douze listes d'une société (mêmes noms qu'en v1), et Banque bis (v2). */
 export const LISTES: Readonly<Record<Collection, TableListe>> = {
   factures: {
     modele: 'facture',
@@ -352,9 +352,35 @@ export const LISTES: Readonly<Record<Collection, TableListe>> = {
       douteuse: B,
     }),
   },
+  /** Banque bis : les lignes de l'onglet Situation (v2). */
+  banqueBis: {
+    modele: 'ligneBis',
+    forme: forme({
+      date: T,
+      libelle: T,
+      montant: D,
+      journal: T,
+      numero: T,
+      ventilation: liste('ventilation', {
+        compte: T,
+        libelle: T,
+        ttc: D,
+        taux: D,
+        tva: D,
+        recup: T,
+      }),
+      validee: B,
+      papierManquant: B,
+      justif: objet({ id: dans(T, 'justifId'), name: dans(T, 'justifNom') }),
+      banqueId: T,
+      origine: T,
+      retiree: B,
+      note: T,
+    }),
+  },
 };
 
-/** Les noms des listes, dans l'ordre de la v1. */
+/** Les noms des listes : celles de la v1, dans son ordre, puis Banque bis (v2). */
 export const COLLECTIONS = [
   'factures',
   'achats',
@@ -368,7 +394,12 @@ export const COLLECTIONS = [
   'documents',
   'immos',
   'odinv',
+  'banqueBis',
 ] as const satisfies readonly Collection[];
+
+/** Les listes qui existent en v1 : les seules que la reprise lit, écrit et compare. */
+export const COLLECTIONS_V1 = COLLECTIONS.filter((c) => c !== 'banqueBis');
+export type CollectionV1 = (typeof COLLECTIONS_V1)[number];
 
 /** Les taux de paie réglables (`config/taux`) : la date de mise à jour, puis un nombre par taux. */
 const TAUX = [
@@ -427,7 +458,7 @@ export interface TableReglage {
   modele: string;
   forme: Forme;
   /** Nom du réglage dans le dossier lu par le moteur. */
-  dossier: 'cfg' | 'taux' | 'ouv' | 'soc' | 'fiscal' | 'modeles';
+  dossier: 'cfg' | 'taux' | 'ouv' | 'soc' | 'fiscal' | 'modeles' | 'situation';
 }
 
 export const REGLAGES: Readonly<Record<Reglage, TableReglage>> = {
@@ -595,5 +626,11 @@ export const REGLAGES: Readonly<Record<Reglage, TableReglage>> = {
         message: mention('message'),
       }),
     }),
+  },
+  /** Le stock compté à la main, année par année, pour Comptabilité bis (v2). */
+  situation: {
+    modele: 'situation',
+    dossier: 'situation',
+    forme: forme({ stocks: liste('stocks', { annee: I, montant: D }) }),
   },
 };

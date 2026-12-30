@@ -71,7 +71,12 @@ export class Visiteur {
 
   /** Télécharge un fichier : le contenu arrive en octets dans `body`. */
   telecharger(id: string): request.Test {
-    return this.get(`/fichiers/${id}`)
+    return this.octets(`/fichiers/${id}`);
+  }
+
+  /** Lit une adresse et rend son contenu en octets dans `body`. */
+  octets(chemin: string): request.Test {
+    return this.get(chemin)
       .buffer(true)
       .parse((reponse, fin) => {
         const morceaux: Buffer[] = [];

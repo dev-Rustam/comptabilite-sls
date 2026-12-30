@@ -7,22 +7,30 @@ import {
   type Droits,
   type Facture,
   type LigneBanque,
+  type LigneBis,
+  type ModeSituation,
   type Modification,
   type Piece,
   REFUS_DROITS,
   type Reglage,
   buyT,
   definitifsChanges,
+  dossierPourMode,
   dossierVide,
   dossierVisible,
   ficheSocietePermise,
   fichiersVisibles,
   SUIVIS,
   invT,
+  journalBis,
+  num,
+  numeroBis,
   permet,
   refusDefinitifs,
+  refusLigneBis,
   refusModification,
   refusModeles,
+  refusSituation,
   refusVentilationBanque,
   refusVentilationHt,
   seulementNotesFrais,
@@ -134,6 +142,8 @@ export interface OptionsEcriture {
   administrateur?: boolean;
   /** Les autorisations de la personne sur cette société ; rien, ou `null` : elle peut tout modifier. */
   droits?: Droits | null;
+  /** L'onglet Situation de la personne ; `null` : fermé. Absent : une tâche du logiciel, sans limite. */
+  situation?: ModeSituation | null;
   /** Son identifiant : un compte limité peut toujours joindre un fichier qu'il a envoyé lui-même. */
   identifiant?: string;
 }
@@ -142,7 +152,7 @@ export interface OptionsEcriture {
  * Lecture et écriture des données d'une société.
  *
  * Le moteur comptable travaille sur un « dossier » : les douze listes de la
- * v1 et les quatre réglages. Ce service le reconstruit à partir des tables,
+ * v1 et les quatre réglages, plus ce que la v2 y ajoute. Ce service le reconstruit à partir des tables,
  * et applique les modifications que le moteur (ou un écran) demande.
  */
 @Injectable()
@@ -161,8 +171,8 @@ export class DossierService {
   }
 
   private cleCache(societeId: string, version: number): string {
-    // « 3 » : la forme du dossier a changé (réglage `modeles`), les anciennes copies ne servent plus
-    return `compta:dossier:3:${societeId}:${version}`;
+    // « 4 » : la forme du dossier a changé (onglet Situation), les anciennes copies ne servent plus
+    return `compta:dossier:4:${societeId}:${version}`;
   }
 
   async version(societeId: string): Promise<number> {
@@ -207,9 +217,24 @@ export class DossierService {
   }
 
   /** Le dossier tel que ce compte peut le lire : ce que montrent les écrans qui lui sont ouverts. */
-  async lirePour(societeId: string, droits: Droits | null): Promise<DossierLu> {
+  async lirePour(
+    societeId: string,
+    droits: Droits | null,
+    situation: ModeSituation | null,
+  ): Promise<DossierLu> {
     const { version, dossier } = await this.lire(societeId);
-    return { version, dossier: dossierVisible(dossier, droits) };
+    return { version, dossier: dossierPourMode(dossierVisible(dossier, droits), situation) };
+  }
+
+  /** Les fichiers que ce compte peut ouvrir ; `null` : tous ceux de la société. */
+  async fichiersOuverts(
+    societeId: string,
+    droits: Droits | null,
+    situation: ModeSituation | null,
+  ): Promise<Set<string> | null> {
+    if (droits) return fichiersVisibles((await this.lire(societeId)).dossier, droits);
+    if (situation !== 'seule') return null;
+    return new Set(fichiersCites((await this.lirePour(societeId, null, situation)).dossier));
   }
 
   /**
@@ -232,7 +257,14 @@ export class DossierService {
         .map((l) => ({ id: l.id as string, ...recomposer(forme, l) }));
     }
     dossier.cfg = recomposer(REGLAGES.societe.forme, societe);
-    for (const reglage of ['taux', 'ouverture', 'social', 'fiscal', 'modeles'] as const) {
+    for (const reglage of [
+      'taux',
+      'ouverture',
+      'social',
+      'fiscal',
+      'modeles',
+      'situation',
+    ] as const) {
       const { modele, forme, dossier: nom } = REGLAGES[reglage];
       const ligne = await table(client, modele).findUnique({
         where: { societeId },
@@ -264,9 +296,11 @@ export class DossierService {
     collection: Collection,
     id: string,
     droits: Droits | null,
+    situation: ModeSituation | null,
   ): Promise<Fiche | null> {
-    if (!droits) return this.fiche(societeId, collection, id);
-    const { dossier } = await this.lirePour(societeId, droits);
+    if (!droits && (situation === 'plus' || (!situation && collection !== 'banqueBis')))
+      return this.fiche(societeId, collection, id);
+    const { dossier } = await this.lirePour(societeId, droits, situation);
     const vue = (dossier[collection] as { id: string }[]).find((x) => x.id === id);
     return vue ? { ...vue } : null;
   }
@@ -286,15 +320,18 @@ export class DossierService {
       auteur,
       administrateur = false,
       droits = null,
+      situation,
       identifiant,
     }: OptionsEcriture = {},
   ): Promise<ResultatEcriture> {
     const propres = modifications.map((m) => this.verifier(m));
     for (const m of propres) {
-      const refus = refusModification(droits, m);
+      const refus =
+        refusModification(droits, m) ??
+        (situation === undefined ? null : refusSituation(situation, m));
       if (refus) throw new ErreurApi(403, 'droits', refus);
     }
-    if (droits) await this.verifierFichiers(societeId, droits, propres, identifiant);
+    await this.verifierFichiers(societeId, droits, situation ?? null, propres, identifiant);
     const resultat = await this.prisma.$transaction(
       async (tx) => {
         // ce changement de version verrouille la société jusqu'à la fin de la transaction
@@ -308,7 +345,7 @@ export class DossierService {
         const ids: (string | null)[] = [];
         const histoire: Prisma.HistoriqueDocumentCreateManyInput[] = [];
         const par = auteur ?? 'Automatique';
-        for (const m of propres) {
+        for (const m of await this.numeroter(tx, societeId, propres)) {
           // une tâche de fond n'écrit pas les fiches des salariés : seules les personnes sont limitées
           if (auteur && !administrateur) await this.verifierDefinitifs(tx, societeId, m);
           const ecrit = await this.ecrire(
@@ -384,7 +421,8 @@ export class DossierService {
    */
   private async verifierFichiers(
     societeId: string,
-    droits: Droits,
+    droits: Droits | null,
+    situation: ModeSituation | null,
     modifications: readonly Modification[],
     identifiant: string | undefined,
   ): Promise<void> {
@@ -392,7 +430,8 @@ export class DossierService {
       modifications.flatMap((m) => (m.op === 'supprimer' ? [] : fichiersCites(m.donnees))),
     );
     if (!cites.size) return;
-    const visibles = fichiersVisibles((await this.lire(societeId)).dossier, droits);
+    const visibles = await this.fichiersOuverts(societeId, droits, situation);
+    if (!visibles) return;
     const inconnus = [...cites].filter((id) => !visibles.has(id));
     if (!inconnus.length) return;
     const siens = await this.prisma.fichier.count({
@@ -449,6 +488,84 @@ export class DossierService {
       const apres = await achat(achatId);
       if (p?.bankId || (avant && !avant.avance) || (achatId && !apres?.avance)) refuser();
     }
+  }
+
+  /**
+   * Donne leur numéro de pièce aux nouvelles lignes de Banque bis : BQ-2026-0001, BQ-2026-0002… dans
+   * l'ordre des dates, une suite par journal et par année. Le compteur ne redescend jamais : le numéro
+   * d'une ligne supprimée n'est pas redonné. Une ligne déjà numérotée garde son numéro.
+   */
+  private async numeroter(
+    tx: Prisma.TransactionClient,
+    societeId: string,
+    modifications: readonly Modification[],
+  ): Promise<readonly Modification[]> {
+    const suite = [...modifications];
+    const aNumeroter: { rang: number; ligne: Partial<LigneBis> }[] = [];
+    for (const [rang, m] of modifications.entries()) {
+      if (m.op === 'regler' || m.op === 'supprimer' || m.collection !== 'banqueBis') continue;
+      const ligne = m.donnees as Partial<LigneBis>;
+      if (ligne.numero || (m.op === 'modifier' && !('numero' in ligne))) continue;
+      const { numero: _vide, ...reste } = ligne;
+      const avant = m.op === 'ajouter' ? null : await this.fiche(societeId, 'banqueBis', m.id, tx);
+      const numero = (avant as Partial<LigneBis> | null)?.numero;
+      if (numero || m.op === 'modifier') {
+        suite[rang] = { ...m, donnees: { ...reste, ...(numero ? { numero } : {}) } };
+      } else if (/^\d{4}-/.test(ligne.date ?? '')) {
+        aNumeroter.push({ rang, ligne: reste });
+      }
+    }
+    if (!aNumeroter.length) return suite;
+    const tapes = suite.flatMap((m) =>
+      m.op !== 'regler' && m.op !== 'supprimer' && m.collection === 'banqueBis'
+        ? [(m.donnees as Partial<LigneBis>).numero ?? '']
+        : [],
+    );
+    const pris = new Set(
+      [
+        ...tapes,
+        ...(
+          await tx.ligneBis.findMany({
+            where: { societeId, numero: { not: null } },
+            select: { numero: true },
+          })
+        ).map((l) => l.numero ?? ''),
+      ].map((n) => n.toUpperCase()),
+    );
+    const compteurs = new Map(
+      (await tx.compteurBis.findMany({ where: { societeId } })).map((c) => [
+        `${c.journal}:${c.annee}`,
+        c.dernier,
+      ]),
+    );
+    const touches = new Map<string, { journal: string; annee: number }>();
+    aNumeroter.sort(
+      (a, b) =>
+        Number((a.ligne.date ?? '') > (b.ligne.date ?? '')) -
+          Number((a.ligne.date ?? '') < (b.ligne.date ?? '')) || a.rang - b.rang,
+    );
+    for (const { rang, ligne } of aNumeroter) {
+      const journal = journalBis(ligne);
+      const annee = num((ligne.date ?? '').slice(0, 4));
+      const cle = `${journal}:${annee}`;
+      let dernier = compteurs.get(cle) ?? 0;
+      let numero: string;
+      do numero = numeroBis(journal, annee, ++dernier);
+      while (pris.has(numero));
+      compteurs.set(cle, dernier);
+      touches.set(cle, { journal, annee });
+      const m = suite[rang] as Extract<Modification, { op: 'ajouter' | 'remplacer' }>;
+      suite[rang] = { ...m, donnees: { ...ligne, numero } };
+    }
+    for (const [cle, { journal, annee }] of touches) {
+      const dernier = compteurs.get(cle) ?? 0;
+      await tx.compteurBis.upsert({
+        where: { societeId_journal_annee: { societeId, journal, annee } },
+        create: { societeId, journal, annee, dernier },
+        update: { dernier },
+      });
+    }
+    return suite;
   }
 
   /** Vérifie la forme d'une modification et nettoie ses données (voir `nettoyer`). */
@@ -519,12 +636,18 @@ export class DossierService {
 
   /**
    * Champs propres à la v2 : une ventilation doit porter sur des comptes connus
-   * et tomber juste au centime, et un suivi être l'un de ceux qui existent.
+   * et tomber juste au centime, et un suivi être l'un de ceux qui existent. Une ligne de Banque bis
+   * est vérifiée en entier.
    *
    * @param donnees ce qui est envoyé (seuls les champs présents sont vérifiés)
    * @param fiche la fiche telle qu'elle sera enregistrée
    */
   private verifierV2(collection: Collection, donnees: Fiche, fiche: Fiche): void {
+    if (collection === 'banqueBis') {
+      const refus = refusLigneBis(fiche);
+      if (refus) throw new ErreurApi(400, 'banque_bis', refus);
+      return;
+    }
     if (!estSuivie(collection)) return;
     const { suivi, remarque, ventilation } = donnees;
     if (suivi != null && !(SUIVIS as readonly unknown[]).includes(suivi)) throw demandeInvalide();
