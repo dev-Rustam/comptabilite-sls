@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http';
 import {
   type Dossier,
   type Droits,
@@ -94,6 +95,7 @@ const SUPER_ADMIN = [
   'DELETE /administration/invitations/:id',
   'GET /administration/support',
   'GET /administration/support/nouveau',
+  'GET /administration/support/direct',
   'GET /administration/support/reglages',
   'PUT /administration/support/reglages',
   'POST /administration/support/reglages/essai',
@@ -116,6 +118,7 @@ const EQUIPE_DU_SUPER = [
   'DELETE /administration/invitations/:id',
   'GET /administration/support',
   'GET /administration/support/nouveau',
+  'GET /administration/support/direct',
   'GET /administration/support/:id',
   'POST /administration/support/:id/messages',
   'PUT /administration/support/:id',
@@ -169,6 +172,7 @@ const CONNECTE = [
   // une question au support n'appartient qu'à son auteur : vérifié dans `support.spec.ts`
   'GET /support',
   'GET /support/nouveau',
+  'GET /support/direct',
   'POST /support/conversations',
   'GET /support/conversations/:id',
   'POST /support/conversations/:id/messages',
@@ -352,7 +356,14 @@ describe('contrôle d’accès sur toutes les routes', () => {
       .buffer(true)
       .parse((reponse, fin) => {
         const morceaux: Buffer[] = [];
-        reponse.on('data', (m: Buffer) => morceaux.push(m));
+        // une liaison en direct ne se termine pas : ses premiers mots suffisent
+        const sansFin = String(reponse.headers['content-type']).startsWith('text/event-stream');
+        reponse.on('data', (m: Buffer) => {
+          morceaux.push(m);
+          if (!sansFin) return;
+          fin(null, Buffer.concat(morceaux));
+          (reponse as unknown as IncomingMessage).destroy();
+        });
         reponse.on('end', () => fin(null, Buffer.concat(morceaux)));
       });
     const texte = (r.body as Buffer).toString('latin1');
