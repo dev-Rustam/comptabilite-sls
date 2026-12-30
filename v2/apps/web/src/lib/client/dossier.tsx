@@ -7,6 +7,7 @@ import {
   type Niveau,
   type ResultatSaisie,
   type Rubrique,
+  dossierSituation,
   dossierVide,
   permet,
 } from '@compta/engine';
@@ -21,7 +22,7 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { useMessage } from '@/components/ui/toast';
-import { type Moi, simplePour } from '../types';
+import { type Moi, adressePage, simplePour } from '../types';
 import { ErreurApi, appel, cheminSociete } from './api';
 import { aujourdhuiEnFrance, nouvelId, periodeDuJour } from './dates';
 
@@ -44,6 +45,8 @@ export interface EtatDossier {
   peut: (rubrique: Rubrique, niveau?: Niveau) => boolean;
   /** Le dossier (vide tant qu'il n'est pas chargé). */
   d: Dossier;
+  /** Vrai dans Comptabilité bis : `d` est alors la comptabilité faite avec Banque bis. */
+  bis: boolean;
   pret: boolean;
   /** Message si le dossier n'a pas pu être chargé. */
   erreur: string;
@@ -86,6 +89,32 @@ export function EnLecture({ seule, children }: { seule: boolean; children: React
     [etat, seule],
   );
   return <Contexte.Provider value={vu}>{children}</Contexte.Provider>;
+}
+
+/**
+ * Les écrans de Comptabilité, faits avec Banque bis : ils lisent le dossier de situation, et leurs
+ * documents se téléchargent de ce côté-là. Ce qu'ils enregistrent (immobilisations, fin d'année,
+ * bilan de départ) reste dans le dossier.
+ */
+export function AvecBanqueBis({ children }: { children: ReactNode }) {
+  const etat = useDossier();
+  const vu = useMemo(
+    () => (etat.bis ? etat : { ...etat, d: dossierSituation(etat.d), bis: true }),
+    [etat],
+  );
+  return <Contexte.Provider value={vu}>{children}</Contexte.Provider>;
+}
+
+/**
+ * L'adresse de la page « Bilan et liasse » : celle de Société, ou celle de Comptabilité bis, qui la
+ * remplit avec Banque bis. En « Situation seule », il n'y en a qu'une, dans Société.
+ */
+export function useAdresseLiasse(): (...suite: string[]) => string {
+  const { societeId, bis, moi } = useDossier();
+  return (...suite) =>
+    bis && moi.situation !== 'seule'
+      ? adressePage(societeId, 'situation', 'comptabilite', 'bilan-liasse', ...suite)
+      : adressePage(societeId, 'societe', 'bilan-liasse', ...suite);
 }
 
 /** Le dossier est revérifié toutes les 20 secondes, et au retour sur l'onglet (comme en v1). */
@@ -258,6 +287,7 @@ export function FournisseurDossier({
       simple: simplePour(droits, moi.role),
       peut,
       d: charge.d,
+      bis: false,
       pret: charge.pret,
       erreur: charge.erreur,
       y: periode.y,

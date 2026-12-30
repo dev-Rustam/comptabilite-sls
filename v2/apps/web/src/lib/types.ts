@@ -2,6 +2,7 @@ import {
   type Droits,
   type DroitsAide,
   type GesteAide,
+  type ModeSituation,
   type Rubrique,
   ecranSimple,
   permet,
@@ -23,6 +24,8 @@ export interface Moi {
   societes: ResumeSociete[];
   /** Équipe du super administrateur : les gestes qui lui sont confiés. */
   aide?: DroitsAide;
+  /** L'onglet Situation : en plus des autres, ou seul avec Société ; absent : fermé. */
+  situation?: ModeSituation;
   /** Le code à la connexion est obligatoire et reste à installer : rien d'autre ne s'ouvre. */
   codeAFaire?: true;
   /** « Voir comme » : l'écran de ce compte, regardé par quelqu'un d'autre (`par`), sans rien modifier. */
@@ -73,10 +76,17 @@ export const ONGLETS = [
 ] as const;
 
 /**
+ * L'onglet Situation (v2) : « Banque bis » et « Comptabilité bis ». Le super administrateur l'ouvre
+ * comptable par comptable ; il se range juste après Comptabilité.
+ */
+export const ONGLET_SITUATION = ['situation', 'Situation'] as const;
+
+/**
  * Un onglet, ou une page qui n'est pas un onglet du comptable : les bulletins à télécharger et le
  * compte de la personne connectée.
  */
-export type Onglet = (typeof ONGLETS)[number][0] | 'bulletins' | 'compte';
+export type Onglet =
+  (typeof ONGLETS)[number][0] | (typeof ONGLET_SITUATION)[0] | 'bulletins' | 'compte';
 
 /** La rubrique que le comptable ouvre ou ferme pour chaque onglet. La paie n'est jamais ouverte à un client. */
 const RUBRIQUE_ONGLET: Readonly<Record<string, Rubrique>> = {
@@ -110,13 +120,21 @@ export const simplePour = (droits: Droits | null, role: NomRole): boolean =>
 
 /**
  * Les onglets à montrer à ce compte : les douze, ou seulement ceux qui lui sont ouverts. « Social »
- * est à qui prépare la paie ; les autres ont les bulletins à télécharger.
+ * est à qui prépare la paie ; les autres ont les bulletins à télécharger. Avec la Situation, un
+ * comptable a un onglet de plus, ou seulement celui-là et Société.
  */
 export function ongletsDuCompte(
   droits: Droits | null,
   role: NomRole = 'client',
+  situation?: ModeSituation,
 ): readonly (readonly [Onglet, string])[] {
-  if (!droits) return ONGLETS;
+  if (!droits) {
+    if (!situation) return ONGLETS;
+    const societe = ONGLETS.filter(([o]) => o === 'societe');
+    return situation === 'seule'
+      ? [ONGLET_SITUATION, ...societe]
+      : [...ONGLETS.filter(([o]) => o !== 'societe'), ONGLET_SITUATION, ...societe];
+  }
   const paie = permet(droits, 'bulletins', 'faire');
   const tous: readonly (readonly [Onglet, string])[] = simplePour(droits, role)
     ? [...ONGLETS_SIMPLES, ...ONGLETS.filter(([o]) => !ONGLETS_SIMPLES.some(([s]) => s === o))]
@@ -154,6 +172,7 @@ const ONGLETS_V1: Readonly<Record<string, Onglet>> = {
   resultat: 'resultat',
   export: 'comptabilite',
   societe: 'societe',
+  situation: 'situation',
 };
 
 /** Adresse d'une page à l'intérieur d'un onglet : la fiche d'un achat, les règles de la banque… */

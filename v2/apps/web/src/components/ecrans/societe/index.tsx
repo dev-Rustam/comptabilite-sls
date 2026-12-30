@@ -10,7 +10,7 @@ import { MonEquipeClient } from '@/components/espace/sous-comptes';
 import { BarreTitre } from '@/components/outils';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { useDossier } from '@/lib/client/dossier';
+import { AvecBanqueBis, useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { DossierFiscal } from './bilan-liasse';
 import { Connexions } from './connexions';
@@ -31,14 +31,17 @@ const PAGES = [
 
 /**
  * Onglet Société, page par page : la fiche, le bilan et la liasse, la banque, Qonto, la paie, la
- * facturation, et les comptes qui ouvrent le logiciel.
+ * facturation, et les comptes qui ouvrent le logiciel. En « Situation seule », les pages qui servent
+ * aux factures et à la paie n'y sont pas, et le bilan se remplit avec Banque bis.
  */
 export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
   const { d, moi, droits, peut, pret, societeId } = useDossier();
   const [partie = '', suite = ''] = chemin;
   // le comptable prépare la paie, et le bilan se lit seulement avec le résultat
+  const seule = moi.situation === 'seule';
   const pages = PAGES.filter(
     ([p]) =>
+      !(seule && (p === 'paie' || p === 'facturation')) &&
       !(p === 'paie' && droits && !permet(droits, 'bulletins', 'faire')) &&
       !(p === 'bilan-liasse' && !peut('resultat', 'voir')),
   );
@@ -73,7 +76,13 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
             titre="Bilan et liasse"
             sousTitre="Dépose deux documents, réponds à quelques questions : le logiciel calcule le reste et te dit ce qui manque"
           />
-          <DossierFiscal liasse={suite === 'tableaux'} />
+          {seule ? (
+            <AvecBanqueBis>
+              <DossierFiscal liasse={suite === 'tableaux'} />
+            </AvecBanqueBis>
+          ) : (
+            <DossierFiscal liasse={suite === 'tableaux'} />
+          )}
         </>
       )}
       {page === 'comptes-bancaires' && (
@@ -83,12 +92,23 @@ export function EcranSociete({ chemin }: { chemin: readonly string[] }) {
           <Card className="max-w-[760px]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="m-0">Relevés bancaires</h3>
-              {!moi.lecture && peut('banque') && <ImporterReleve />}
+              {seule ? (
+                <Button asChild variant="outline">
+                  <Link href={adressePage(societeId, 'situation')}>Importer dans Banque bis</Link>
+                </Button>
+              ) : (
+                !moi.lecture && peut('banque') && <ImporterReleve />
+              )}
             </div>
             <p className="aide mt-2 mb-0">
               Dépose un relevé en CSV ou en PDF. Les lignes déjà importées ne sont pas ajoutées deux
-              fois. Tu les retrouves mois par mois dans{' '}
-              {lien('Banque › Relevés bancaires', 'banque', 'releves')}.
+              fois.{' '}
+              {!seule && (
+                <>
+                  Tu les retrouves mois par mois dans{' '}
+                  {lien('Banque › Relevés bancaires', 'banque', 'releves')}.
+                </>
+              )}
             </p>
           </Card>
         </>

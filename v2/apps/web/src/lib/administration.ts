@@ -1,4 +1,4 @@
-import type { Droits, DroitsAide } from '@compta/engine';
+import type { Droits, DroitsAide, ModeSituation } from '@compta/engine';
 import type { Invitation } from './cabinet';
 import type { NomRole, ResumeSociete } from './types';
 
@@ -28,6 +28,8 @@ export interface FicheCompte {
   bloque: boolean;
   /** Personne ne s'y est connecté depuis 90 jours. */
   inactif: boolean;
+  /** Comptable : l'onglet Situation lui est ouvert en plus, seul, ou pas (`null`). */
+  situation: ModeSituation | null;
   societes: ResumeSociete[];
 }
 

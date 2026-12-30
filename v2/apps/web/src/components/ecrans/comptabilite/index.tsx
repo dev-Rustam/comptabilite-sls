@@ -12,6 +12,7 @@ import {
   eur,
 } from '@compta/engine';
 import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Liste } from '@/components/liste';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -99,17 +100,27 @@ function Telecharger({ plaquette }: { plaquette: () => void }) {
 /**
  * Onglet Comptabilité : les documents à télécharger, ce qu'il faut vérifier
  * avant de les envoyer, les immobilisations, les écritures de fin d'année, le
- * bilan, la liasse fiscale et la balance.
+ * bilan, la liasse fiscale et la balance. Comptabilité bis est ce même écran, avec le dossier de
+ * situation à la place, et ses propres cartes en plus.
  */
-export function EcranComptabilite() {
+export function EcranComptabilite({
+  titre = 'Comptabilité',
+  introduction,
+  children,
+}: {
+  titre?: string;
+  introduction?: ReactNode;
+  children?: ReactNode;
+}) {
   const { d, y, q } = useDossier();
   const [plaquette, setPlaquette] = useState(false);
   const A = useMemo(() => avantEnvoi(d, y, q), [d, y, q]);
   const B = useMemo(() => ecranBalance(d, y), [d, y]);
 
   return (
-    <section aria-label="Comptabilité">
-      <h2>Comptabilité</h2>
+    <section aria-label={titre}>
+      <h2>{titre}</h2>
+      {introduction}
       <p className="aide" data-testid="periode-export">
         {A.periode}
       </p>
@@ -126,6 +137,7 @@ export function EcranComptabilite() {
           ))}
         </ul>
       </Card>
+      {children}
       <Immobilisations />
       <FinAnnee />
       <BilanEtLiasse plaquette={() => setPlaquette(true)} />

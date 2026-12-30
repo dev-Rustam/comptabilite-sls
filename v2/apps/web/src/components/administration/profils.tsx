@@ -1,5 +1,6 @@
 'use client';
 
+import { MODES_SITUATION, type ModeSituation, TEXTES_SITUATION } from '@compta/engine';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Fragment, useState } from 'react';
@@ -88,6 +89,60 @@ function EnAttente({ erreur }: { erreur: string }) {
 
 /** Les comptes dont l'écran se regarde (l'API refuse les autres). */
 const SE_REGARDENT: ReadonlySet<NomRole> = new Set(['client', 'comptable', 'collaborateur']);
+
+/** L'onglet Situation d'un comptable : fermé, en plus de ses onglets, ou seul. */
+function ChoixSituation({ c, chef, fait }: { c: ProfilCompte; chef: boolean; fait: () => void }) {
+  const dire = useMessage();
+  const [choisi, setChoisi] = useState(c.situation);
+  const [envoi, setEnvoi] = useState(false);
+  const choisir = async (mode: ModeSituation | null): Promise<void> => {
+    if (mode === choisi) return;
+    setChoisi(mode);
+    setEnvoi(true);
+    try {
+      await appel(`/administration/comptes/${c.id}/situation`, {
+        methode: 'PUT',
+        corps: { mode },
+      });
+      dire('Onglet Situation : ' + TEXTES_SITUATION[mode ?? 'fermee'].nom.toLowerCase());
+      fait();
+    } catch (e) {
+      setChoisi(c.situation);
+      dire(e instanceof ErreurApi && e.message ? e.message : 'Enregistrement impossible');
+    } finally {
+      setEnvoi(false);
+    }
+  };
+  return (
+    <Card data-testid="situation">
+      <h3 className="mb-1">Onglet Situation</h3>
+      <p className="aide">
+        Banque bis et Comptabilité bis, pour tous ses dossiers. Ses clients et ses collaborateurs ne
+        voient jamais cet onglet.
+      </p>
+      <fieldset disabled={!chef || envoi} className="m-0 border-0 p-0">
+        {([null, ...MODES_SITUATION] as const).map((mode) => {
+          const { nom, texte } = TEXTES_SITUATION[mode ?? 'fermee'];
+          return (
+            <label key={nom} className="mb-2.5 flex items-start gap-2.5">
+              <input
+                type="radio"
+                name="situation"
+                className="mt-1 size-[18px] shrink-0 accent-[var(--foreground)]"
+                checked={choisi === mode}
+                onChange={() => void choisir(mode)}
+              />
+              <span>
+                <b className="block">{nom}</b>
+                <span className="text-muted-foreground text-sm">{texte}</span>
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+    </Card>
+  );
+}
 
 /** Le profil d'une personne : son accès, les sociétés qu'elle gère, ses dernières connexions. */
 export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
@@ -178,6 +233,7 @@ export function EcranProfilCompte({ id, moi }: { id: string; moi: Moi }) {
           ]}
         />
       </Card>
+      {c.role === 'comptable' && <ChoixSituation c={c} chef={chef} fait={relire} />}
       {c.role !== 'aide' && (
         <Card data-testid="societes">
           <h3 className="mb-2">

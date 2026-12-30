@@ -3,6 +3,7 @@
 import {
   type LigneEcranBanque,
   type LigneBanque,
+  type OperationLue,
   type OperationPdf,
   type Suivi,
   aucuneLigneBancaire,
@@ -51,10 +52,16 @@ import { ApercuReleve, ConnexionQonto, useImportBanque } from './import-banque';
 import { FenetreVentilation } from './ventilation-banque';
 
 /** Import d'un relevé CSV ou PDF : le bouton, et la vérification des lignes d'un PDF. */
-export function ImporterReleve() {
+export function ImporterReleve({
+  vers,
+}: {
+  /** Où vont les opérations lues ; par défaut, dans Banque. */
+  vers?: (lignes: readonly OperationLue[]) => Promise<void>;
+}) {
   const { societeId, moi, y } = useDossier();
   const dire = useMessage();
-  const importer = useImportBanque();
+  const dansBanque = useImportBanque();
+  const importer = vers ?? dansBanque;
   const [apercu, setApercu] = useState<{ nom: string; operations: OperationPdf[] } | null>(null);
   const [lecture, setLecture] = useState(false);
 

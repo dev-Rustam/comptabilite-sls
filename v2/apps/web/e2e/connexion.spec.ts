@@ -1,4 +1,4 @@
-import { ONGLETS } from '../src/lib/types';
+import { ongletsDuCompte } from '../src/lib/types';
 import {
   appeler,
   connecter,
@@ -70,8 +70,9 @@ test.describe('connexion', () => {
     await expect(page).toHaveURL(/\/connexion/);
 
     await connecter(page);
+    // les douze onglets, et Situation, qu'un administrateur a toujours pour l'essayer
     await expect(page.getByRole('navigation', { name: 'Onglets' }).getByRole('link')).toHaveText(
-      ONGLETS.map(([, nom]) => nom),
+      ongletsDuCompte(null, 'superadmin', 'plus').map(([, nom]) => nom),
     );
     await expect(page.getByTestId('tva-montant')).toBeVisible();
 

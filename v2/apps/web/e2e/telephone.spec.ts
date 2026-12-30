@@ -1,4 +1,4 @@
-import { ONGLETS } from '../src/lib/types';
+import { ongletsDuCompte } from '../src/lib/types';
 import {
   connecter,
   creerFacture,
@@ -39,7 +39,7 @@ test('sur téléphone : les douze onglets s’utilisent sans rien qui dépasse',
   );
   await dit(page, /2 lignes? ajoutées?/);
 
-  for (const [, nom] of ONGLETS) {
+  for (const [, nom] of ongletsDuCompte(null, 'superadmin', 'plus')) {
     await ouvrirOnglet(page, nom);
     await expect(page.getByRole('main')).not.toBeEmpty();
     expect(await debordement(page), `l'onglet ${nom} dépasse en largeur`).toBe(0);

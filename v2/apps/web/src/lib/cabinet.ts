@@ -70,7 +70,8 @@ export interface EtatClient {
   annee: number;
   /** `null` : pas ouverte à ce collaborateur. */
   tva: { titre: string; montant: number; echeance: string } | null;
-  points: Pick<Controle, 'lvl' | 'txt' | 'go' | 'n'>[];
+  /** `situation` : pour un comptable qui ne travaille que dans Banque bis. */
+  points: (Pick<Controle, 'lvl' | 'txt' | 'n'> & { go: Controle['go'] | 'situation' })[];
 }
 
 /** Ce que voit la personne qui ouvre un lien d'invitation. */

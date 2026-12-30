@@ -31,7 +31,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ErreurApi, appel, cheminSociete, envoyerFichier } from '@/lib/client/api';
-import { useDossier } from '@/lib/client/dossier';
+import { useAdresseLiasse, useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { QuiAApporte } from './apports';
@@ -131,14 +131,10 @@ function Point({ p, faire }: { p: PointFiscal; faire: ReactNode }) {
 
 /** Les deux côtés de la page : ce qu'il faut remplir, et la liasse qui en sort. */
 function Vues({ liasse, annee }: { liasse: boolean; annee: number }) {
-  const { societeId } = useDossier();
+  const adresse = useAdresseLiasse();
   const vue = (texte: string, ici: boolean, ...suite: string[]): ReactNode => (
     <Button asChild variant={ici ? 'default' : 'outline'}>
-      <Link
-        href={adressePage(societeId, 'societe', 'bilan-liasse', ...suite)}
-        aria-current={ici ? 'page' : undefined}
-        scroll={false}
-      >
+      <Link href={adresse(...suite)} aria-current={ici ? 'page' : undefined} scroll={false}>
         {texte}
       </Link>
     </Button>
@@ -158,7 +154,7 @@ function Vues({ liasse, annee }: { liasse: boolean; annee: number }) {
  * @param liasse vrai pour montrer les tableaux de la liasse
  */
 export function DossierFiscal({ liasse }: { liasse: boolean }) {
-  const { d, y, moi, pret, societeId, aujourdhui, valider } = useDossier();
+  const { d, y, moi, pret, bis, societeId, aujourdhui, valider } = useDossier();
   const [ouverte, setOuverte] = useState<Ouverte | null>(null);
   const [lecture, setLecture] = useState<'' | 'statuts' | 'depart'>('');
   const [erreur, setErreur] = useState<{ quoi: 'statuts' | 'depart'; texte: string } | null>(null);
@@ -254,7 +250,7 @@ export function DossierFiscal({ liasse }: { liasse: boolean }) {
 
   const lien = (
     texte: string,
-    onglet: 'societe' | 'banque' | 'comptabilite' | 'ventes' | 'achats' | 'stock',
+    onglet: 'societe' | 'banque' | 'comptabilite' | 'ventes' | 'achats' | 'stock' | 'situation',
     ...suite: string[]
   ): ReactNode => (
     <Button asChild size="sm" variant="outline">
@@ -263,6 +259,19 @@ export function DossierFiscal({ liasse }: { liasse: boolean }) {
   );
   const faire = (p: PointFiscal): ReactNode => {
     if (p.action === 'infos') return lien(p.rempli ? 'Voir' : 'Compléter', 'societe');
+    if (bis) {
+      if (p.action === 'banque') return p.rempli ? null : lien('Ouvrir Banque bis', 'situation');
+      if (p.action === 'stock' || p.action === 'bilan')
+        return p.action === 'stock' && p.rempli
+          ? null
+          : lien(
+              p.action === 'stock' ? 'Taper le stock compté' : 'Voir le bilan',
+              'situation',
+              'comptabilite',
+            );
+      // les ventes et les achats de Banque bis sont payés le jour même : aucun compte à suivre
+      if (p.action === 'clients' || p.action === 'fournisseurs') return null;
+    }
     if (p.action === 'banque') return p.rempli ? null : lien('Ouvrir la banque', 'banque');
     if (p.action === 'stock') return p.rempli ? null : lien('Ouvrir le stock', 'stock');
     if (p.action === 'bilan') return lien('Voir le bilan', 'comptabilite');
