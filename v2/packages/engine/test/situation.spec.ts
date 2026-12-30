@@ -32,6 +32,7 @@ import {
   memoireBis,
   modifier,
   ajouter,
+  apercuBis,
   nomSituation,
   numeroBis,
   numeroPris,
@@ -589,6 +590,25 @@ describe('la comptabilité faite avec Banque bis', () => {
     expect(entries(d, () => true)).toEqual(entries(sans, () => true));
     expect(bilanData(d, 2026)).toEqual(bilanData(sans, 2026));
     expect(tvaMonth(d, 2026, 1)).toEqual(tvaMonth(sans, 2026, 1));
+  });
+
+  it('montre les écritures d’une ligne avant de l’enregistrer, en banque et en caisse', () => {
+    const l = {
+      id: 'x',
+      date: '2026-02-03',
+      libelle: 'BRICOMAN',
+      montant: -120,
+      validee: true,
+      ventilation: [{ compte: '6063', ttc: 120, taux: 20, tva: 20, recup: 'oui' }],
+    };
+    const montants = (caisse: boolean): (string | number)[][] =>
+      apercuBis(annee(), caisse ? { ...l, journal: 'caisse' } : l).map((e) => [e.c, e.de, e.cr]);
+    expect(montants(false)).toEqual([
+      ['6063', 100, 0],
+      ['44566', 20, 0],
+      ['512', 0, 120],
+    ]);
+    expect(montants(true).at(-1)).toEqual(['530', 0, 120]);
   });
 
   it('met « situation » dans le nom des fichiers, sauf celui du FEC', () => {

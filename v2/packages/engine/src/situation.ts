@@ -9,6 +9,7 @@ import { journalBis, lireBis, memoireBis, partBis, semblables, empreinteBis } fr
 import { type OperationLue, idImport } from './banque-import';
 import { inQ } from './dates';
 import { REFUS_DROITS, toucheSituation } from './droits';
+import { type Ecriture, ecrituresDe } from './ecritures';
 import {
   type Collection,
   type Modification,
@@ -220,6 +221,10 @@ export function dossierSituation(d: Dossier): Dossier {
     bis: { lignes, ventes, achats, origine: d, stocks: stocksComptes(d) },
   };
 }
+
+/** Les écritures d'une ligne de Banque bis telle qu'elle est tapée, avant de l'enregistrer. */
+export const apercuBis = (d: Dossier, l: LigneBis): Ecriture[] =>
+  ecrituresDe(dossierSituation({ ...d, banqueBis: [l] }), 'banque', l.banqueId || l.id);
 
 /** Le nom d'un document de la Situation. Celui du FEC est imposé par l'administration : il ne change pas. */
 export const nomSituation = (nom: string): string =>

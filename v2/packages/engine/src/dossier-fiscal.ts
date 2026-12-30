@@ -790,7 +790,7 @@ export function etatFiscal(d: Dossier, y: number): EtatFiscal {
           : stockFaux
             ? `Le stock apporté vaut ${eur(A.stock)}, et le stock de départ de tes produits ${eur(stock)} : complète-le dans Stock (quantité et coût de départ).`
             : malClasse
-              ? `Dans Banque, classe le versement du capital du ${frDate(malClasse.date)} en « Apport ou retrait d'associé ».`
+              ? `Dans Banque${d.bis ? ' bis' : ''}, classe le versement du capital du ${frDate(malClasse.date)} en « Apport ou retrait d'associé ».`
               : `Il reste un écart de ${eur(Math.abs(ecart))} entre l'actif et le passif.`,
       cases: '2033-A',
       action: stockFaux ? 'stock' : malClasse ? 'banque' : 'depart',
@@ -809,7 +809,7 @@ export function etatFiscal(d: Dossier, y: number): EtatFiscal {
       valeur: 'Toutes classées',
       source: CALCUL,
       manque: mouvements
-        ? `${eur(Math.abs(attente))} pas encore classés dans l'onglet Banque.`
+        ? `${eur(Math.abs(attente))} pas encore classés dans ${d.bis ? 'Banque bis' : "l'onglet Banque"}.`
         : `Aucune opération de banque en ${annee} pour l'instant.`,
       cases: '2033-A et 2033-B',
       action: 'banque',

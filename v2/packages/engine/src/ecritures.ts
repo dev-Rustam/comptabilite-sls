@@ -449,7 +449,7 @@ export function ecrituresDe(
   if (collection !== 'banque') return entries(seul, () => true);
   // le nom du client ou du fournisseur vient de la facture ou de l'achat relié
   const journal = entries({ ...seul, factures: d.factures, achats: d.achats }, () => true);
-  return journal.filter((e) => e.j === 'BQ');
+  return journal.filter((e) => e.j === 'BQ' || e.j === 'CA');
 }
 
 /**
