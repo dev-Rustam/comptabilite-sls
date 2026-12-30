@@ -4,15 +4,18 @@ import {
   Controller,
   Get,
   HttpCode,
+  type MessageEvent,
   Param,
   Post,
   Put,
   Query,
   Req,
   Res,
+  Sse,
   type StreamableFile,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import type { Observable } from 'rxjs';
 import { z } from 'zod';
 import {
   AussiAide,
@@ -34,6 +37,7 @@ import {
   type ConversationVue,
   ConversationsService,
   type ListeSupport,
+  type NouveauSupport,
 } from './conversations.service';
 import { CourrierService, type PanneMail } from './courrier.service';
 import { type JointVu, JointsService } from './joints.service';
@@ -90,8 +94,14 @@ export class SupportController {
   }
 
   @Get('nouveau')
-  async nouveau(@CompteConnecte() compte: Compte): Promise<{ nombre: number }> {
-    return { nombre: await this.conversations.reponses(compte) };
+  nouveau(@CompteConnecte() compte: Compte): Promise<NouveauSupport> {
+    return this.conversations.reponses(compte);
+  }
+
+  /** La liaison en direct (voir `DirectService`) : prévient quand une de ses conversations change. */
+  @Sse('direct')
+  direct(@CompteConnecte() compte: Compte): Observable<MessageEvent> {
+    return this.conversations.suivreLesMiennes(compte);
   }
 
   @Post('conversations')
@@ -166,8 +176,15 @@ export class AdministrationSupportController {
 
   @AussiAide('support')
   @Get('nouveau')
-  async nouveau(): Promise<{ nombre: number }> {
-    return { nombre: await this.conversations.aTraiter() };
+  nouveau(@CompteConnecte() compte: Compte): Promise<NouveauSupport> {
+    return this.conversations.aTraiter(compte);
+  }
+
+  /** La liaison en direct (voir `DirectService`) : prévient quand une conversation change. */
+  @AussiAide('support')
+  @Sse('direct')
+  direct(@CompteConnecte() compte: Compte): Observable<MessageEvent> {
+    return this.conversations.suivreToutes(compte);
   }
 
   // ── les réglages : le super administrateur seul ──

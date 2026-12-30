@@ -1,6 +1,7 @@
 import { auth } from '@/auth';
 import { ENTETES_SECURITE, HSTS, enHttps } from '@/lib/securite/csp';
 import { ENTETE_ECRITURE, appelApi } from '@/lib/serveur/api';
+import { estUnFlux, finDuFlux } from '@/lib/serveur/flux';
 import { MESSAGES_SITE, json, lireCorps, refusEcriture } from '@/lib/serveur/reponses';
 import { fermerSession, lireVue, oublierVue } from '@/lib/serveur/session';
 
@@ -95,6 +96,7 @@ async function relais(
       corps: corps && corps.byteLength ? (corps as BodyInit) : null,
       type: requete.headers.get('content-type') ?? undefined,
       autres,
+      signal: estUnFlux(requete) ? finDuFlux(requete) : undefined,
     });
   } catch {
     return json(requete, 502, { error: 'api', message: MESSAGES_SITE.api });

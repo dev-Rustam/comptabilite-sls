@@ -107,6 +107,30 @@ describe('relais entre le navigateur et l’API', () => {
     expect(versApi).not.toHaveBeenCalled();
   });
 
+  it('coupe un flux avec l’API quand la page part, ou quand le site s’arrête', async () => {
+    const page = new AbortController();
+    const flux = (): Promise<Response> =>
+      appeler(GET, 'support/direct', {
+        headers: { accept: 'text/event-stream' },
+        signal: page.signal,
+      });
+    await flux();
+    expect(envoye().init.signal?.aborted).toBe(false);
+    page.abort();
+    expect(envoye().init.signal?.aborted).toBe(true);
+
+    versApi.mockClear();
+    await appeler(GET, 'support/direct', { headers: { accept: 'text/event-stream' } });
+    expect(envoye().init.signal?.aborted).toBe(false);
+    process.emit('SIGTERM');
+    expect(envoye().init.signal?.aborted).toBe(true);
+
+    // une demande ordinaire va au bout, même si la page est partie
+    versApi.mockClear();
+    await appeler(GET, 'support');
+    expect(envoye().init.signal).toBeUndefined();
+  });
+
   it('ajoute le jeton de la session et l’adresse signée de la personne', async () => {
     const r = await appeler(GET, 'societes/main/exports/journal?format=csv&annee=2026', {
       headers: {

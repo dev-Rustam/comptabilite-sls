@@ -1,6 +1,26 @@
 import type { StatutSupport } from '@compta/engine';
 import { type NomRole, ONGLETS } from './types';
 
+/** Les liaisons en direct : celle d'« Aide », et celle de l'onglet « Support ». */
+export const DIRECT_AIDE = '/support/direct';
+export const DIRECT_SUPPORT = '/administration/support/direct';
+
+/** Un message qui vient d'arriver, à annoncer. */
+export interface MessageArrive {
+  conversation: string;
+  /** Qui l'a écrit ; vide quand il n'y a pas de nom à montrer. */
+  nom: string;
+  extrait: string;
+  creeLe: string;
+}
+
+/** Le petit chiffre (`GET /support/nouveau`, `GET /administration/support/nouveau`). */
+export interface NouveauSupport {
+  nombre: number;
+  /** Le dernier message pas encore lu ; `null` : tout a été lu. */
+  dernier: MessageArrive | null;
+}
+
 /** Une capture ou un PDF joint à un message du support. */
 export interface JointVu {
   id: string;

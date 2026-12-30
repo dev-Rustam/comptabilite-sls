@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useSuivi } from '@/lib/client/suivi';
+import { DIRECT_SUPPORT, type NouveauSupport } from '@/lib/support';
 
 const CHANGE = 'compta:support-change';
 
@@ -10,9 +11,10 @@ export const supportChange = (): boolean => window.dispatchEvent(new Event(CHANG
 
 /** Les personnes qui attendent une réponse du support, à côté du nom de l'onglet. */
 export function CompteurSupport() {
-  const { donnees, relire } = useSuivi<{ nombre: number }>(
+  const { donnees, relire } = useSuivi<NouveauSupport>(
     '/administration/support/nouveau',
     30_000,
+    DIRECT_SUPPORT,
   );
   useEffect(() => {
     window.addEventListener(CHANGE, relire);

@@ -18,6 +18,7 @@ import { lienSuivi } from '@/lib/client/ouvrir';
 import { useSuivi } from '@/lib/client/suivi';
 import {
   type ConversationDuSupport,
+  DIRECT_SUPPORT,
   type LigneSupport,
   type ListeSupport,
   duree,
@@ -91,7 +92,7 @@ export function BoiteSupport({ moi, children }: { moi: Moi; children: ReactNode 
     donnees: liste,
     erreur,
     relire,
-  } = useSuivi<ListeSupport>(`${SUPPORT}?statut=${statut}`, 10_000);
+  } = useSuivi<ListeSupport>(`${SUPPORT}?statut=${statut}`, 10_000, DIRECT_SUPPORT);
   // les chiffres restent affichés pendant qu'on passe d'une liste à l'autre
   const [nombres, setNombres] = useState<ListeSupport['nombres'] | null>(null);
   if (liste && liste.nombres !== nombres) setNombres(liste.nombres);
@@ -158,7 +159,12 @@ export function EcranConversation({ id, moi }: { id: string; moi: Moi }) {
   const dire = useMessage();
   const relireListe = useContext(RelireListe);
   const chemin = `${SUPPORT}/${encodeURIComponent(id)}`;
-  const { donnees: c, erreur, relire, poser } = useSuivi<ConversationDuSupport>(chemin, 4_000);
+  const {
+    donnees: c,
+    erreur,
+    relire,
+    poser,
+  } = useSuivi<ConversationDuSupport>(chemin, 4_000, DIRECT_SUPPORT);
   const [texte, setTexte] = useState('');
   const [envoi, setEnvoi] = useState(false);
   const question = c?.messages.filter((m) => !m.duSupport).at(-1)?.id;

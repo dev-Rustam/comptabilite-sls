@@ -18,6 +18,17 @@ const nextConfig: NextConfig = {
         source: '/:chemin*',
         headers: Object.entries(ENTETES_SECURITE).map(([key, value]) => ({ key, value })),
       },
+      {
+        // Le support en direct : chaque message doit passer dès qu'il est écrit. Le proxy de Coolify
+        // (Traefik) compresse les réponses, et garde les petits messages en réserve pour cela ; il
+        // laisse tranquille une réponse qui annonce déjà son encodage, ici « aucun ». À poser ici :
+        // Next retire cet en-tête des réponses d'une route.
+        source: '/api/compta/:avant*/support/direct',
+        headers: [
+          { key: 'Content-Encoding', value: 'identity' },
+          { key: 'X-Accel-Buffering', value: 'no' }, // la même demande, pour nginx
+        ],
+      },
     ]);
   },
 };

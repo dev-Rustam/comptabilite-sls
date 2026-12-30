@@ -6,8 +6,9 @@ import {
   phraseHoraires,
   supportOuvert,
 } from '@compta/engine';
-import { Injectable } from '@nestjs/common';
+import { Injectable, type MessageEvent } from '@nestjs/common';
 import { Prisma, type StatutSupport as StatutEnBase } from '@prisma/client';
+import type { Observable } from 'rxjs';
 import { nomDuCompte, nomPublic } from '../cabinet/rattachement';
 import { ErreurApi, interdit, introuvable, invalide } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
@@ -23,6 +24,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { LIMITES, Limites } from '../securite/limites.service';
 import { AvisService } from './avis.service';
+import { DirectService } from './direct.service';
 import { type JointVu, JointsService } from './joints.service';
 import { MESSAGES_SUPPORT } from './messages';
 import { ReglagesSupportService } from './reglages.service';
@@ -77,6 +79,19 @@ export interface AccueilSupport {
   /** « du lundi au vendredi, de 9 h à 18 h ». */
   horaires: string;
   conversations: LigneConversation[];
+}
+
+/** Le petit chiffre à côté de « Aide » ou de « Support », et ce qui vient d'arriver. */
+export interface NouveauSupport {
+  nombre: number;
+  /** Le dernier message pas encore lu ; `null` : tout a été lu. */
+  dernier: {
+    conversation: string;
+    /** Qui l'a écrit ; vide quand il n'y a pas de nom à montrer. */
+    nom: string;
+    extrait: string;
+    creeLe: string;
+  } | null;
 }
 
 interface Personne {
@@ -166,6 +181,13 @@ function ligne(c: EnLigne, moi: Compte): LigneSupport {
   };
 }
 
+/** Ce qu'il faut d'un compte pour savoir comment l'appeler. */
+interface Nommable {
+  nom: string;
+  identifiant: string;
+  principal: boolean;
+}
+
 /** Une conversation verrouillée jusqu'à la fin de la transaction. */
 interface Verrouillee {
   id: string;
@@ -190,6 +212,7 @@ export class ConversationsService {
     private readonly joints: JointsService,
     private readonly reglages: ReglagesSupportService,
     private readonly avis: AvisService,
+    private readonly direct: DirectService,
   ) {}
 
   // ── du côté de la personne qui demande ──
@@ -226,9 +249,49 @@ export class ConversationsService {
   }
 
   /** Le petit chiffre sur « Aide » : les réponses pas encore lues. */
-  async reponses(compte: Compte): Promise<number> {
+  async reponses(compte: Compte): Promise<NouveauSupport> {
     this.demandeur(compte);
-    return [...(await this.nonLus(compte.id)).values()].reduce((s, n) => s + n, 0);
+    const [attente, [dernier]] = await Promise.all([
+      this.nonLus(compte.id),
+      this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT m."id"
+        FROM "conversations_support" c
+        JOIN "messages_support" m ON m."conversationId" = c."id"
+        WHERE c."auteurId" = ${compte.id} AND m."duSupport" AND NOT m."automatique"
+          AND (c."luAuteur" IS NULL OR m."creeLe" > c."luAuteur")
+        ORDER BY m."creeLe" DESC
+        LIMIT 1`,
+    ]);
+    return {
+      nombre: [...attente.values()].reduce((s, n) => s + n, 0),
+      dernier: await this.annonce(dernier?.id, nomPublic),
+    };
+  }
+
+  /** De quoi annoncer un message : qui l'écrit, et ses premiers mots. */
+  private async annonce(
+    messageId: string | undefined,
+    nommer: (u: Nommable) => string,
+  ): Promise<NouveauSupport['dernier']> {
+    if (!messageId) return null;
+    const m = await this.prisma.messageSupport.findUnique({
+      where: { id: messageId },
+      include: { auteur: PERSONNE, joint: JOINT },
+    });
+    return (
+      m && {
+        conversation: m.conversationId,
+        nom: m.auteur ? nommer(m.auteur) : '',
+        extrait: extraitDe({ messages: [m] }),
+        creeLe: m.creeLe.toISOString(),
+      }
+    );
+  }
+
+  /** La page « Aide » reste au courant des conversations de ce compte, et d'elles seules. */
+  suivreLesMiennes(compte: Compte): Observable<MessageEvent> {
+    this.demandeur(compte);
+    return this.direct.suivre(compte.id, (auteurId) => auteurId === compte.id);
   }
 
   private async nonLus(auteurId: string): Promise<Map<string, number>> {
@@ -255,7 +318,7 @@ export class ConversationsService {
 
   private async messages(
     conversationId: string,
-    nommer: (u: { nom: string; identifiant: string; principal: boolean }) => string,
+    nommer: (u: Nommable) => string,
   ): Promise<MessageVu[]> {
     const derniers = await this.prisma.messageSupport.findMany({
       where: { conversationId },
@@ -306,6 +369,7 @@ export class ConversationsService {
       await this.ajouterDemande(tx, { ...c, prisParId: null }, saisie, compte, absence);
       return c.id;
     });
+    this.direct.annoncer(compte.id);
     await this.avis.programmer(id, 'support');
     return this.lireLaMienne(id, compte);
   }
@@ -325,6 +389,7 @@ export class ConversationsService {
       const c = await this.verrouiller(tx, id);
       await this.ajouterDemande(tx, c, saisie, compte, absence);
     });
+    this.direct.annoncer(compte.id);
     await this.avis.programmer(id, 'support');
     return this.lireLaMienne(id, compte);
   }
@@ -436,8 +501,26 @@ export class ConversationsService {
   // ── du côté du support ──
 
   /** Le chiffre de l'onglet « Support » : les personnes qui attendent une réponse. */
-  async aTraiter(): Promise<number> {
-    return this.prisma.conversationSupport.count({ where: { statut: 'A_TRAITER' } });
+  async aTraiter(moi: Compte): Promise<NouveauSupport> {
+    const [nombre, [dernier]] = await Promise.all([
+      this.prisma.conversationSupport.count({ where: { statut: 'A_TRAITER' } }),
+      // une question dont quelqu'un d'autre s'occupe est comptée, mais ne dérange que lui
+      this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT m."id"
+        FROM "conversations_support" c
+        JOIN "messages_support" m ON m."conversationId" = c."id"
+        WHERE c."statut" = 'A_TRAITER' AND NOT m."duSupport"
+          AND (c."prisParId" IS NULL OR c."prisParId" = ${moi.id})
+          AND (c."luSupport" IS NULL OR m."creeLe" > c."luSupport")
+        ORDER BY m."creeLe" DESC
+        LIMIT 1`,
+    ]);
+    return { nombre, dernier: await this.annonce(dernier?.id, nomDuCompte) };
+  }
+
+  /** L'onglet « Support » reste au courant de toutes les conversations. */
+  suivreToutes(moi: Compte): Observable<MessageEvent> {
+    return this.direct.suivre(moi.id, () => true);
   }
 
   async lister(statut: StatutSupport, moi: Compte): Promise<ListeSupport> {
@@ -471,7 +554,7 @@ export class ConversationsService {
   /** Répond. Qui répond le premier s'en occupe ; les autres prennent la main avant de répondre. */
   async repondre(id: string, saisie: Saisie, moi: Compte): Promise<ConversationDuSupport> {
     verifier(saisie);
-    await this.prisma.$transaction(async (tx) => {
+    const auteurId = await this.prisma.$transaction(async (tx) => {
       const c = await this.verrouiller(tx, id);
       if (c.prisParId && c.prisParId !== moi.id)
         throw new ErreurApi(409, 'prise', MESSAGES_SUPPORT.prise(await nomDe(tx, c.prisParId)));
@@ -486,13 +569,15 @@ export class ConversationsService {
           luSupport: quand,
         },
       });
+      return c.auteurId;
     });
+    this.direct.annoncer(auteurId);
     await this.avis.programmer(id, 'auteur');
     return this.lirePourLeSupport(id, moi);
   }
 
   async agir(id: string, g: GesteSupport, moi: Compte): Promise<ConversationDuSupport> {
-    await this.prisma.$transaction(async (tx) => {
+    const auteurId = await this.prisma.$transaction(async (tx) => {
       const c = await this.verrouiller(tx, id);
       const changer = (data: Prisma.ConversationSupportUncheckedUpdateInput): Promise<unknown> =>
         tx.conversationSupport.update({ where: { id }, data });
@@ -518,7 +603,9 @@ export class ConversationsService {
       } else {
         await changer({ statut: 'EN_COURS', attendLe: null });
       }
+      return c.auteurId;
     });
+    this.direct.annoncer(auteurId);
     return this.lirePourLeSupport(id, moi);
   }
 }
