@@ -171,7 +171,6 @@ test('un client demande de l’aide avec une capture, le super admin répond, pu
   await expect(page.getByText('Personne n’attend')).toBeVisible();
 
   // 3. Camille voit le chiffre, lit, et répond
-  await camille.reload();
   await expect(bouton(camille)).toHaveAccessibleName('Aide, 1 réponse à lire');
   await capturer(camille, 'support-3-chiffre');
   await bouton(camille).click();
@@ -222,6 +221,94 @@ test('un client demande de l’aide avec une capture, le super admin répond, pu
   await expect(aide(martin).getByTestId('rappel-comptable')).toHaveCount(0);
 });
 
+test('en direct : chaque message arrive tout de suite des deux côtés, sans actualiser', async ({
+  page,
+  browser,
+}) => {
+  // bien avant la première relecture régulière (4 s dans une conversation, 30 s pour les chiffres)
+  const vite = { timeout: 2500 };
+  const cle = hasard();
+  const client = `ines-${cle}@exemple.example`;
+  await connecter(page);
+  await horaires(page, false);
+  const societe = await nouvelleSociete(page, `Librairie ${cle}`);
+  await creerCompte(page, { login: client, nom: 'Inès', role: 'client', societes: [societe] });
+  const { page: ines } = await autreNavigateur(browser);
+  await connecter(ines, client, MOT_DE_PASSE);
+  const annonce = (p: Page): Locator => p.getByTestId('message-arrive');
+
+  // 1. le super admin travaille ailleurs dans le logiciel : la question s'annonce en bas à droite
+  await page.goto(`/s/${societe}/ventes`);
+  await pret(page);
+  await expect(annonce(page)).toHaveCount(0);
+  await bouton(ines).click();
+  await aide(ines).getByLabel('Ta question').fill('Bonjour, comment ajouter un client ?');
+  await aide(ines).getByRole('button', { name: 'Envoyer' }).click();
+  await expect(annonce(page)).toContainText('Inès', vite);
+  await expect(annonce(page)).toContainText('comment ajouter un client ?');
+  await expect(page.getByTestId('compteur-support')).toBeVisible();
+  await capturer(page, 'support-12-annonce-super-admin');
+  await annonce(page).getByRole('button', { name: /Inès/ }).click();
+  await page.waitForURL(/\/admin\/support\/[a-z0-9]+$/);
+  await expect(page.getByTestId('qui-ecrit')).toHaveText('Inès');
+  await expect(annonce(page)).toHaveCount(0);
+
+  // 2. les deux conversations ouvertes : les messages s'y ajoutent d'eux-mêmes, dans les deux sens
+  await page.getByLabel('Ta réponse').fill('Bonjour Inès, dans Ventes.');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await expect(bulles(aide(ines)).last()).toContainText('dans Ventes', vite);
+  await aide(ines).getByLabel('Ton message').fill('Trouvé !');
+  await aide(ines).getByRole('button', { name: 'Envoyer' }).click();
+  await expect(bulles(page).last()).toContainText('Trouvé !', vite);
+  // on peut continuer d'écrire sans recliquer dans la case
+  await page.getByLabel('Ta réponse').fill('Parfait.');
+  await page.getByLabel('Ta réponse').press('Enter');
+  await expect(bulles(aide(ines)).last()).toContainText('Parfait.', vite);
+  await expect(page.getByLabel('Ta réponse')).toBeFocused();
+  await expect(page.getByLabel('Ta réponse')).toHaveValue('');
+
+  // 3. « Aide » fermée : le chiffre et l'annonce arrivent tout seuls, un clic mène à la conversation
+  await aide(ines).getByRole('button', { name: 'Fermer' }).click();
+  await expect(bouton(ines)).toHaveAccessibleName('Aide');
+  await expect(annonce(ines)).toHaveCount(0);
+  await page.getByLabel('Ta réponse').fill('Avec plaisir. Bonne journée !');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await expect(bouton(ines)).toHaveAccessibleName('Aide, 1 réponse à lire', vite);
+  await expect(annonce(ines)).toContainText('Bonne journée !');
+  await capturer(ines, 'support-13-annonce-client');
+  await annonce(ines)
+    .getByRole('button', { name: /Bonne journée/ })
+    .click();
+  await expect(bulles(aide(ines)).last()).toContainText('Bonne journée !');
+  await aide(ines).getByRole('button', { name: 'Fermer' }).click();
+  await expect(bouton(ines)).toHaveAccessibleName('Aide');
+  await expect(annonce(ines)).toHaveCount(0);
+
+  // 4. refermée sans la lire, l'annonce ne revient pas ; le chiffre reste
+  await page.getByLabel('Ta réponse').fill('Une dernière chose.');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await expect(annonce(ines)).toContainText('Une dernière chose.', vite);
+  await annonce(ines).getByRole('button', { name: 'Fermer l’annonce' }).click();
+  await expect(annonce(ines)).toHaveCount(0);
+  await ines.reload();
+  await expect(bouton(ines)).toHaveAccessibleName('Aide, 1 réponse à lire');
+  await expect(annonce(ines)).toHaveCount(0);
+
+  // 5. la liaison ne passe pas (un réseau qui la bloque) : les messages arrivent quand même
+  const { page: bloquee } = await autreNavigateur(browser);
+  await bloquee.route(/\/support\/direct$/, (r) => r.abort());
+  await connecter(bloquee, client, MOT_DE_PASSE);
+  await bouton(bloquee).click();
+  await aide(bloquee).getByTestId('mes-questions').getByRole('button').click();
+  await expect(bulles(aide(bloquee)).last()).toContainText('Une dernière chose.');
+  await page.getByLabel('Ta réponse').fill('Et voilà.');
+  await page.getByRole('button', { name: 'Envoyer' }).click();
+  await expect(bulles(aide(bloquee)).last()).toContainText('Et voilà.');
+  // (l'erreur du réseau coupé est voulue)
+  await bloquee.unroute(/\/support\/direct$/);
+  await bloquee.close();
+});
+
 test('l’équipe : on voit qui s’en occupe, et seul qui a le droit entre', async ({
   page,
   browser,
@@ -269,10 +356,11 @@ test('l’équipe : on voit qui s’en occupe, et seul qui a le droit entre', as
   await expect(page.getByTestId('pris-par')).toHaveText('Léa s’en occupe.');
   await expect(page.getByLabel('Ta réponse')).toHaveCount(0);
   await capturer(page, 'support-5-pris-par');
-  await page.getByRole('button', { name: 'Prendre la main' }).click();
-  await page.getByLabel('Ta réponse').fill('Bonjour Lou');
-  // Léa écrivait déjà : sa réponse n'est pas envoyée, et reste dans la case
+  // Léa écrivait déjà : elle voit aussitôt qu'on a pris la main, et garde ce qu'elle avait écrit
   await lea.getByLabel('Ta réponse').fill('Bonjour');
+  await page.getByRole('button', { name: 'Prendre la main' }).click();
+  await expect(lea.getByLabel('Ta réponse')).toHaveCount(0);
+  await page.getByLabel('Ta réponse').fill('Bonjour Lou');
   await page.getByRole('button', { name: 'Envoyer' }).click();
   await expect(bulles(page)).toHaveCount(3);
   await expect(lea.getByTestId('pris-par')).toContainText('s’en occupe.');
