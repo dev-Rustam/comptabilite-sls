@@ -111,6 +111,16 @@ export async function appel<T>(chemin: string, options: OptionsAppel = {}): Prom
   return (await reponse.json()) as T;
 }
 
+/** Ouvre un flux : la réponse reste ouverte, et l'API y écrit au fil de l'eau. */
+export async function ouvrirFlux(
+  chemin: string,
+  signal: AbortSignal,
+): Promise<ReadableStream<Uint8Array>> {
+  const reponse = await requete(base(chemin), { headers: { Accept: 'text/event-stream' }, signal });
+  if (!reponse.body) throw new ErreurApi(0, 'unavailable', MESSAGES_APPEL.injoignable);
+  return reponse.body;
+}
+
 /** Envoie du JSON à une route du site lui-même (hors du relais vers l'API). */
 async function envoyer<T>(
   adresse: string,

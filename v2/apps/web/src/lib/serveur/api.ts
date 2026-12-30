@@ -66,6 +66,8 @@ export interface Appel {
   type?: string;
   /** Autres en-têtes à transmettre tels quels. */
   autres?: Record<string, string>;
+  /** Coupe l'appel, même une fois la réponse commencée. */
+  signal?: AbortSignal;
 }
 
 /** Appelle l'API depuis le serveur du site. */
@@ -85,6 +87,7 @@ export function appelApi(chemin: string, a: Appel): Promise<Response> {
     body: a.corps ?? undefined,
     cache: 'no-store',
     redirect: 'manual',
+    signal: a.signal,
   });
 }
 

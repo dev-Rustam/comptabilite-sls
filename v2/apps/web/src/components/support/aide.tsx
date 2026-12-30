@@ -11,7 +11,13 @@ import { useMessage } from '@/components/ui/toast';
 import { ErreurApi, appel } from '@/lib/client/api';
 import { aideDemandee } from '@/lib/client/ouvrir';
 import { useSuivi } from '@/lib/client/suivi';
-import { type AccueilSupport, type ConversationVue, quand } from '@/lib/support';
+import {
+  type AccueilSupport,
+  type ConversationVue,
+  DIRECT_AIDE,
+  type NouveauSupport,
+  quand,
+} from '@/lib/support';
 import type { Moi } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { type Envoi, Fil, Redaction } from './messages';
@@ -61,7 +67,7 @@ function Conversation({
 }) {
   const dire = useMessage();
   const chemin = `/support/conversations/${id}`;
-  const { donnees: c, erreur, poser } = useSuivi<ConversationVue>(chemin, 4 * SECONDE);
+  const { donnees: c, erreur, poser } = useSuivi<ConversationVue>(chemin, 4 * SECONDE, DIRECT_AIDE);
   const reponse = c?.messages.filter((m) => m.duSupport && !m.automatique).at(-1)?.id;
   useEffect(() => {
     if (!reponse || regarde) return;
@@ -104,12 +110,12 @@ function Panneau({ moi }: { moi: Moi }) {
   const [vue, setVue] = useState<string>(LISTE);
   // ce qu'on a commencé à écrire survit à la fermeture du panneau
   const [brouillons, setBrouillons] = useState<Readonly<Record<string, string>>>({});
-  const compteur = useSuivi<{ nombre: number }>('/support/nouveau', 30 * SECONDE);
+  const compteur = useSuivi<NouveauSupport>('/support/nouveau', 30 * SECONDE, DIRECT_AIDE);
   const {
     donnees: accueil,
     erreur,
     relire: relireAccueil,
-  } = useSuivi<AccueilSupport>(ouvert ? '/support' : '', 15 * SECONDE);
+  } = useSuivi<AccueilSupport>(ouvert ? '/support' : '', 15 * SECONDE, DIRECT_AIDE);
   const nombre = compteur.donnees?.nombre ?? 0;
   const bouton = useRef<HTMLButtonElement>(null);
   const panneau = useRef<HTMLDivElement>(null);
