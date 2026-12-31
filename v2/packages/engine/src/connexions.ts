@@ -29,7 +29,7 @@ import type { Etiquette } from './social';
 import { cleTiers, cmp, eur } from './texte';
 import { buyT, invT } from './totaux';
 import { estTrajet, sansJustificatif } from './trajets';
-import { bankSale, bankTva, pieceOf } from './tva';
+import { bankSale, bankTva, pieceOf, recuperationBanque } from './tva';
 import type { Achat, Bulletin, Dossier, Facture, LigneBanque, Piece } from './types';
 import { resumeVentilation, ventilationAchat, ventilationVente } from './ventilation';
 import { virementsBulletin } from './virements-paie';
@@ -165,6 +165,7 @@ export const messagesConnexions = {
   rienACompter: 'La facture et son avoir s’annulent : rien à compter',
   clientManquant: 'Client à compléter',
   sansTva: 'Sans TVA',
+  tvaPerdue: 'TVA non récupérable',
 } as const;
 
 /** « mars 2026 », d'après une date. */
@@ -198,9 +199,12 @@ function comptaBanque(d: Dossier, b: LigneBanque): Maillon {
   const nom = 'Comptabilité et TVA';
   if (!b.lien) return maillon('comptabilite', nom, manque(messagesConnexions.aClasser));
   const vente = bankSale(b);
+  const deduite = bankTva(d, b);
   const tva = vente
     ? phraseTva('collectée', vente.tva, b.date)
-    : phraseTva('déduite', bankTva(d, b), b.date);
+    : !deduite && recuperationBanque(d, b).lue
+      ? messagesConnexions.tvaPerdue
+      : phraseTva('déduite', deduite, b.date);
   return maillon('comptabilite', nom, ok(phrase(classementBanque(d, b), tva)));
 }
 

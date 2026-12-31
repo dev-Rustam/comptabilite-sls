@@ -1,8 +1,10 @@
 /**
- * La TVA proposée pour un paiement de Banque bis, d'après le nom de l'enseigne et le compte (v2).
+ * La TVA d'un paiement, d'après le nom de l'enseigne et le compte (v2).
  *
- * C'est une aide à la saisie : le comptable valide ou change chaque ligne. Quand le nom ne suffit pas
- * à être sûr, la proposition le dit (`verifier`) et la phrase explique quoi regarder sur la facture.
+ * - Dans Banque bis, c'est une proposition : le comptable valide ou change chaque ligne. Quand le nom
+ *   ne suffit pas à être sûr, elle le dit (`verifier`) et la phrase explique quoi regarder.
+ * - Dans Banque, la TVA est lue sur la facture ; `recuperation` dit quelle part s'en déduit. Seulement
+ *   les cas sûrs : transport de personnes, hébergement et carburant. Le reste se déduit en entier.
  *
  * Sources :
  * - transport de personnes, TVA non déductible : BOI-TVA-DED-30-30-30-20120912
@@ -21,6 +23,8 @@
  *   propriétaire : CGI, art. 261 D et 260, 2° ;
  * - services achetés à une entreprise étrangère, TVA autoliquidée : CGI, art. 283, 2.
  */
+import { r2 } from './nombres';
+import { compteDe, estCarburant } from './plan-comptable';
 
 /** La TVA se récupère : en entier, à 80 %, pas du tout, ou elle est autoliquidée. */
 export type RecupBis = 'oui' | '80' | 'non' | 'auto';
@@ -30,6 +34,10 @@ export const RECUPS: readonly (readonly [RecupBis, string])[] = [
   ['non', 'Non récupérée'],
   ['auto', 'Autoliquidée'],
 ];
+
+/** Ce qu'on récupère d'une TVA payée. */
+export const tvaRecuperee = (tva: number, recup: RecupBis): number =>
+  recup === 'oui' ? tva : recup === '80' ? r2(tva * 0.8) : 0;
 
 /** Les taux de TVA qu'on peut choisir. */
 export const TAUX_BIS: readonly number[] = [20, 10, 5.5, 2.1, 0];
@@ -54,6 +62,17 @@ const NORMALE = (note = 'taux normal'): TvaProposee => ({
   note,
 });
 const TRANSPORT = 'transport de personnes : TVA non récupérable';
+const HOTEL = 'hébergement du dirigeant ou des salariés : TVA non récupérable';
+
+const REPAS_LIVRES = /uber[ *]*eats|deliveroo|just ?eat/i;
+const AVION =
+  /\bair ?france|transavia|easyjet|ryanair|vueling|emirates|etihad|lufthansa|a[ée]roport/i;
+const TRAIN_TAXI =
+  /\bsncf\b|trainline|eurostar|ouigo|\btgv\b|\bratp\b|navigo|\btaxis?\b|\bg7\b|\buber\b|\bubr\*|\bbolt\b|blablacar|flixbus/i;
+const HEBERGEMENT =
+  /h[oô]tel|booking|airbnb|\bibis\b|novotel|mercure|campanile|kyriad|premi[eè]re classe/i;
+const PARKING = /parking|indigo|saemes|stationnement/i;
+const PEAGE = /sanef|ulys|vinci autoroute|\baprr\b|\basf\b|cofiroute|p[ée]age|t[ée]l[ée]p[ée]age/i;
 
 /** Règles sur le nom, les plus précises en premier. */
 const PAR_NOM: readonly (readonly [RegExp, TvaProposee])[] = [
@@ -68,7 +87,7 @@ const PAR_NOM: readonly (readonly [RegExp, TvaProposee])[] = [
     },
   ],
   [
-    /uber ?eats|deliveroo|just ?eat/i,
+    REPAS_LIVRES,
     {
       taux: 10,
       recup: 'oui',
@@ -77,26 +96,20 @@ const PAR_NOM: readonly (readonly [RegExp, TvaProposee])[] = [
       compte: '6256',
     },
   ],
+  [AVION, { taux: 0, recup: 'non', sur: true, note: TRANSPORT, compte: '6251' }],
+  [TRAIN_TAXI, { taux: 10, recup: 'non', sur: true, note: TRANSPORT, compte: '6251' }],
   [
-    /\bair ?france|transavia|easyjet|ryanair|vueling|emirates|etihad|lufthansa|a[ée]roport/i,
-    { taux: 0, recup: 'non', sur: true, note: TRANSPORT, compte: '6251' },
-  ],
-  [
-    /\bsncf\b|ouigo|\btgv\b|\bratp\b|navigo|\btaxis?\b|\bg7\b|\buber\b|\bubr\*|\bbolt\b|blablacar|flixbus/i,
-    { taux: 10, recup: 'non', sur: true, note: TRANSPORT, compte: '6251' },
-  ],
-  [
-    /h[oô]tel|booking|airbnb|\bibis\b|novotel|mercure|campanile|kyriad|premi[eè]re classe/i,
+    HEBERGEMENT,
     {
       taux: 10,
       recup: 'non',
       sur: true,
-      note: 'hébergement du dirigeant ou des salariés : TVA non récupérable',
+      note: HOTEL,
       compte: '6251',
     },
   ],
   [
-    /parking|indigo|saemes|stationnement/i,
+    PARKING,
     {
       taux: 20,
       recup: 'non',
@@ -105,10 +118,7 @@ const PAR_NOM: readonly (readonly [RegExp, TvaProposee])[] = [
       compte: '6251',
     },
   ],
-  [
-    /sanef|ulys|vinci autoroute|\baprr\b|\basf\b|cofiroute|p[ée]age|t[ée]l[ée]p[ée]age/i,
-    { ...NORMALE('péage : TVA récupérable'), compte: '6251' },
-  ],
+  [PEAGE, { ...NORMALE('péage : TVA récupérable'), compte: '6251' }],
   [
     /\blld\b|\bloa\b|location longue|arval|ayvens|\bald auto/i,
     {
@@ -213,6 +223,9 @@ const CARBURANT: TvaProposee = {
   sur: false,
   note: 'carburant : 80 % pour une voiture, 100 % pour un utilitaire',
 };
+const CARBURANT_UTILITAIRE: TvaProposee = {
+  ...NORMALE('carburant de tes utilitaires : toute la TVA'),
+};
 const STATION =
   /^total\b|totalenergies|\besso\b|\bshell\b|\bbp\b|\bavia\b|s\/s\b|station|carbur|dyneff|gazole|essence/i;
 
@@ -221,10 +234,45 @@ export const tvaParNom = (libelle: string): TvaProposee | undefined =>
   PAR_NOM.find(([re]) => re.test(libelle))?.[1];
 
 /** La TVA à proposer pour ce nom, rangé dans ce compte. */
-export function tvaEnseigne(libelle: string, compte: string): TvaProposee {
+export function tvaEnseigne(libelle: string, compte: string, utilitaires = false): TvaProposee {
   const nom = tvaParNom(libelle);
   if (nom && (!nom.compte || nom.compte === compte)) return nom;
   // le même compte sert à l'électricité et au carburant : c'est le nom qui les sépare
-  if (/^6061/.test(compte) && STATION.test(libelle)) return CARBURANT;
+  if (/^6061/.test(compte) && STATION.test(libelle))
+    return utilitaires ? CARBURANT_UTILITAIRE : CARBURANT;
   return PAR_COMPTE.find(([re]) => re.test(compte))?.[1] ?? SANS_TVA('regarde la facture', false);
+}
+
+// ───────────── Banque ─────────────
+
+/** La part d'une TVA qui se récupère, et pourquoi quand ce n'est pas tout. */
+export interface Recuperation {
+  recup: Exclude<RecupBis, 'auto'>;
+  note: string;
+}
+
+const ENTIERE: Recuperation = { recup: 'oui', note: '' };
+
+/**
+ * Ce qu'on récupère de la TVA écrite sur la facture d'une dépense.
+ *
+ * @param nom le libellé bancaire et le fournisseur lu sur la facture
+ * @param cle sa catégorie ou son compte dans Banque
+ * @param utilitaires vrai si les véhicules de la société sont des utilitaires
+ */
+export function recuperation(nom: string, cle: string, utilitaires: boolean): Recuperation {
+  const compte = compteDe(cle) ?? '';
+  if (compte === '6061') {
+    if (utilitaires || !estCarburant(nom, cle)) return ENTIERE;
+    return { recup: '80', note: CARBURANT.note };
+  }
+  // un déménagement ou une réception ne sont pas des voyages
+  if (!/^625[16]?$/.test(compte) || [PARKING, PEAGE, REPAS_LIVRES].some((re) => re.test(nom)))
+    return ENTIERE;
+  if (AVION.test(nom) || TRAIN_TAXI.test(nom)) return { recup: 'non', note: TRANSPORT };
+  // un repas pris à l'hôtel se récupère, une nuit non
+  if (compte !== '6256' && HEBERGEMENT.test(nom)) return { recup: 'non', note: HOTEL };
+  return cle === 'deplac'
+    ? { recup: 'non', note: 'voyage : la TVA d’un billet ou d’une nuit d’hôtel ne se récupère pas' }
+    : ENTIERE;
 }

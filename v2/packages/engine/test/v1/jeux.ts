@@ -5,7 +5,19 @@
  * les mêmes données sortent à chaque exécution. Les montants sont choisis pour
  * tomber souvent sur un demi-centime, là où un arrondi différent se verrait.
  */
-import { addDays, calcBulletin, endOfMonth, invT, num, r2 } from '../../src';
+import {
+  CATS,
+  type Recuperation,
+  addDays,
+  calcBulletin,
+  compteDe,
+  endOfMonth,
+  invT,
+  num,
+  r2,
+  recuperation,
+  suggest,
+} from '../../src';
 import type {
   Achat,
   Bulletin,
@@ -156,7 +168,51 @@ export interface OptionsJeu {
   anneeMax?: number;
   /** Taille du jeu : 1 = normal. */
   taille?: number;
+  /** Garde la TVA qui ne se récupère pas en entier : la v1 la déduisait toute. */
+  tvaPerdue?: boolean;
 }
+
+/**
+ * Le même dossier, où la TVA des billets de train, des nuits d'hôtel et du carburant devient
+ * `part(tva, règle)`. La v1 déduisait toute cette TVA ; c'est la seule différence voulue sur la TVA
+ * des dépenses, et elle a son propre test (`comptabilite.spec.ts`). Partout ailleurs, ces documents
+ * n'ont pas de TVA : la comparaison avec la v1 reste exacte, au centime.
+ */
+export function tvaDesVoyages<T extends Pick<Dossier, 'banque' | 'pieces'>>(
+  d: T,
+  part: (tva: number, r: Recuperation) => number = () => 0,
+): T {
+  /** La catégorie choisie ; à défaut, celle que le nom propose. */
+  const regle = (nom: string, choisie: string | undefined): Recuperation => {
+    const propose = suggest({ id: '', libelle: nom, montant: -1, lien: null }, [], {});
+    const cle = choisie && CATS[choisie] ? choisie : propose?.v.slice(6);
+    return recuperation(nom, cle ?? '', false);
+  };
+  const banque = d.banque.map((b) => ({ ...b }));
+  const pieces = d.pieces.map((p) => ({ ...p }));
+  const reduire = (x: { tva?: LigneBanque['tva'] }, r: Recuperation): void => {
+    if (num(x.tva)) x.tva = part(num(x.tva), r);
+  };
+  const vues = new Set<string>();
+  for (const b of banque) {
+    const P = pieces.filter((p) => p.bankId === b.id || p.id === b.justif?.pieceId);
+    const nom = [b.libelle, ...P.map((p) => p.fournisseur)].join(' ');
+    // dans un compte sans TVA (« Autre », une dette…), c'est encore le nom qui dit ce qui se récupérerait
+    const classee = b.lien?.type === 'other' && /^[26]/.test(compteDe(b.lien.id) ?? '');
+    const r = regle(nom, classee ? b.lien?.id : P[0]?.categorie);
+    if (r.recup === 'oui') continue;
+    reduire(b, r);
+    for (const p of P.filter((x) => !vues.has(x.id))) reduire(p, r);
+    P.forEach((p) => vues.add(p.id));
+  }
+  for (const p of pieces.filter((x) => !vues.has(x.id)))
+    reduire(p, regle(p.fournisseur ?? '', p.categorie));
+  return { ...d, banque, pieces };
+}
+
+/** Un jeu tel que ses essais le demandent : avec, ou sans, la TVA qui ne se récupère pas. */
+const fini = (d: Dossier, options: OptionsJeu): Dossier =>
+  options.tvaPerdue ? d : tvaDesVoyages(d);
 
 /** Un dossier complet tiré au sort. */
 export function jeu(graine: number, options: OptionsJeu = {}): Dossier {
@@ -433,51 +489,54 @@ export function jeu(graine: number, options: OptionsJeu = {}): Dossier {
     return o;
   });
 
-  return relieesPayees({
-    factures,
-    achats,
-    banque,
-    clients: CLIENTS.slice(0, 5).map((nom) => ({ id: h.hex(32), nom, email: '', tel: '' })),
-    devis: Array.from({ length: nb(6) }, (_, i) => ({
-      id: h.hex(32),
-      numero: 'D-2026-' + String(i + 1).padStart(4, '0'),
-      client: h.choix(CLIENTS),
-      date: date(),
-      validite: date(),
-      taux: h.choix(TAUX_TVA),
-      lignes: [{ desc: 'Devis', qte: h.entier(1, 9), pu: h.montant(10, 900), pid: pid() }],
-      statut: h.choix(['envoye', 'accepte', 'refuse', 'facture']),
-    })),
-    paie,
-    produits,
-    pieces,
-    salaries,
-    documents: [],
-    immos,
-    odinv,
-    cfg: {
-      nom: 'Société Fictive ' + graine,
-      forme: 'SAS',
-      siret: '00000000' + String(graine % 10) + '00017',
-      iban: 'FR7600000000000000000000000',
-      isReduit: h.choix(['oui', 'non', undefined]),
-      isPlafond: h.choix([42500, '', undefined, 38120, '50 000']),
-      soldeBanque: h.choix(['', null, 12500.5, '8 412,37', 0]),
-      soldeDate: h.chance(0.8) ? h.date(anneeMin, anneeMax - 1) : '',
-      next: h.entier(1, 60),
-      delai: h.choix([30, 45, 0, undefined]),
-      pref: 'F',
-    },
-    taux: h.chance(0.5)
-      ? {}
-      : { effectif: h.choix([1, 12, 25, 60]), at: h.choix([1.5, 2.2, 4.01]) },
-    ouv: {},
-    soc: {},
-    fiscal: {},
-    modeles: {},
-    banqueBis: [],
-    situation: {},
-  });
+  return fini(
+    relieesPayees({
+      factures,
+      achats,
+      banque,
+      clients: CLIENTS.slice(0, 5).map((nom) => ({ id: h.hex(32), nom, email: '', tel: '' })),
+      devis: Array.from({ length: nb(6) }, (_, i) => ({
+        id: h.hex(32),
+        numero: 'D-2026-' + String(i + 1).padStart(4, '0'),
+        client: h.choix(CLIENTS),
+        date: date(),
+        validite: date(),
+        taux: h.choix(TAUX_TVA),
+        lignes: [{ desc: 'Devis', qte: h.entier(1, 9), pu: h.montant(10, 900), pid: pid() }],
+        statut: h.choix(['envoye', 'accepte', 'refuse', 'facture']),
+      })),
+      paie,
+      produits,
+      pieces,
+      salaries,
+      documents: [],
+      immos,
+      odinv,
+      cfg: {
+        nom: 'Société Fictive ' + graine,
+        forme: 'SAS',
+        siret: '00000000' + String(graine % 10) + '00017',
+        iban: 'FR7600000000000000000000000',
+        isReduit: h.choix(['oui', 'non', undefined]),
+        isPlafond: h.choix([42500, '', undefined, 38120, '50 000']),
+        soldeBanque: h.choix(['', null, 12500.5, '8 412,37', 0]),
+        soldeDate: h.chance(0.8) ? h.date(anneeMin, anneeMax - 1) : '',
+        next: h.entier(1, 60),
+        delai: h.choix([30, 45, 0, undefined]),
+        pref: 'F',
+      },
+      taux: h.chance(0.5)
+        ? {}
+        : { effectif: h.choix([1, 12, 25, 60]), at: h.choix([1.5, 2.2, 4.01]) },
+      ouv: {},
+      soc: {},
+      fiscal: {},
+      modeles: {},
+      banqueBis: [],
+      situation: {},
+    }),
+    options,
+  );
 }
 
 /** Texte de présentation inventé, assez long pour tenir sur plusieurs lignes. */
@@ -781,7 +840,7 @@ export function jeuComplet(graine: number, options: OptionsJeu = {}): Dossier {
         santeTel: '00 00 00 00 00',
         btp: h.choix(['oui', 'non', '']),
       };
-  return d;
+  return fini(d, options);
 }
 
 /** Le même dossier après un passage en JSON : ce que la v1 et la v2 reçoivent toutes les deux. */
@@ -940,5 +999,5 @@ export function jeuVentes(graine: number, options: OptionsJeu = {}): Dossier {
   for (const b of nouvelles) d.banque.splice(h.entier(0, d.banque.length), 0, b);
   // des dates illisibles ne doivent rien casser
   if (abimee && graine % 3 === 0) abimee.date = '';
-  return relieesPayees(d);
+  return fini(relieesPayees(d), options);
 }

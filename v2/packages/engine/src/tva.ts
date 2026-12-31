@@ -7,11 +7,12 @@
 import { MOIS, inM, perLab } from './dates';
 import { estAvoir, facturesAnnulees } from './nature-piece';
 import { num, r2 } from './nombres';
-import { modifier, type ResultatSaisie } from './modifications';
+import { modifier, regler, type ResultatSaisie } from './modifications';
 import { CATS, canonAcc, compteDe, learned, suggest } from './plan-comptable';
 import { facturesLiberees } from './reglements-ventes';
 import { eur } from './texte';
 import { buyT, invT } from './totaux';
+import { type Recuperation, recuperation, tvaRecuperee } from './tva-proposee';
 import {
   type CompteProposePar,
   type LigneVentilee,
@@ -20,7 +21,14 @@ import {
   messagesVentilation,
   resteVentilation,
 } from './ventilation';
-import type { Dossier, LigneBanque, LigneVentilation, MarqueBis, Piece } from './types';
+import type {
+  ConfigSociete,
+  Dossier,
+  LigneBanque,
+  LigneVentilation,
+  MarqueBis,
+  Piece,
+} from './types';
 
 /** Taux de TVA (en %) d'un encaissement classé en vente sans facture. */
 export const VAT_SALE = 20;
@@ -122,18 +130,69 @@ export function pieceTva(d: Dossier, b: LigneBanque, piece?: Piece | null): numb
   return t > 0 && t <= (-num(b.montant) * 0.2) / 1.2 + 0.05 ? r2(t) : 0;
 }
 
+/** Le libellé bancaire ne dit pas toujours qui est payé : la facture, si. */
+const nomDe = (b: LigneBanque, p: Piece | null | undefined): string =>
+  [b.libelle, p?.fournisseur].filter(Boolean).join(' ');
+
+/** Ce qu'on récupère de la TVA écrite sur la facture d'un paiement. */
+export interface RecuperationBanque extends Recuperation {
+  /** La TVA écrite sur la facture. */
+  lue: number;
+  /** Ce que la règle permet d'en déduire. */
+  permise: number;
+}
+
 /**
- * TVA déductible d'un paiement classé depuis la banque : seulement pour les
- * comptes 60, 61, 62 et les immobilisations (20 à 23), et avec une facture.
+ * La TVA de la facture d'un paiement classé dans un compte, et ce qui s'en
+ * récupère : seulement pour les comptes 60, 61, 62 et les immobilisations (20
+ * à 23). Un billet de train, une nuit d'hôtel ou un plein ne se récupèrent pas
+ * en entier (v2 ; la v1 déduisait tout).
+ */
+export function recuperationBanque(d: Dossier, b: LigneBanque): RecuperationBanque {
+  const rien: RecuperationBanque = { lue: 0, permise: 0, recup: 'oui', note: '' };
+  if (!(num(b.montant) < 0) || !b.lien || b.lien.type !== 'other') return rien;
+  const cat = CATS[b.lien.id];
+  if (!cat || !TVA_DEDUCTIBLE.test(cat[1])) return rien;
+  const piece = pieceOf(d, b);
+  const lue = num(b.tva) > 0 && b.justif ? r2(num(b.tva)) : pieceTva(d, b, piece);
+  if (!lue) return rien;
+  const R = recuperation(nomDe(b, piece), b.lien.id, utilitaires(d.cfg));
+  return { ...R, lue, permise: tvaRecuperee(lue, R.recup) };
+}
+
+/**
+ * TVA déductible d'un paiement classé depuis la banque, avec une facture. La
+ * TVA tapée dans « Ventiler » est celle que le comptable a choisie : elle passe
+ * avant la règle.
  */
 export function bankTva(d: Dossier, b: LigneBanque): number {
   if (!(num(b.montant) < 0) || !b.lien || b.lien.type !== 'other') return 0;
   const V = ventilationBanque(d, b);
-  if (V) return r2(V.reduce((s, l) => s + l.tva, 0));
-  const cat = CATS[b.lien.id];
-  if (!cat || !TVA_DEDUCTIBLE.test(cat[1])) return 0;
-  if (num(b.tva) > 0 && b.justif) return r2(num(b.tva));
-  return pieceTva(d, b);
+  return V ? r2(V.reduce((s, l) => s + l.tva, 0)) : recuperationBanque(d, b).permise;
+}
+
+/** Vrai si les véhicules de la société sont des utilitaires : la TVA du carburant se récupère en entier. */
+export const utilitaires = (cfg: ConfigSociete): boolean => num(cfg.tvaCarburant) === 100;
+
+/** Règle la part de TVA récupérée sur le carburant : 80 % pour des voitures, 100 % pour des utilitaires. */
+export function reglerTvaCarburant(cfg: ConfigSociete, part: 80 | 100): ResultatSaisie {
+  const { tvaCarburant: _t, ...reste } = cfg;
+  return {
+    ok: true,
+    modifications: [regler('societe', part === 100 ? { ...reste, tvaCarburant: 100 } : reste)],
+    message: `Carburant : ${part} % de la TVA récupérée`,
+  };
+}
+
+/** La part récupérable d'une TVA pas encore déduite : le nom dit la catégorie si elle n'est pas choisie. */
+function aRecuperer(d: Dossier, tva: number, nom: string, categorie?: string): number {
+  const cle =
+    categorie && CATS[categorie]
+      ? categorie
+      : suggest({ id: '', libelle: nom, montant: -1, lien: null }, [], {}, d.cfg.regles)?.v.slice(
+          6,
+        );
+  return tvaRecuperee(tva, recuperation(nom, cle ?? '', utilitaires(d.cfg)).recup);
 }
 
 /** TVA lue sur des factures mais pas encore déduite. */
@@ -162,7 +221,8 @@ export function tvaAttente(d: Dossier, y: number, q: number): TvaAttente {
     ) {
       return;
     }
-    const t = pieceTva(d, b);
+    const piece = pieceOf(d, b);
+    const t = aRecuperer(d, pieceTva(d, b, piece), nomDe(b, piece), piece?.categorie);
     const cat = b.lien ? CATS[b.lien.id] : undefined;
     if (
       t &&
@@ -179,7 +239,9 @@ export function tvaAttente(d: Dossier, y: number, q: number): TvaAttente {
     // la TVA d'un avoir, ou de la facture qu'il annule, n'est pas à déduire (v2)
     if (estAvoir(p) || annulees.has(p.id)) return;
     if (d.achats.some((x) => x.pieceId === p.id)) return;
-    nl += num(p.tva);
+    const t = aRecuperer(d, num(p.tva), p.fournisseur ?? '', p.categorie);
+    if (!t) return;
+    nl += t;
     a++;
   });
   return { nc: r2(nc), c, nl: r2(nl), a };
@@ -415,11 +477,15 @@ export function lignesBanqueAVentiler(d: Dossier, b: LigneBanque): LigneVentilee
   return lignesParDefautBanque(d, b, compte ?? '');
 }
 
-/** Les lignes d'une opération classée dans un seul compte : son montant et sa TVA, comme en v1. */
+/** La catégorie d'un compte ; celle déjà choisie si elle a ce compte (« Voyages » et « Péages » ont le même). */
+const cleDuCompte = (b: LigneBanque, compte: string): string =>
+  b.lien?.type === 'other' && compteDe(b.lien.id) === compte ? b.lien.id : canonAcc(compte);
+
+/** Les lignes d'une opération classée dans un seul compte : son montant et la TVA qui se récupère. */
 export function lignesParDefautBanque(d: Dossier, b: LigneBanque, compte: string): LigneVentilee[] {
   const seule: LigneBanque = {
     ...b,
-    lien: { type: 'other', id: canonAcc(compte) },
+    lien: { type: 'other', id: cleDuCompte(b, compte) },
     ventilation: null,
   };
   const total = r2(Math.abs(num(b.montant)));
@@ -446,7 +512,7 @@ export function ventilerBanque(
   const refus = refusVentilationBanque(b, ventilation);
   if (refus) return { ok: false, message: refus };
   const premiere = L[0] as LigneVentilee;
-  const lien = { type: 'other', id: canonAcc(premiere.compte) };
+  const lien = { type: 'other', id: cleDuCompte(b, premiere.compte) };
   const [defaut] = lignesParDefautBanque(d, b, premiere.compte);
   const ordinaire = L.length === 1 && !premiere.libelle.trim() && defaut?.tva === premiere.tva;
   const modifications = [
@@ -460,4 +526,15 @@ export function ventilerBanque(
     message: messagesVentilation.enregistree,
     ...(sansTva ? { alerte: messagesVentilationBanque.sansFacture } : {}),
   };
+}
+
+/**
+ * Déduit ce montant de TVA sur une opération classée dans un seul compte : tout ce qui est écrit sur
+ * la facture, ou ce que la règle permet. Le reste va dans la charge.
+ */
+export function deduireTva(d: Dossier, b: LigneBanque, tva: number): ResultatSaisie {
+  const [ligne] = lignesBanqueAVentiler(d, b);
+  if (!ligne) return { ok: false, message: messagesVentilationBanque.sansFacture };
+  const total = r2(Math.abs(num(b.montant)));
+  return ventilerBanque(d, b, [{ ...ligne, ht: r2(total - tva), tva }]);
 }
