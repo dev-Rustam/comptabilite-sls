@@ -436,7 +436,7 @@ const ECRIRE_REGLAGE: Readonly<Record<Reglage, readonly Rubrique[]>> = {
 /** Les champs de la fiche de la société qu'une autre rubrique met à jour en passant : les compteurs, le solde… */
 const CHAMPS_SOCIETE: Partial<Record<Rubrique, readonly (keyof ConfigSociete)[]>> = {
   ventes: ['next', 'nextDevis'],
-  banque: ['soldeBanque', 'soldeDate', 'regles', 'couleurs'],
+  banque: ['soldeBanque', 'soldeDate', 'regles', 'couleurs', 'tvaCarburant'],
   resultat: ['presentation', 'demande', 'dirigeant', 'creation'],
 };
 const champsPermis = (droits: Droits): (keyof ConfigSociete)[] =>

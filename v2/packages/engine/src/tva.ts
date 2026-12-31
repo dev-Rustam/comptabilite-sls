@@ -176,10 +176,9 @@ export const utilitaires = (cfg: ConfigSociete): boolean => num(cfg.tvaCarburant
 
 /** Règle la part de TVA récupérée sur le carburant : 80 % pour des voitures, 100 % pour des utilitaires. */
 export function reglerTvaCarburant(cfg: ConfigSociete, part: 80 | 100): ResultatSaisie {
-  const { tvaCarburant: _t, ...reste } = cfg;
   return {
     ok: true,
-    modifications: [regler('societe', part === 100 ? { ...reste, tvaCarburant: 100 } : reste)],
+    modifications: [regler('societe', { ...cfg, tvaCarburant: part })],
     message: `Carburant : ${part} % de la TVA récupérée`,
   };
 }
