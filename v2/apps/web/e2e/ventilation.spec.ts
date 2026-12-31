@@ -1,6 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
 import {
   afficherMontants,
+  appeler,
+  aujourdhui,
   aujourdhuiFr,
   connecter,
   creerFacture,
@@ -269,4 +271,116 @@ test('un plein et un billet de train ne récupèrent pas toute leur TVA, sauf si
   // la déclaration ne compte que les 8 € du plein
   await ouvrirOnglet(page, 'TVA');
   await expect(page.getByTestId('ca3')).toContainText('8,00 €');
+});
+
+// personnes, commerces et montants inventés
+test('les achats et les notes de frais suivent la même règle de TVA', async ({ page }) => {
+  await connecter(page);
+  const societe = await nouvelleSociete(page, 'Parcours TVA Achats');
+  // des achats d'avant la règle, et un salarié
+  const ancien = (fournisseur: string, cat: string): object => ({
+    op: 'ajouter',
+    collection: 'achats',
+    donnees: {
+      type: 'france',
+      date: aujourdhui(),
+      fournisseur,
+      cat,
+      ht: 100,
+      tva: 20,
+      produits: [],
+    },
+  });
+  const r = await appeler(page, `/api/compta/societes/${societe}/modifications`, {
+    methode: 'POST',
+    corps: {
+      modifications: [
+        ancien('Rail Ancien SNCF', 'deplac'),
+        ancien('Station Ancienne', 'carbu'),
+        ancien('Hôtel Ancien', 'deplac'),
+        {
+          op: 'remplacer',
+          collection: 'salaries',
+          id: 's1',
+          donnees: { nom: 'Camille Essai', entree: '2024-01-08' },
+        },
+      ],
+    },
+  });
+  expect(r.statut).toBe(200);
+  await page.reload();
+  await ouvrirOnglet(page, 'Achats et imports');
+  const ligne = (nom: string): Locator =>
+    page.getByTestId('liste-achats').locator('tbody tr', { hasText: nom });
+
+  // ils ne changent pas tout seuls : la liste le propose
+  const trop = page.getByTestId('achats-trop-deduits');
+  await expect(trop).toContainText('3 achats récupèrent trop de TVA');
+  await capture(page, 'tva-5-achats-anciens.png');
+  await trop
+    .getByRole('listitem')
+    .filter({ hasText: 'Hôtel' })
+    .getByRole('button', { name: 'Garder' })
+    .click();
+  await expect(trop).toContainText('2 achats récupèrent trop de TVA');
+  await trop.getByRole('button', { name: 'Corriger les 2' }).click();
+  await dit(page, '2 achats corrigés');
+  await expect(trop).toBeHidden();
+  await expect(ligne('Rail Ancien')).toContainText('0,00 €');
+  await expect(ligne('Station Ancienne')).toContainText(/16,00\s€\s*sur 20,00\s€/);
+  await expect(ligne('Hôtel Ancien')).toContainText('20,00 €');
+
+  // un nouvel achat : on tape la facture, la TVA à déduire suit
+  await page.getByRole('button', { name: 'Nouvel achat' }).click();
+  const fiche = page.getByRole('dialog', { name: 'Nouvel achat' });
+  await fiche.getByRole('button', { name: 'Achat France / UE' }).click();
+  await fiche.getByLabel('Fournisseur').fill('SNCF Voyageurs');
+  await fiche.getByLabel('Montant HT (€)').fill('100');
+  await fiche.getByLabel('TVA payée (€)').fill('10');
+  await expect(fiche.getByLabel('TVA à déduire (€)')).toHaveValue('0,00');
+  await expect(fiche).toContainText('Transport de personnes : TVA non récupérable.');
+  await capture(page, 'tva-6-achat.png');
+  await fiche.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await dit(page, 'Achat ajouté');
+  await ligne('SNCF Voyageurs').getByRole('link', { name: 'SNCF Voyageurs' }).click();
+  const encart = page.getByTestId('tva-recuperee');
+  await expect(encart).toContainText('TVA de la facture : 10,00 € · déduite : 0,00 €');
+  await expect(page.getByTestId('ecritures')).toContainText('110,00 €');
+  await capture(page, 'tva-7-achat-page.png');
+  await encart.getByRole('button', { name: 'Tout récupérer (10,00 €)' }).click();
+  await expect(encart).toContainText('Tu as choisi ce montant');
+  await encart.getByRole('button', { name: 'Suivre la règle (0,00 €)' }).click();
+  await expect(encart).toContainText('déduite : 0,00 €');
+
+  // une note de frais : un plein, payé par un salarié et remboursé en entier
+  await ouvrirOnglet(page, 'Social');
+  await page
+    .getByRole('group', { name: 'Partie de Social' })
+    .getByRole('button', { name: 'Notes de frais' })
+    .click();
+  await page.getByRole('button', { name: 'Nouvelle note de frais' }).click();
+  const note = page.getByRole('dialog', { name: 'Nouvelle note de frais' });
+  await note.getByLabel('Qui a payé ?').selectOption({ label: 'Camille Essai' });
+  await note.getByLabel('Payé chez').fill('Super Essai');
+  await note.getByRole('combobox', { name: 'Compte de charge' }).fill('carburant');
+  await page.getByRole('option', { name: 'Carburant (6061)' }).click();
+  await note.getByLabel('Montant payé, TTC (€)').fill('60');
+  await note.getByRole('checkbox').check();
+  await note.getByLabel('Dont TVA (€)').fill('10');
+  await expect(note.getByLabel('TVA à déduire (€)')).toHaveValue('8,00');
+  await expect(note.getByTestId('resume-note')).toContainText(
+    /Dépense de la société : 52,00\s€ \+ TVA récupérée : 8,00\s€\. À rembourser à Camille Essai : 60,00\s€\./,
+  );
+  await capture(page, 'tva-8-note.png');
+  await note.getByRole('button', { name: 'Créer la note de frais' }).click();
+  await dit(page, /Note de frais enregistrée/);
+
+  // des utilitaires : le plein du salarié suit aussi
+  await ouvrirOnglet(page, 'Banque');
+  await ouvrirPage(page, 'Banque', 'Règles');
+  await page.getByLabel('Les véhicules de la société').selectOption('100');
+  await dit(page, 'Carburant : 100 % de la TVA récupérée');
+  await ouvrirOnglet(page, 'Achats et imports');
+  await expect(ligne('Super Essai')).toContainText('10,00 €');
+  await expect(ligne('Station Ancienne')).toContainText('20,00 €');
 });
