@@ -184,3 +184,89 @@ test('un justificatif et une opération bancaire se ventilent, avec leur TVA', a
   await afficherMontants(page);
   await expect(page.getByTestId('tva-montant')).toHaveText('0,00 €');
 });
+
+/** Garde une image de l'écran, seulement quand on la demande (`CAPTURES=dossier`). */
+const capture = async (page: Page, nom: string): Promise<void> => {
+  const dossier = process.env.CAPTURES;
+  if (dossier) await page.screenshot({ path: `${dossier}/${nom}`, fullPage: true });
+};
+
+test('un plein et un billet de train ne récupèrent pas toute leur TVA, sauf si on le décide', async ({
+  page,
+}) => {
+  await connecter(page);
+  await nouvelleSociete(page, 'Parcours TVA Récupérée');
+  await ouvrirOnglet(page, 'Banque');
+  await deposer(
+    page.getByTestId('import-banque'),
+    'releve.csv',
+    'text/csv',
+    releve([
+      ['CB STATION DU LAC', '-60,00'],
+      ['CB SNCF VOYAGEURS', '-110,00'],
+    ]),
+  );
+  await dit(page, /2 lignes? ajoutées?/);
+  const ligne = (nom: string): Locator =>
+    page.getByTestId('liste-banque').locator('tbody tr', { hasText: nom });
+  for (const [nom, ht, taux, tva, ttc] of [
+    ['STATION DU LAC', '50,00', '20', '10,00', '60,00'],
+    ['SNCF VOYAGEURS', '100,00', '10', '10,00', '110,00'],
+  ] as const) {
+    await deposer(
+      ligne(nom).locator('input[type=file]'),
+      `${nom.toLowerCase().replaceAll(' ', '-')}.pdf`,
+      'application/pdf',
+      pdf([
+        nom,
+        `Facture n° ${taux}-1`,
+        `Date : ${aujourdhuiFr()}`,
+        `Total HT ${ht} €`,
+        `Montant TVA : ${tva} €`,
+        `Total TTC ${ttc} €`,
+      ]),
+    );
+    await expect(ligne(nom)).toContainText('Voir la facture', { timeout: 60_000 });
+    await ligne(nom).getByRole('button', { name: 'OK' }).click();
+    await expect(ligne(nom)).toContainText('Rapproché');
+  }
+
+  // 80 % sur le plein, rien sur le train, et la raison est écrite
+  await expect(ligne('STATION')).toContainText('8,00 €');
+  await expect(ligne('SNCF')).toContainText('non récupérable');
+  await capture(page, 'tva-1-liste.png');
+
+  await ligne('SNCF').getByRole('link', { name: /SNCF/ }).click();
+  const encart = page.getByTestId('tva-recuperee');
+  await expect(encart).toContainText('TVA de la facture : 10,00 € · déduite : 0,00 €');
+  await expect(encart).toContainText('Transport de personnes : TVA non récupérable.');
+  await capture(page, 'tva-2-train.png');
+
+  // des utilitaires : toute la TVA des pleins
+  await ouvrirPage(page, 'Banque', 'Règles');
+  await page.getByLabel('Les véhicules de la société').selectOption('100');
+  await dit(page, 'Carburant : 100 % de la TVA récupérée');
+  await capture(page, 'tva-3-regles.png');
+  await ouvrirPage(page, 'Banque', 'Transactions');
+  await expect(ligne('STATION')).toContainText('10,00 €');
+  await ouvrirPage(page, 'Banque', 'Règles');
+  await page.getByLabel('Les véhicules de la société').selectOption('80');
+  await dit(page, 'Carburant : 80 % de la TVA récupérée');
+
+  // un véhicule à part : on décide pour une seule opération, et on peut revenir à la règle
+  await ouvrirPage(page, 'Banque', 'Transactions');
+  await ligne('STATION').getByRole('button', { name: 'Ventiler' }).click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.getByRole('button', { name: 'Tout récupérer (10,00 €)' }).click();
+  await expect(fenetre.getByTestId('tva-recuperee')).toContainText('Tu as choisi ce montant');
+  await expect(fenetre.getByTestId('ecritures')).toContainText('50,00 €');
+  await capture(page, 'tva-4-ventiler.png');
+  await fenetre.getByRole('button', { name: 'Suivre la règle (8,00 €)' }).click();
+  await expect(fenetre.getByTestId('tva-recuperee')).toContainText('déduite : 8,00 €');
+  await page.keyboard.press('Escape');
+  await expect(ligne('STATION')).toContainText('8,00 €');
+
+  // la déclaration ne compte que les 8 € du plein
+  await ouvrirOnglet(page, 'TVA');
+  await expect(page.getByTestId('ca3')).toContainText('8,00 €');
+});

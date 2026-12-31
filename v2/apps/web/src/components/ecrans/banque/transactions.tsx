@@ -21,6 +21,7 @@ import {
   needsJustif,
   num,
   parseCsv,
+  recuperationBanque,
   texteCsv,
   validerPropositions,
   ventilationBanque,
@@ -269,12 +270,14 @@ export function Transactions() {
     return null;
   };
 
-  /** La TVA comptée sur l'opération et son compte. */
+  /** La TVA comptée sur l'opération et son compte, ou la raison pour laquelle rien n'est déduit. */
   const tva = (b: LigneBanque): { montant: number; compte: string } => {
     if (num(b.montant) > 0) return { montant: bankSale(b)?.tva ?? 0, compte: '44571' };
     const V = ventilationBanque(d, b);
     const immo = V ? V.some((l) => l.tva && l.compte.startsWith('2')) : /^2/.test(b.lien?.id ?? '');
-    return { montant: bankTva(d, b), compte: immo ? '44562' : '44566' };
+    const montant = bankTva(d, b);
+    if (!montant && recuperationBanque(d, b).lue) return { montant, compte: 'non récupérable' };
+    return { montant, compte: immo ? '44562' : '44566' };
   };
 
   return (
@@ -361,6 +364,7 @@ export function Transactions() {
                 const t = tva(b);
                 const qui = tiers(b);
                 const manque = sansFacture(b);
+                const perdue = t.compte === 'non récupérable';
                 return {
                   cle: b.id,
                   cases: [
@@ -371,7 +375,7 @@ export function Transactions() {
                     m > 0 ? eur(m) : '',
                     classement ?? compte(l),
                     qui?.texte ?? '',
-                    t.montant ? eur(t.montant) : '',
+                    t.montant ? eur(t.montant) : perdue ? t.compte : '',
                     voir ? 'Voir la facture' : manque ? 'Manquante' : '',
                     '',
                   ],
@@ -393,6 +397,10 @@ export function Transactions() {
                     ) : undefined,
                     t.montant ? (
                       <MontantTva key="t" montant={t.montant} compte={t.compte} />
+                    ) : perdue ? (
+                      <span key="t" className="text-muted-foreground text-xs">
+                        {t.compte}
+                      </span>
                     ) : undefined,
                     voir ? (
                       <a
