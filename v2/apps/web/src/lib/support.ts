@@ -1,5 +1,5 @@
 import type { StatutSupport } from '@compta/engine';
-import { type NomRole, ONGLETS } from './types';
+import { type NomRole, ONGLETS, ONGLET_SITUATION } from './types';
 
 /** Les liaisons en direct : celle d'« Aide », et celle de l'onglet « Support ». */
 export const DIRECT_AIDE = '/support/direct';
@@ -111,7 +111,7 @@ export function nomPage(page: string): string {
     compte: 'Mon compte',
     connexions: 'Accueil',
   };
-  return ONGLETS.find(([o]) => o === onglet)?.[1] ?? autres[onglet] ?? '';
+  return [...ONGLETS, ONGLET_SITUATION].find(([o]) => o === onglet)?.[1] ?? autres[onglet] ?? '';
 }
 
 const PARIS = 'Europe/Paris';

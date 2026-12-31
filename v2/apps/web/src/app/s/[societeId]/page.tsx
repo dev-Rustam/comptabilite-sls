@@ -8,7 +8,9 @@ export default async function PageAccueil({ params }: { params: Promise<{ societ
   const { societeId } = await params;
   const moi = (await compteConnecte())?.moi;
   const droits = moi?.societes.find((s) => s.id === societeId)?.droits;
-  if (droits?.accueil === 'rien')
-    redirect(adressePage(societeId, ongletsDuCompte(droits, moi?.role)[0]?.[0] ?? 'compte'));
+  if (droits?.accueil === 'rien' || moi?.situation === 'seule') {
+    const [premier] = ongletsDuCompte(droits ?? null, moi?.role, moi?.situation);
+    redirect(adressePage(societeId, premier?.[0] ?? 'compte'));
+  }
   return <EcranAccueil />;
 }

@@ -170,7 +170,8 @@ export function bilanData(d: Dossier, y: number, annee: number = y): Bilan | nul
     if (l === 'Associés') v = r2(v + num(O.capitalNonVerse));
     return { l, v };
   });
-  const banque = r2(num(O.banque) + sum(/^51/));
+  // la caisse n'existe que dans une situation ; ailleurs, le bilan est celui de la v1
+  const banque = r2(num(O.banque) + sum(d.bis ? /^5[13]/ : /^51/));
   const four = r2(-sum(/^40/));
   const cli = sum(/^41/);
   const avances = sum(/^409/);

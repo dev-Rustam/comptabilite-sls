@@ -1,6 +1,6 @@
 'use client';
 
-import { REFUS_DROITS, TEXTES_RUBRIQUES, enTete } from '@compta/engine';
+import { REFUS_DROITS, REFUS_SITUATION_SEULE, TEXTES_RUBRIQUES, enTete } from '@compta/engine';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -14,6 +14,7 @@ import { ErreurApi, appelSession } from '@/lib/client/api';
 import { useAutomatismes } from '@/lib/client/automatismes';
 import { EnLecture, MESSAGES_DOSSIER, useDossier } from '@/lib/client/dossier';
 import {
+  ONGLETS,
   adressePage,
   estAdministrateur,
   estDuCabinet,
@@ -41,6 +42,7 @@ const A_LIRE: ReadonlySet<string> = new Set(['', 'bulletins', 'tva']);
  * Le cadre commun à tous les écrans d'une société, comme en v1 : le nom de la
  * société, le choix de la société (chacune s'ouvre dans un nouvel onglet du
  * navigateur), la période, puis les douze onglets, ou ceux que le comptable a ouverts à ce client.
+ * L'onglet Situation s'y ajoute, ou les remplace, selon ce que le super administrateur a choisi.
  */
 export function Cadre({ children }: { children: ReactNode }) {
   const {
@@ -68,14 +70,15 @@ export function Cadre({ children }: { children: ReactNode }) {
   const racine = `/s/${societeId}`;
   const partie = chemin === racine ? '' : (chemin.slice(racine.length + 1).split('/')[0] ?? '');
   const courant = ongletCourant(partie);
-  const onglets = ongletsDuCompte(droits, moi.role);
+  const onglets = ongletsDuCompte(droits, moi.role, moi.situation);
   const acces = moi.societes.find((s) => s.id === societeId);
   const comptable = moi.role === 'client' && acces?.comptable;
 
   // ce qui n'est pas ouvert à ce compte ne s'affiche pas (et l'API ne l'envoie pas)
   const rubrique = rubriqueOnglet(courant);
+  const seule = moi.situation === 'seule';
   const ferme =
-    !!droits &&
+    (!!droits || seule || courant === 'situation') &&
     courant !== 'compte' &&
     (!onglets.some(([o]) => o === courant) || (simple && partie === 'connexions'));
   // l'accueil fermé mène au premier onglet ouvert, y compris depuis un lien déjà chargé
@@ -88,7 +91,7 @@ export function Cadre({ children }: { children: ReactNode }) {
     !!droits && !moi.lecture && !!rubrique && !A_LIRE.has(courant) && !peut(rubrique, 'faire');
 
   // les listes à menu latéral ont besoin de largeur
-  const large = ['ventes', 'achats', 'banque', 'justificatifs'].includes(courant);
+  const large = ['ventes', 'achats', 'banque', 'justificatifs', 'situation'].includes(courant);
   const page = cn('page', large && 'max-w-[1600px]');
 
   const changerSociete = (id: string): void => {
@@ -197,7 +200,9 @@ export function Cadre({ children }: { children: ReactNode }) {
                 href={o ? `${racine}/${o}` : racine}
                 aria-current={o === courant ? 'page' : undefined}
                 className={cn(
-                  'focus-visible:outline-ring flex-none border-b-[3px] px-3 pt-2.5 pb-3 text-[15px] font-medium whitespace-nowrap no-underline outline-none focus-visible:outline-[3px] focus-visible:outline-offset-[-3px]',
+                  'focus-visible:outline-ring flex-none border-b-[3px] pt-2.5 pb-3 text-[15px] font-medium whitespace-nowrap no-underline outline-none focus-visible:outline-[3px] focus-visible:outline-offset-[-3px]',
+                  // un onglet de plus que les douze : serrés, ils tiennent encore sur la largeur
+                  onglets.length > ONGLETS.length ? 'px-2' : 'px-3',
                   o === courant
                     ? 'border-foreground text-foreground'
                     : 'text-muted-foreground border-transparent',
@@ -230,7 +235,13 @@ export function Cadre({ children }: { children: ReactNode }) {
           )}
           {premier ? null : ferme ? (
             <Vide titre="Cette page n’est pas ouverte pour toi">
-              {rubrique ? REFUS_DROITS.rien(rubrique) : REFUS_DROITS.paie}
+              {seule
+                ? REFUS_SITUATION_SEULE
+                : courant === 'situation'
+                  ? REFUS_DROITS.situation
+                  : rubrique
+                    ? REFUS_DROITS.rien(rubrique)
+                    : REFUS_DROITS.paie}
             </Vide>
           ) : (
             <EnLecture seule={regarde}>

@@ -14,7 +14,7 @@ import { type Dossier, resultat, tvaQ } from '@compta/engine';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Configuration } from '../src/config/configuration';
 import { DossierService, table } from '../src/dossier/dossier.service';
-import { COLLECTIONS, LISTES } from '../src/dossier/tables';
+import { COLLECTIONS_V1, LISTES } from '../src/dossier/tables';
 import { executer } from '../src/reprise/commande';
 import { ErreurReprise } from '../src/reprise/lecture-v1';
 import { codeDeSortie, texteRapport } from '../src/reprise/rapport';
@@ -114,7 +114,7 @@ const lire = <T>(dossier: string, ...chemin: string[]): T =>
 /** Le dossier que l'écran de la v1 construit à partir d'une base (`/api/all`). */
 function dossierAttendu(base: BaseV1): Record<string, unknown> {
   const d: Record<string, unknown> = {};
-  for (const liste of COLLECTIONS) {
+  for (const liste of COLLECTIONS_V1) {
     const o = base[liste] ?? {};
     d[liste] = Object.keys(o)
       .sort()
@@ -129,6 +129,9 @@ function dossierAttendu(base: BaseV1): Record<string, unknown> {
   d.fiscal = {};
   // les modèles de facture aussi
   d.modeles = {};
+  // ni l'onglet Situation, avec Banque bis
+  d.banqueBis = [];
+  d.situation = {};
   return d;
 }
 
@@ -399,7 +402,7 @@ describe('reprise des données de la v1', () => {
     // le rapport compte ce qu'il y a vraiment dans les fichiers de la v1
     const main = lire<BaseV1>(source, 'db.json');
     const principale = premier.societes[0];
-    for (const liste of COLLECTIONS) {
+    for (const liste of COLLECTIONS_V1) {
       expect(principale?.avant.comptage[liste]).toBe(Object.keys(main[liste] ?? {}).length);
     }
     expect(principale?.avant.comptage.reglages).toBe(4);

@@ -15,6 +15,8 @@ export const CLE_AIDE = 'compta:aide';
 export const CLE_SANS_CODE = 'compta:sans-code';
 export const CLE_EN_REGARDANT = 'compta:en-regardant';
 export const CLE_MEME_EN_LECTURE = 'compta:meme-en-lecture';
+export const CLE_SITUATION = 'compta:situation';
+export const CLE_AUSSI_SEULE = 'compta:aussi-situation-seule';
 
 /** Route ouverte sans connexion (connexion, inscription, surveillance). */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_PUBLIC, true);
@@ -83,6 +85,16 @@ export type DroitDemande =
  */
 export const Droit = (droit: DroitDemande): MethodDecorator & ClassDecorator =>
   SetMetadata(CLE_DROIT, droit);
+
+/** Route de l'onglet Situation : fermée à qui le super administrateur ne l'a pas ouvert. */
+export const Situation = (): MethodDecorator & ClassDecorator => SetMetadata(CLE_SITUATION, true);
+
+/**
+ * Route d'une société qui reste ouverte à un comptable réglé sur « Situation seule ». Toutes les
+ * autres lui sont refusées : une route ajoutée sans y penser reste donc fermée pour lui.
+ */
+export const AussiSituationSeule = (ouverte = true): MethodDecorator & ClassDecorator =>
+  SetMetadata(CLE_AUSSI_SEULE, ouverte);
 
 /** Voir au moins une de ces rubriques. */
 export const PeutVoir = (...une: Rubrique[]): MethodDecorator & ClassDecorator =>

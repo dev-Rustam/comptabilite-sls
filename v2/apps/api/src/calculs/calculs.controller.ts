@@ -1,18 +1,14 @@
 import {
   DOCUMENTS_EXPORT,
-  type DocumentExport,
   type Droits,
   type EspaceClient,
   FORMATS_EXPORT,
   REFUS_DROITS,
   type Rubrique,
   type Salarie,
-  type TypeExport,
   calcBulletin,
   espaceClient,
-  fichePlaquette,
   permet,
-  preparerPlaquette,
   refusDroit,
 } from '@compta/engine';
 import {
@@ -24,7 +20,7 @@ import {
   Post,
   Query,
   Res,
-  StreamableFile,
+  type StreamableFile,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -41,7 +37,6 @@ import { ErreurApi, introuvable } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
 import type { Compte, ContexteRequete } from '../commun/requete';
 import { valider } from '../commun/validation';
-import { disposition } from '../commun/telechargement';
 import { DossierService } from '../dossier/dossier.service';
 import { Journal } from '../securite/journal.service';
 import {
@@ -52,29 +47,8 @@ import {
   calculer,
   estCalcul,
 } from './calculs';
-import { DOCUMENTS, ExportsService, type Telechargement } from './exports.service';
-
-const entier = (min: number, max: number): z.ZodType<number, z.ZodTypeDef, unknown> =>
-  z.coerce.number().int().min(min).max(max);
-
-/** `?annee=2026&trimestre=2` (trimestre 0 ou absent : l'année entière). */
-const schemaPeriode = z.object({
-  annee: entier(1900, 2200).optional(),
-  trimestre: entier(0, 4).optional(),
-});
-
-/**
- * `?format=` et, pour la plaquette seulement, la présentation tapée juste avant
- * de la créer : elle sert à ce tirage sans rien enregistrer, ce qui permet à un
- * compte en lecture seule de faire sa plaquette, comme en v1.
- */
-const schemaExport = schemaPeriode.extend({
-  format: z.enum(['pdf', 'csv', 'json']).optional(),
-  presentation: z.string().max(4000).optional(),
-  dirigeant: z.string().max(300).optional(),
-  creation: z.string().max(40).optional(),
-  demande: z.string().max(1000).optional(),
-});
+import { envoyer, lireDocument, lirePeriode, rendreDocument } from './demande';
+import { ExportsService } from './exports.service';
 
 const schemaArchive = z.object({ mode: z.enum(['att', 'cur', 'tout']).optional() });
 
@@ -88,13 +62,6 @@ const schemaBulletin = z.object({
   variables: fiche.optional(),
   taux: fiche.optional(),
 });
-
-function envoyer(reponse: Response, f: Telechargement): StreamableFile {
-  reponse.setHeader('Content-Type', f.type);
-  reponse.setHeader('Content-Length', String(f.contenu.length));
-  reponse.setHeader('Content-Disposition', disposition(f.nom));
-  return new StreamableFile(f.contenu);
-}
 
 /** Refuse un calcul ou un document dont une rubrique est fermée à ce compte. */
 function exiger(droits: Droits | null, rubriques: readonly (Rubrique | null)[]): void {
@@ -119,12 +86,6 @@ export class CalculsController {
     private readonly journal: Journal,
   ) {}
 
-  private periode(requete: unknown): Periode {
-    const p = valider(schemaPeriode, requete, 'invalid_argument');
-    const aujourdhui = this.horloge.aujourdhui();
-    return { annee: p.annee ?? +aujourdhui.slice(0, 4), trimestre: p.trimestre ?? 0, aujourdhui };
-  }
-
   /**
    * Les chiffres des écrans simples : la TVA, ce qu'on doit au client, ses tickets et ses bulletins.
    * Ils sont calculés sur le dossier complet, et seules les rubriques ouvertes sont rendues.
@@ -136,7 +97,7 @@ export class CalculsController {
     @Query() requete: unknown,
     @MesDroits() droits: Droits | null,
   ): Promise<Periode & { version: number } & EspaceClient> {
-    const p = this.periode(requete);
+    const p = lirePeriode(this.horloge, requete);
     const { version, dossier } = await this.dossier.lire(societeId);
     return {
       version,
@@ -160,11 +121,12 @@ export class CalculsController {
     @Param('nom') nom: string,
     @Query() requete: unknown,
     @MesDroits() droits: Droits | null,
+    @CompteConnecte() compte: Compte,
   ): Promise<Periode & { version: number; resultat: unknown }> {
     if (!estCalcul(nom)) throw introuvable();
     exiger(droits, RUBRIQUES_CALCULS[nom]);
-    const periode = this.periode(requete);
-    const { version, dossier } = await this.dossier.lirePour(societeId, droits);
+    const periode = lirePeriode(this.horloge, requete);
+    const { version, dossier } = await this.dossier.lirePour(societeId, droits, compte.situation);
     return { version, ...periode, resultat: calculer(nom, dossier, periode) ?? null };
   }
 
@@ -201,46 +163,13 @@ export class CalculsController {
     @Query() requete: unknown,
     @Res({ passthrough: true }) reponse: Response,
     @MesDroits() droits: Droits | null,
+    @CompteConnecte() compte: Compte,
   ): Promise<StreamableFile | { nom: string; lignes: unknown[][] }> {
-    if (!(DOCUMENTS as readonly string[]).includes(document)) throw introuvable();
-    exiger(droits, [RUBRIQUE_EXPORT[document as DocumentExport]]);
-    const { format, ...saisie } = valider(schemaExport, requete, 'invalid_argument');
-    const p = this.periode({ annee: saisie.annee, trimestre: saisie.trimestre });
-    const lu = await this.dossier.lirePour(societeId, droits);
-    const { presentation, dirigeant, creation, demande } = saisie;
-    const tapee = [presentation, dirigeant, creation, demande].some((v) => v !== undefined);
-    const connue = fichePlaquette(lu.dossier.cfg);
-    const dossier =
-      document === 'plaquette' && tapee
-        ? {
-            ...lu.dossier,
-            cfg: preparerPlaquette(
-              lu.dossier.cfg,
-              {
-                presentation: presentation ?? connue.presentation,
-                dirigeant: dirigeant ?? connue.dirigeant,
-                creation: creation ?? connue.creation,
-                demande: demande ?? connue.demande,
-              },
-              true,
-            ).cfg,
-          }
-        : lu.dossier;
-    if (format === 'json') {
-      if (['comptes', 'plaquette', 'fec'].includes(document)) throw introuvable();
-      return this.exports.tableau(dossier, document as TypeExport, p.annee, p.trimestre);
-    }
-    return envoyer(
-      reponse,
-      this.exports.document(
-        dossier,
-        document as DocumentExport,
-        format ?? 'csv',
-        p.annee,
-        p.trimestre,
-        p.aujourdhui,
-      ),
-    );
+    const quoi = lireDocument(document);
+    exiger(droits, [RUBRIQUE_EXPORT[quoi]]);
+    const { dossier } = await this.dossier.lirePour(societeId, droits, compte.situation);
+    const rendu = rendreDocument(this.exports, this.horloge, dossier, quoi, requete);
+    return 'contenu' in rendu ? envoyer(reponse, rendu) : rendu;
   }
 
   @PeutVoir('ventes')

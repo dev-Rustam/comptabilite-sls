@@ -1,4 +1,14 @@
-import { type Controle, type Droits, type Rubrique, accueil, checks, permet } from '@compta/engine';
+import {
+  type Controle,
+  type Droits,
+  type ModeSituation,
+  type Rubrique,
+  accueil,
+  checks,
+  dossierSituation,
+  permet,
+  pointsBis,
+} from '@compta/engine';
 import { Injectable } from '@nestjs/common';
 import { interdit, invalide } from '../commun/erreurs';
 import { Horloge } from '../commun/horloge';
@@ -60,11 +70,11 @@ export interface EtatClient {
   /** La TVA du trimestre en cours, comme sur l'accueil du dossier ; `null` : pas pour ce compte. */
   tva: { titre: string; montant: number; echeance: string } | null;
   /** Les contrôles du dossier, les plus graves d'abord, avec l'onglet où les régler. */
-  points: Pick<Controle, 'lvl' | 'txt' | 'go' | 'n'>[];
+  points: (Pick<Controle, 'lvl' | 'txt' | 'n'> & { go: Controle['go'] | 'situation' })[];
 }
 
 /** La rubrique où se règle chaque point. */
-const RUBRIQUE_POINT: Readonly<Record<Controle['go'], Rubrique>> = {
+const RUBRIQUE_POINT: Readonly<Partial<Record<EtatClient['points'][number]['go'], Rubrique>>> = {
   pieces: 'justificatifs',
   banque: 'banque',
   achats: 'achats',
@@ -152,32 +162,44 @@ export class CabinetService {
   }
 
   /** Ce qui manque chez un client, dans les seules rubriques ouvertes à ce compte. */
-  async etat(societeId: string, droits: Droits | null): Promise<EtatClient> {
-    const etat = await this.etatComplet(societeId);
+  async etat(
+    societeId: string,
+    droits: Droits | null,
+    situation: ModeSituation | null,
+  ): Promise<EtatClient> {
+    const etat = await this.etatComplet(societeId, situation === 'seule');
     if (!droits) return etat;
     return {
       ...etat,
       tva: permet(droits, 'accueil', 'voir') ? etat.tva : null,
-      points: etat.points.filter((p) => permet(droits, RUBRIQUE_POINT[p.go], 'voir')),
+      points: etat.points.filter((p) => {
+        const rubrique = RUBRIQUE_POINT[p.go];
+        return !!rubrique && permet(droits, rubrique, 'voir');
+      }),
     };
   }
 
-  /** Gardé sous le numéro de version du dossier, pour la journée. */
-  private async etatComplet(societeId: string): Promise<EtatClient> {
+  /**
+   * Gardé sous le numéro de version du dossier, pour la journée.
+   *
+   * @param seule pour un comptable en « Situation seule » : la TVA et ce qui reste à faire de Banque bis
+   */
+  private async etatComplet(societeId: string, seule: boolean): Promise<EtatClient> {
     const jour = this.horloge.aujourdhui();
     const version = await this.dossiers.version(societeId);
-    const cle = `compta:etat-client:${societeId}:${version}:${jour}`;
+    const cle = `compta:etat-client:${seule ? 'bis:' : ''}${societeId}:${version}:${jour}`;
     try {
       const garde = await this.redis.client.get(cle);
       if (garde) return JSON.parse(garde) as EtatClient;
     } catch {
       // Redis indisponible : on recalcule
     }
-    const { dossier } = await this.dossiers.lire(societeId);
+    const lu = await this.dossiers.lire(societeId);
+    const dossier = seule ? dossierSituation(lu.dossier) : lu.dossier;
     const annee = Number(jour.slice(0, 4));
     const trimestre = Math.ceil(Number(jour.slice(5, 7)) / 3);
     const A = accueil(dossier, annee, trimestre, jour);
-    const { C } = checks(dossier, annee, jour);
+    const C = seule ? pointsBis(lu.dossier, annee) : checks(dossier, annee, jour).C;
     const etat: EtatClient = {
       annee,
       tva: { titre: A.titre, montant: A.tva, echeance: A.echeance },

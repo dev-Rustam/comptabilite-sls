@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { type Droits, factureLisiblePdf, fichiersVisibles, lireFactureXml } from '@compta/engine';
+import { type Droits, factureLisiblePdf, lireFactureXml } from '@compta/engine';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { Configuration } from '../config/configuration';
 import { introuvable, invalide } from '../commun/erreurs';
@@ -117,10 +117,9 @@ export class FichiersService implements OnModuleInit {
     compte: Compte,
     droits: Droits | null,
   ): Promise<void> {
-    if (!droits || f.deposePar === compte.identifiant) return;
-    const { dossier } = await this.dossiers.lire(f.societeId);
-    if (!fichiersVisibles(dossier, droits).has(f.id))
-      throw introuvable(MESSAGES_FICHIERS.introuvable);
+    if (f.deposePar === compte.identifiant) return;
+    const ouverts = await this.dossiers.fichiersOuverts(f.societeId, droits, compte.situation);
+    if (ouverts && !ouverts.has(f.id)) throw introuvable(MESSAGES_FICHIERS.introuvable);
   }
 
   /**
@@ -128,7 +127,7 @@ export class FichiersService implements OnModuleInit {
    * le fichier soit bien celui de la société est vérifié plus loin, pour tout le monde.
    */
   async exiger(societeId: string, id: string, compte: Compte): Promise<void> {
-    if (!droitsSur(compte, societeId)) return;
+    if (!droitsSur(compte, societeId) && compte.situation !== 'seule') return;
     if ((await this.societeDe(id, compte)) !== societeId)
       throw introuvable(MESSAGES_FICHIERS.introuvable);
   }

@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Collection } from '@compta/engine';
 import { type Fiche, type Json, ValeurRefusee, egal, nettoyer } from '../dossier/champs';
 import { ID_FICHE } from '../dossier/dossier.service';
-import { COLLECTIONS } from '../dossier/tables';
+import { COLLECTIONS_V1, type CollectionV1 } from '../dossier/tables';
 import { ID_FICHIER } from '../fichiers/signatures';
 
 /**
@@ -47,7 +46,7 @@ export interface SocieteV1 {
   /** Nom donné à la création, avant que la fiche soit remplie. */
   nomProvisoire: string | null;
   /** Les douze listes : identifiant → fiche. */
-  listes: Record<Collection, Record<string, Fiche>>;
+  listes: Record<CollectionV1, Record<string, Fiche>>;
   reglages: Partial<Record<ReglageV1, Fiche>>;
   /** État de la synchronisation Qonto (`config/qonto`), écrit par le serveur de la v1. */
   qonto: Fiche | null;
@@ -124,9 +123,9 @@ function lireJson(chemin: string, nom: string): { valeur: unknown; empreinte: st
   }
 }
 
-function listesVides(): Record<Collection, Record<string, Fiche>> {
-  return Object.fromEntries(COLLECTIONS.map((c) => [c, {}])) as Record<
-    Collection,
+function listesVides(): Record<CollectionV1, Record<string, Fiche>> {
+  return Object.fromEntries(COLLECTIONS_V1.map((c) => [c, {}])) as Record<
+    CollectionV1,
     Record<string, Fiche>
   >;
 }
@@ -189,7 +188,7 @@ function lireSociete(
     }
   };
 
-  for (const collection of COLLECTIONS) {
+  for (const collection of COLLECTIONS_V1) {
     const liste = reste[collection];
     delete reste[collection];
     if (liste === undefined) continue;

@@ -19,11 +19,11 @@ const RELUES = new Set<string>();
  *   relus une fois avec la lecture actuelle (`autoReread`) — ici par le serveur.
  *
  * Rien ne se passe pour un compte en lecture seule, ni pendant « Voir comme », ni pour un client dont le comptable a choisi les
- * onglets : c'est le comptable qui range.
+ * onglets : c'est le comptable qui range. Un comptable en « Situation seule » n'a pas ces listes.
  */
 export function useAutomatismes(): void {
   const { societeId, moi, droits, d, pret, enregistrer } = useDossier();
-  const range = pret && !moi.lecture && !moi.regarde && !droits;
+  const range = pret && !moi.lecture && !moi.regarde && !droits && moi.situation !== 'seule';
   const dire = useMessage();
   const occupe = useRef(false);
 

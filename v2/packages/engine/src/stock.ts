@@ -65,6 +65,8 @@ export function entreesAchat(a: Achat, existe: (pid: string) => boolean): Entree
 
 /** Le stock de chaque produit jusqu'à la date `upTo` incluse. */
 export function stockAt(d: Dossier, upTo: string): Record<string, LigneStock> {
+  // une situation n'a ni achat ni facture : ses produits sont ceux du dossier d'origine
+  if (d.bis) return stockAt(d.bis.origine, upTo);
   const M: Record<string, LigneStock> = {};
   d.produits.forEach((p) => {
     M[p.id] = {
@@ -119,7 +121,7 @@ export function stockAt(d: Dossier, upTo: string): Record<string, LigneStock> {
 
 /** Valeur totale du stock à une date. */
 export const stockValue = (d: Dossier, date: string): number =>
-  r2(Object.values(stockAt(d, date)).reduce((s, m) => s + m.val, 0));
+  d.bis?.stocks[date] ?? r2(Object.values(stockAt(d, date)).reduce((s, m) => s + m.val, 0));
 
 // ───────────── Écran Stock ─────────────
 

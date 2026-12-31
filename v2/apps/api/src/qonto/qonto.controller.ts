@@ -1,6 +1,12 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { CompteConnecte, Contexte, PeutFaire, PeutVoir } from '../commun/decorateurs';
+import {
+  AussiSituationSeule,
+  CompteConnecte,
+  Contexte,
+  PeutFaire,
+  PeutVoir,
+} from '../commun/decorateurs';
 import { ErreurApi } from '../commun/erreurs';
 import type { Compte, ContexteRequete } from '../commun/requete';
 import { valider } from '../commun/validation';
@@ -22,6 +28,7 @@ const schemaCle = z.object({
 });
 
 /** Connexion à Qonto d'une société : sa clé, où elle en est, et « Synchroniser maintenant ». */
+@AussiSituationSeule()
 @Controller('societes/:societeId/qonto')
 export class QontoController {
   /** Une synchronisation complète peut durer : la demande attend jusqu'à quatre minutes, la tâche continue ensuite. */

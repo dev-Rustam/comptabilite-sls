@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Dossier } from '@compta/engine';
-import { COLLECTIONS } from '../src/dossier/tables';
+import { COLLECTIONS_V1 } from '../src/dossier/tables';
 import { hotp, pasActuel } from '../src/securite/totp';
 
 /**
@@ -203,7 +203,7 @@ export class VisiteurV1 {
       // comme l'écran : un réglage jamais rempli n'est pas enregistré
       if (Object.keys(doc).length) await this.ecrire('config', nom, doc, societe);
     }
-    for (const liste of COLLECTIONS) {
+    for (const liste of COLLECTIONS_V1) {
       for (const fiche of d[liste] as { id: string }[]) {
         const { id, ...donnees } = fiche;
         await this.ecrire(liste, id, donnees, societe);

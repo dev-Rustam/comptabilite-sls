@@ -14,7 +14,7 @@ import {
   relations,
 } from '../dossier/champs';
 import { type Client, type DossierService, table } from '../dossier/dossier.service';
-import { COLLECTIONS, LISTES, REGLAGES } from '../dossier/tables';
+import { COLLECTIONS_V1, LISTES, REGLAGES } from '../dossier/tables';
 import { ID_FICHIER } from '../fichiers/signatures';
 import { versDecimal } from '../prisma/decimal';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -780,7 +780,7 @@ export class Reprise {
 
   /** Aucune fiche dans aucune liste de la société. */
   private async vide(client: Client, societeId: string): Promise<boolean> {
-    for (const collection of COLLECTIONS) {
+    for (const collection of COLLECTIONS_V1) {
       const lignes = await table(client, LISTES[collection].modele).findMany({
         where: { societeId },
         take: 1,
@@ -892,7 +892,7 @@ export class Reprise {
     if (p.versionV2 == null) await tx.societe.create({ data: { ...fiche, id: societeId } });
     else await this.verrouiller(tx, p, fiche);
 
-    for (const collection of COLLECTIONS) {
+    for (const collection of COLLECTIONS_V1) {
       const { modele, forme: f } = LISTES[collection];
       const t = table(tx, modele);
       if (p.versionV2 != null) await t.deleteMany({ where: { societeId } });
@@ -1261,7 +1261,7 @@ export class Reprise {
     const ecarts: string[] = [];
     let fiches = 0;
     let identiques = 0;
-    for (const collection of COLLECTIONS) {
+    for (const collection of COLLECTIONS_V1) {
       const voulues = attendu[collection] as { id: string }[];
       const relues = new Map((dossier[collection] as { id: string }[]).map((f) => [f.id, f]));
       const differentes: string[] = [];

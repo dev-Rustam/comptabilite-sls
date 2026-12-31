@@ -27,9 +27,8 @@ import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/input';
 import { Champ } from '@/components/ui/label';
 import { LigneTotal, Table, Td, Th } from '@/components/ui/table';
-import { useDossier } from '@/lib/client/dossier';
+import { useAdresseLiasse, useDossier } from '@/lib/client/dossier';
 import { useTelechargement } from '@/lib/client/telechargement';
-import { adressePage } from '@/lib/types';
 
 /** Le bilan d'ouverture : les chiffres au 1er janvier du premier exercice suivi (`ouvForm` de la v1). */
 function BilanOuverture({ fermer }: { fermer: () => void }) {
@@ -175,7 +174,8 @@ export function Plaquette({ fermer }: { fermer: () => void }) {
 
 /** Le bilan au 31 décembre, puis les sept tableaux de la liasse fiscale. */
 export function BilanEtLiasse({ plaquette }: { plaquette: () => void }) {
-  const { d, y, societeId } = useDossier();
+  const { d, y, bis } = useDossier();
+  const liasse = useAdresseLiasse();
   const telecharger = useTelechargement();
   const [ouverture, setOuverture] = useState(false);
   const E = useMemo(() => ecranBilan(d, y), [d, y]);
@@ -295,9 +295,7 @@ export function BilanEtLiasse({ plaquette }: { plaquette: () => void }) {
         <p className={F.remplis === F.total ? 'aide' : 'aide alerte'} data-testid="etat-fiscal">
           {F.phrase}
           {F.remplis < F.total && ' pour le bilan et la liasse'}.{' '}
-          <Link href={adressePage(societeId, 'societe', 'bilan-liasse')}>
-            {F.remplis < F.total ? 'Compléter' : 'Voir'}
-          </Link>
+          <Link href={liasse()}>{F.remplis < F.total ? 'Compléter' : 'Voir'}</Link>
         </p>
         {tableaux.map((t) => (
           <details
@@ -315,8 +313,8 @@ export function BilanEtLiasse({ plaquette }: { plaquette: () => void }) {
         ))}
         <p className="note">
           Pour corriger une case ou voir d&apos;où vient un montant :{' '}
-          <Link href={adressePage(societeId, 'societe', 'bilan-liasse', 'tableaux')}>
-            ouvre la liasse dans Société
+          <Link href={liasse('tableaux')}>
+            {bis ? 'ouvre Bilan et liasse' : 'ouvre la liasse dans Société'}
           </Link>
           .
         </p>

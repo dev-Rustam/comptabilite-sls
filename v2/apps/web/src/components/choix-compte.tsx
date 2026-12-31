@@ -60,6 +60,7 @@ export function ChoixCompte({
   exemple = messagesBanque.chercher,
   propose = false,
   filtre,
+  entreeEnvoie = false,
   className,
 }: {
   valeur: string;
@@ -74,6 +75,8 @@ export function ChoixCompte({
   propose?: boolean;
   /** Seuls les comptes dont le numéro correspond sont proposés (« 6… » pour un achat). */
   filtre?: RegExp;
+  /** Dans une saisie rapide : avec un compte reconnu, Entrée envoie le formulaire. */
+  entreeEnvoie?: boolean;
   className?: string;
 }) {
   const [ouvert, setOuvert] = useState(false);
@@ -148,6 +151,8 @@ export function ChoixCompte({
               if (choisi) {
                 e.preventDefault();
                 prendre(choisi);
+              } else if (pickVal(valeur) && entreeEnvoie) {
+                setOuvert(false);
               } else if (pickVal(valeur)) {
                 e.preventDefault();
                 prendre(valeur);

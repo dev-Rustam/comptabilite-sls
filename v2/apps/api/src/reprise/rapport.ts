@@ -1,5 +1,5 @@
 import { frDate, montantPdf } from '@compta/engine';
-import { COLLECTIONS } from '../dossier/tables';
+import { COLLECTIONS_V1 } from '../dossier/tables';
 import { GARDE_JOURNAL_MOIS } from '../securite/journal.service';
 import type { Comptage, Totaux, TotauxAnnee } from './controle';
 import type { Rapport, RapportSociete } from './reprise';
@@ -93,7 +93,7 @@ function elements(s: RapportSociete): string[] {
       b === undefined ? [nom, String(a)] : [nom, String(a), String(b), a === b ? OK : KO],
     );
   };
-  for (const cle of [...COLLECTIONS, 'reglages'] as const) {
+  for (const cle of [...COLLECTIONS_V1, 'reglages'] as const) {
     ligne(NOMS[cle], s.avant.comptage[cle], apres?.comptage[cle]);
   }
   ligne('Fichiers déposés', s.avant.fichiers, apres?.fichiers);

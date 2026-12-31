@@ -114,6 +114,17 @@ export class ExportsService {
     };
   }
 
+  /** Des lignes quelconques (la première porte les titres), en PDF. */
+  lignesPdf(
+    d: Dossier,
+    titre: string,
+    lignes: Case[][],
+    aujourdhui: string,
+    nom: string,
+  ): Telechargement {
+    return { ...fichierPdf(rowsPdf(nouveauPdf, d, titre, lignes, aujourdhui)), nom };
+  }
+
   /** Les lignes d'un tableau exportable (la première porte les titres). */
   tableau(
     d: Dossier,

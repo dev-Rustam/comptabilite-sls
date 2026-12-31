@@ -72,7 +72,8 @@ describe('constantes et fonctions de base : v2 identique à la v1', () => {
   it('listes fixes', () => {
     expect(MOIS).toEqual(v1.lire('MOIS'));
     expect(TYPES).toEqual(v1.lire('TYPES'));
-    expect(JLIB).toEqual(v1.lire('JLIB'));
+    // la v2 ajoute le journal de caisse (onglet Situation), les autres sont ceux de la v1
+    expect(JLIB).toEqual({ ...v1.lire<Record<string, string>>('JLIB'), CA: 'Caisse' });
     expect(IMMO_CPT).toEqual(v1.lire('IMMO_CPT'));
     expect(
       Object.fromEntries(Object.entries(OD_T).map(([k, t]) => [k, [t.l, t.aide, !!t.provision]])),

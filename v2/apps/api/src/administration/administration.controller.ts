@@ -1,4 +1,4 @@
-import { type Droits, GESTES_AIDE, lireDroitsAide } from '@compta/engine';
+import { type Droits, GESTES_AIDE, MODES_SITUATION, lireDroitsAide } from '@compta/engine';
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { AutorisationsService, schemaDroits } from '../cabinet/autorisations.service';
@@ -28,6 +28,7 @@ const schemaRecherche = z.object({
 });
 const schemaComptable = z.object({ compte: z.string().max(60).nullable() });
 const schemaBlocage = z.object({ bloque: z.boolean() });
+const schemaSituation = z.object({ mode: z.enum(MODES_SITUATION).nullable() });
 const schemaAutorisations = z.object({ droits: schemaDroits.nullable() });
 const schemaInvitation = z.object({ nom: z.string().max(2000).default('') });
 /** Chaque geste se dit oui ou non : ce qui manque ou s'écrit autrement est refusé. */
@@ -84,6 +85,23 @@ export class AdministrationController {
     @Contexte() origine: ContexteRequete,
   ): Promise<{ ok: true }> {
     await this.administration.bloquer(id, valider(schemaBlocage, corps).bloque, compte, origine);
+    return { ok: true };
+  }
+
+  /** L'onglet Situation d'un comptable, pour tous ses dossiers : en plus, seul, ou fermé (`null`). */
+  @Put('comptes/:id/situation')
+  async ouvrirSituation(
+    @Param('id') id: string,
+    @Body() corps: unknown,
+    @CompteConnecte() compte: Compte,
+    @Contexte() origine: ContexteRequete,
+  ): Promise<{ ok: true }> {
+    await this.administration.ouvrirSituation(
+      id,
+      valider(schemaSituation, corps).mode,
+      compte,
+      origine,
+    );
     return { ok: true };
   }
 

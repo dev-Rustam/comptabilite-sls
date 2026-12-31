@@ -15,7 +15,7 @@ import { cmp, eur } from './texte';
 import { buyT, invT } from './totaux';
 import { NOM_TRAJET, estTrajet, sansJustificatif } from './trajets';
 import { tvaRows } from './tva';
-import type { Dossier } from './types';
+import type { Dossier, MarqueBis } from './types';
 
 /** Une case d'un tableau exporté. Un nombre est écrit avec 2 décimales. */
 export type Case = string | number | null | undefined;
@@ -294,6 +294,12 @@ export function exportTableau(d: Dossier, x: TypeExport, y: number, q: number): 
       );
     case 'stock': {
       const M = stockAt(d, y + '-12-31');
+      const compte = d.bis?.stocks[y + '-12-31'];
+      if (compte !== undefined)
+        return ok('stock-' + y + '-12-31.csv', [
+          ['Référence', 'Produit', 'Quantité', 'Coût moyen unitaire', 'Valeur'],
+          ['', 'Stock compté à la main', '', '', compte],
+        ]);
       return ok(
         'stock-' + y + '-12-31.csv',
         [['Référence', 'Produit', 'Quantité', 'Coût moyen unitaire', 'Valeur'] as Case[]].concat(
@@ -307,7 +313,7 @@ export function exportTableau(d: Dossier, x: TypeExport, y: number, q: number): 
         [
           ['N°', 'Date', 'Client', 'N° TVA client', 'HT', 'TVA', 'TTC', 'Payée le'] as Case[],
         ].concat(
-          d.factures
+          (d.bis?.ventes ?? d.factures)
             .filter((f) => periode(f.date))
             .map((f) => {
               const t = invT(f);
@@ -341,7 +347,7 @@ export function exportTableau(d: Dossier, x: TypeExport, y: number, q: number): 
             'Justificatif',
           ] as Case[],
         ].concat(
-          d.achats
+          (d.bis?.achats ?? d.achats)
             .filter((a) => periode(a.date))
             .map((a) => {
               const t = buyT(a);
@@ -393,7 +399,49 @@ export interface AvantEnvoi {
   points: { texte: string; alerte?: string; suite?: string }[];
 }
 
+const periodeChoisie = (y: number, q: number): string =>
+  'Période choisie : ' +
+  perLab(y, q) +
+  ". Change-la en haut de l'écran (un trimestre ou l'année complète).";
+
+/** La même liste pour une situation : ce qui reste à valider dans Banque bis. */
+function avantEnvoiBis(d: Dossier, bis: MarqueBis, y: number, q: number): AvantEnvoi {
+  const L = d.banque.filter((b) => inQ(b.date, y, q)).flatMap((b) => bis.lignes[b.id] ?? []);
+  const compter = (f: (l: (typeof L)[number]) => boolean): number => L.filter(f).length;
+  const pl = (n: number): string => (n > 1 ? 's' : '');
+  const reste = compter((l) => l.etat !== 'validee');
+  const inconnues = compter((l) => l.etat === 'inconnu');
+  const manquants = compter((l) => l.piece === 'MANQUANT');
+  const paies = d.paie.filter((x) => x.mois && inQ(x.mois + '-01', y, q)).length;
+  const fin = y + '-12-31';
+  return {
+    periode: periodeChoisie(y, q),
+    points: [
+      reste
+        ? {
+            texte: `${L.length} ligne${pl(L.length)} dans Banque bis · `,
+            alerte: `${reste} à valider`,
+            suite: ' (comptée' + pl(reste) + ' avec la proposition du logiciel)',
+          }
+        : { texte: `${L.length} ligne${pl(L.length)} dans Banque bis · toutes validées` },
+      ...(inconnues
+        ? [{ texte: '', alerte: `${inconnues} sans compte`, suite: " (en compte d'attente 471)" }]
+        : []),
+      manquants
+        ? { texte: '', alerte: `${manquants} papier${pl(manquants)} manquant${pl(manquants)}` }
+        : { texte: 'Aucun papier noté manquant' },
+      { texte: `${paies} bulletin(s) de paie ${q ? 'ce trimestre' : 'cette année'}` },
+      {
+        texte: `Stock au 31 décembre ${y} : ${eur(stockValue(d, fin))}${
+          bis.stocks[fin] === undefined ? '' : ' (compté à la main)'
+        }`,
+      },
+    ],
+  };
+}
+
 export function avantEnvoi(d: Dossier, y: number, q: number): AvantEnvoi {
+  if (d.bis) return avantEnvoiBis(d, d.bis, y, q);
   const fi = d.factures.filter((f) => inQ(f.date, y, q)).length;
   const ba = d.achats.filter((a) => inQ(a.date, y, q));
   const bk = d.banque.filter((b) => inQ(b.date, y, q));
@@ -401,10 +449,7 @@ export function avantEnvoi(d: Dossier, y: number, q: number): AvantEnvoi {
   const nr = bk.filter((b) => !b.lien).length;
   const pl = (n: number): string => (n > 1 ? 's' : '');
   return {
-    periode:
-      'Période choisie : ' +
-      perLab(y, q) +
-      ". Change-la en haut de l'écran (un trimestre ou l'année complète).",
+    periode: periodeChoisie(y, q),
     points: [
       { texte: `${fi} facture${pl(fi)} de vente` },
       sj

@@ -1,4 +1,4 @@
-import type { DroitsAide } from '@compta/engine';
+import type { DroitsAide, ModeSituation } from '@compta/engine';
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import {
   AussiAide,
@@ -39,6 +39,8 @@ export interface Moi {
   societes: ResumeSociete[];
   /** Équipe du super administrateur : les gestes qui lui sont confiés. */
   aide?: DroitsAide;
+  /** L'onglet Situation : en plus des autres (`plus`) ou seul (`seule`) ; absent : fermé. */
+  situation?: ModeSituation;
   /** Le code à la connexion est obligatoire, et reste à installer : rien d'autre ne s'ouvre. */
   codeAFaire?: true;
   /** « Voir comme » : cet écran est regardé par quelqu'un d'autre, en lecture seule. */
@@ -135,6 +137,7 @@ export class CompteController {
       lecture: compte.lecture,
       societes: compte.codeAFaire ? [] : await this.societes.visibles(compte),
       ...(compte.aide ? { aide: compte.aide } : {}),
+      ...(compte.situation ? { situation: compte.situation } : {}),
       ...(compte.codeAFaire ? { codeAFaire: true } : {}),
       ...(compte.regardePar
         ? { regarde: { id: compte.id, par: compte.regardePar.identifiant } }

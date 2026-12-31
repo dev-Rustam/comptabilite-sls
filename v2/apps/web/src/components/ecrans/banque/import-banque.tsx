@@ -2,6 +2,7 @@
 
 import {
   type EtatQonto,
+  type Modification,
   type OperationLue,
   type OperationPdf,
   QONTO_INJOIGNABLE,
@@ -31,37 +32,46 @@ import { cn } from '@/lib/utils';
 /** Nombre de lignes envoyées d'un coup pendant un import. */
 const LOT = 200;
 
-/** Import d'opérations bancaires : sans doublon, par lots, avec l'avancement. */
-export function useImportBanque(): (lignes: readonly OperationLue[]) => Promise<void> {
-  const { d, enregistrer, recharger } = useDossier();
+/** Enregistre beaucoup de lignes d'un coup : par lots, avec l'avancement, un seul envoi à la fois. */
+export function useLots(): (
+  modifications: readonly Modification[],
+) => Promise<{ faites: number; interrompu: boolean } | null> {
+  const { enregistrer, recharger } = useDossier();
   const dire = useMessage();
   const enCours = useRef(false);
-  return async (lignes) => {
+  return async (modifications) => {
     if (enCours.current) {
       dire(messagesImport.dejaEnCours);
-      return;
+      return null;
     }
     enCours.current = true;
     try {
-      const { nouvelles, doublons } = importLines(d, lignes);
       let faites = 0;
       let interrompu = false;
-      for (let i = 0; i < nouvelles.length && !interrompu; i += LOT) {
-        const lot = nouvelles.slice(i, i + LOT);
-        const ok = await enregistrer(
-          lot.map((l) => remplacer('banque', l.id, l.donnees)),
-          true,
-        );
-        if (ok) faites += lot.length;
+      for (let i = 0; i < modifications.length && !interrompu; i += LOT) {
+        const lot = modifications.slice(i, i + LOT);
+        if (await enregistrer(lot, true)) faites += lot.length;
         else interrompu = true;
-        if (nouvelles.length > LOT && !interrompu)
-          dire(messagesImport.enCours(faites, nouvelles.length));
+        if (modifications.length > LOT && !interrompu)
+          dire(messagesImport.enCours(faites, modifications.length));
       }
       await recharger();
-      dire(messagesImport.fin(faites, doublons, interrompu));
+      return { faites, interrompu };
     } finally {
       enCours.current = false;
     }
+  };
+}
+
+/** Import d'opérations bancaires dans Banque, sans doublon. */
+export function useImportBanque(): (lignes: readonly OperationLue[]) => Promise<void> {
+  const { d } = useDossier();
+  const dire = useMessage();
+  const envoyer = useLots();
+  return async (lignes) => {
+    const { nouvelles, doublons } = importLines(d, lignes);
+    const r = await envoyer(nouvelles.map((l) => remplacer('banque', l.id, l.donnees)));
+    if (r) dire(messagesImport.fin(r.faites, doublons, r.interrompu));
   };
 }
 

@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { ONGLETS } from '../src/lib/types';
+import { ongletsDuCompte } from '../src/lib/types';
 import { ENTREPRISE_INVENTEE, connaitre } from './outils/annuaire';
 import { type PartieVisite, ecrireIndex, photographier, viderCaptures } from './outils/captures';
 import {
@@ -71,6 +71,7 @@ const PAGES: Readonly<Record<string, readonly string[]>> = {
     'Facturation',
     'Utilisateurs et sécurité',
   ],
+  Situation: ['Banque bis', 'Comptabilité bis'],
 };
 
 /**
@@ -108,6 +109,14 @@ const BLOCS: Readonly<Record<string, readonly string[]>> = {
   TVA: ['tableau-tva', 'ca3'],
   Résultat: ['resultat-montant', 'compte-resultat', 'tresorerie'],
   Comptabilité: ['telecharger', 'bilan-actif', 'liasse-a', 'liasse-b', 'liste-balance'],
+  'Situation · Banque bis': ['saisie', 'liste-banque-bis', 'passage'],
+  'Situation · Comptabilité bis': [
+    'telecharger',
+    'tva-bis',
+    'stock-compte',
+    'bilan-actif',
+    'liasse-a',
+  ],
   'Société · Infos': ['convention-trouvee'],
   'Société · Bilan et liasse': ['avancement', 'depot-statuts', 'depot-depart', 'questions'],
   'Société · Comptes bancaires': [],
@@ -150,6 +159,11 @@ const FENETRES: readonly (readonly [
     'Comptabilité',
     '',
     ['Ajouter une immobilisation', 'Ajouter une écriture', "Bilan d'ouverture", 'Plaquette banque'],
+  ],
+  [
+    'Situation',
+    'Banque bis',
+    ['Répartir sur plusieurs comptes', 'Ventiler', 'Passer au dossier complet'],
   ],
   // (la double authentification de l'administrateur n'est pas touchée)
   ['Société', 'Utilisateurs et sécurité', ['Changer mon mot de passe', 'Journal des connexions']],
@@ -366,7 +380,7 @@ async function preparer(page: Page): Promise<void> {
 
 /** Passe par tous les onglets et toutes leurs parties, et garde une capture de chacun. */
 async function parcourir(page: Page, dossier: PartieVisite, telephone: boolean): Promise<void> {
-  for (const [rang, [, onglet]] of ONGLETS.entries()) {
+  for (const [rang, [, onglet]] of ongletsDuCompte(null, 'superadmin', 'plus').entries()) {
     await ouvrirOnglet(page, onglet);
     const parties = PAGES[onglet] ?? PARTIES[onglet]?.[1] ?? [''];
     for (const partie of parties) {
