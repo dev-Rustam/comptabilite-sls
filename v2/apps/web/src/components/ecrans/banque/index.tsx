@@ -24,6 +24,7 @@ import { adressePage } from '@/lib/types';
 import { ConnexionQonto } from './import-banque';
 import { DetailOperation } from './operation';
 import { ImporterReleve, Transactions } from './transactions';
+import { ReglageCarburant } from './tva-recuperee';
 
 const MOIS = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
@@ -151,6 +152,7 @@ function Regles() {
           Les propositions viennent déjà de tes classements précédents ; une règle passe avant.
         </Vide>
       )}
+      <ReglageCarburant />
     </>
   );
 }

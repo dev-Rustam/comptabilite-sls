@@ -18,6 +18,7 @@ import { EditeurVentilation } from '@/components/boite/ventilation';
 import { Fenetre } from '@/components/ui/dialog';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
+import { TvaRecuperee } from './tva-recuperee';
 
 /** Répartir une opération bancaire sur un ou plusieurs comptes, avec la TVA de chaque part. */
 export function VentilationBanque({ b }: { b: LigneBanque }) {
@@ -43,6 +44,7 @@ export function VentilationBanque({ b }: { b: LigneBanque }) {
       {depense && !factureBanque(d, b) && (
         <p className="aide alerte mt-2">{messagesVentilationBanque.sansFacture}</p>
       )}
+      <TvaRecuperee b={b} />
     </>
   );
 }

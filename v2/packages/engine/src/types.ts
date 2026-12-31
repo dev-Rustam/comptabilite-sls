@@ -654,6 +654,8 @@ export interface ConfigSociete {
   matricule?: string;
   /** Règles de classement écrites dans Banque (v2). */
   regles?: RegleBanque[];
+  /** 100 si les véhicules sont des utilitaires : la TVA du carburant se récupère en entier (v2). */
+  tvaCarburant?: Nombre;
   /** Dépenses passées de rouge à orange, ou l'inverse, dans le camembert de l'accueil (v2). */
   couleurs?: Record<string, string>;
   /** Prévoyance de la convention : [part salarié, part employeur] en % du brut. */

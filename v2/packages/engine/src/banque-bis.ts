@@ -13,8 +13,15 @@ import { num, r2, type Nombre } from './nombres';
 import { canonAcc, compteDe, suggest } from './plan-comptable';
 import { cmp, eur, normTxt } from './texte';
 import { buyT, invT } from './totaux';
-import { bankTva, compteVente, pieceTva, ventilationBanque } from './tva';
-import { RECUPS, TAUX_BIS, type RecupBis, tvaParNom, tvaEnseigne } from './tva-proposee';
+import { compteVente, pieceTva, recuperationBanque, utilitaires, ventilationBanque } from './tva';
+import {
+  RECUPS,
+  TAUX_BIS,
+  type RecupBis,
+  tvaEnseigne,
+  tvaParNom,
+  tvaRecuperee,
+} from './tva-proposee';
 import type {
   Dossier,
   EtatBis,
@@ -92,8 +99,7 @@ export function partBis(p: PartSaisie): PartBis {
   const commun = { compte: p.compte, libelle: p.libelle, taux: p.taux };
   if (p.recup === 'auto') return { ...commun, ht: p.ttc, tva: 0, auto: p.tva };
   // une vente collecte toute sa TVA
-  const tva =
-    p.recup === 'oui' || compteVente(p.compte) ? p.tva : p.recup === '80' ? r2(p.tva * 0.8) : 0;
+  const tva = compteVente(p.compte) ? p.tva : tvaRecuperee(p.tva, p.recup);
   return { ...commun, ht: r2(p.ttc - tva), tva, auto: 0 };
 }
 
@@ -216,6 +222,8 @@ export interface MemoireBis {
   enseignes: ReadonlyMap<string, LigneBis>;
   vente: LigneBis | undefined;
   regles: readonly RegleBanque[];
+  /** Les véhicules sont des utilitaires : la TVA du carburant se récupère en entier. */
+  utilitaires: boolean;
   /** Les années qui ont des bulletins de paie : leurs salaires sont déjà des charges. */
   paies: ReadonlySet<string>;
 }
@@ -236,6 +244,7 @@ export function memoireBis(d: Dossier): MemoireBis {
     enseignes,
     vente,
     regles: d.cfg.regles ?? [],
+    utilitaires: utilitaires(d.cfg),
     paies: new Set(d.paie.flatMap((p) => (p.mois ? [p.mois.slice(0, 4)] : []))),
   };
 }
@@ -328,7 +337,7 @@ export function proposerBis(l: LigneBis, M: MemoireBis): PropositionBis {
       raison: 'aucun bulletin de paie dans le dossier : la charge est comptée quand elle est payée',
     };
   }
-  const T = tvaEnseigne(libelle, compte);
+  const T = tvaEnseigne(libelle, compte, M.utilitaires);
   const rembourse = m > 0 && /^[26]/.test(compte);
   return {
     parts: seule(m, compte, T.taux, T.recup),
@@ -345,7 +354,7 @@ export function lireBis(l: LigneBis, M: MemoireBis): PropositionBis {
     if (l.validee) return { parts, etat: 'validee', raison: '' };
     if (l.origine !== 'banque') return { parts, etat: 'sur', raison: 'TVA de la facture' };
     // seul le compte vient de Banque : la TVA est celle que le logiciel propose
-    const T = tvaEnseigne(l.libelle ?? '', parts[0]?.compte ?? '');
+    const T = tvaEnseigne(l.libelle ?? '', parts[0]?.compte ?? '', M.utilitaires);
     return { parts, etat: T.sur ? 'sur' : 'verifier', raison: 'classée dans Banque · ' + T.note };
   }
   return proposerBis(l, M);
@@ -638,11 +647,12 @@ function classementRepris(d: Dossier, b: LigneBanque): Repris {
     if (V) return pour(V.map((v) => part(v.compte, v.ht, v.tva)));
     const compte = compteDe(lien.id);
     if (!compte || compte === '471') return {};
-    const T = tvaEnseigne(b.libelle ?? '', compte);
+    const T = tvaEnseigne(b.libelle ?? '', compte, utilitaires(d.cfg));
     // la vraie TVA quand la facture est dans le dossier, sinon la proposition ; et ce qu'on en récupère
-    const lue = m < 0 ? bankTva(d, b) || pieceTva(d, b) : 0;
+    const R = recuperationBanque(d, b);
+    const lue = m < 0 ? R.lue || pieceTva(d, b) : 0;
     if (!lue) return pour(seule(m, compte, T.taux, T.recup), 'banque');
-    const recup = T.recup === 'auto' ? 'oui' : T.recup;
+    const recup = R.recup !== 'oui' ? R.recup : T.recup === 'auto' ? 'oui' : T.recup;
     return pour([part(compte, total - lue, lue, recup)], recup === 'oui' ? 'facture' : 'banque');
   }
   return {};

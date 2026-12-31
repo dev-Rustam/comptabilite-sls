@@ -137,6 +137,16 @@ Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
     pouvait lui être rattachée, et sa TVA était annoncée « à déduire ». La v2 le reconnaît et le
     compte en moins. Sans avoir, les nombres sont ceux de la v1, au centime près. La consigne de
     lecture par l'IA a une phrase de plus, pour qu'elle distingue un avoir d'une facture.
+16. **TVA d'un paiement qui ne se récupère pas en entier** : avec sa facture, la v1 déduisait toute la TVA
+    d'un billet de train, d'une nuit d'hôtel ou d'un plein. La v2 ne déduit rien sur le transport de
+    personnes et l'hébergement, et 80 % sur le carburant (100 % si la société règle ses véhicules sur
+    « utilitaires » dans Banque › Règles) ; le reste va dans la charge. Les sources sont en tête de
+    `tva-proposee.ts`. La TVA tapée dans « Ventiler » passe avant la règle. Un test vérifie que c'est le
+    seul écart avec la v1 : elle donne les mêmes nombres avec des factures qui ne portent que la part
+    permise.
+17. **Deux catégories du même compte** (« Voyages et déplacements » et « Péages et parking », « Électricité
+    et énergie » et « Carburant ») : la v2 garde celle qui est choisie, la v1 enregistrait toujours la
+    même. Le compte ne change pas.
 
 ## L'API (`apps/api`)
 
@@ -353,9 +363,12 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
   écritures comptables, une note et l'historique (qui a fait quoi, et quand).
 - **La ventilation est remplie d'avance** avec le compte déjà choisi, ou celui que le moteur
   propose. Une ventilation dont le total ne tombe pas juste est refusée, par l'écran et par l'API.
-  Tant qu'on ne ventile rien, **tous les calculs restent ceux de la v1, au centime près**.
+  Tant qu'on ne ventile rien, **tous les calculs restent ceux de la v1, au centime près** (sauf les
+  différences voulues, listées dans « Le moteur comptable »).
 - **Les états** (à réviser, prêt, à valider, archivé) servent à s'organiser : ils ne changent
   aucun calcul. Un document archivé reste compté dans la comptabilité et dans la TVA.
+- **La TVA d'un paiement** : sur un train, un hôtel ou un plein, « Ventiler » montre la TVA de la facture, ce
+  qui en est déduit et pourquoi, avec « Tout récupérer » et « Suivre la règle » pour décider autrement.
 - **Banque** : les transactions se classent sur place, avec « Ventiler » sur chaque ligne ; les
   relevés sont résumés par mois ; une règle (« si le libellé contient… ») propose un compte.
 
@@ -1092,7 +1105,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `voir-comme`              | écran d'un client puis d'un comptable, enregistrement refusé, « Quitter », page restée ouverte, compte bloqué entre-temps ; une personne invitée dans l'équipe, un geste confié après l'autre, puis bloquée ; téléphone                                                                                                                                 |
 | `accueil`                 | montants cachés à l'arrivée, un seul bloc montré, camembert et ses montants, dépense qui change de couleur, mois d'avant, argent qui manque, téléphone                                                                                                                                                                                                  |
 | `support`                 | question avec capture depuis « Aide », réponse, « C'est réglé », messages reçus en direct des deux côtés et annoncés en bas à droite, liaison bloquée, réponse automatique, « Prendre la main », personne de l'équipe sans ce droit, « Voir comme » sans écrire, réglages, lien d'un mail avant la connexion, téléphone                                 |
-| `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque                                                                                                                                                                                                                        |
+| `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque ; plein à 80 %, train sans TVA, véhicules utilitaires, choix pour une seule opération                                                                                                                                  |
 | `situation`               | l'onglet ouvert par le super admin ; « en plus » : Banque reprise, validation par nom, ligne partagée entre deux taux, FEC et comptes annuels, passage au dossier complet, client qui ne voit rien ; « seule » : saisie au clavier, caisse, numéro déjà pris, papier manquant, document joint, ligne retirée et remise, stock compté, liasse, téléphone |
 | `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone                                                                                                                                                                                                         |
 

@@ -17,6 +17,7 @@ import {
   payT,
   pieceTva,
   plan,
+  r2,
   resultat,
   stockAt,
   stockValue,
@@ -26,11 +27,12 @@ import {
   tvaAttenteTxt,
   tvaMonth,
   tvaQ,
+  tvaRecuperee,
   type Dossier,
   type Immobilisation,
 } from '../../src';
 import { chargerV1, type V1 } from './charger';
-import { copieJson, hasard, jeu } from './jeux';
+import { copieJson, hasard, jeu, tvaDesVoyages } from './jeux';
 
 const ANNEES = [2025, 2026, 2027];
 const GRAINES = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -85,6 +87,32 @@ describe.each(GRAINES)('jeu d’essai n° %i : v2 identique à la v1', (graine) 
         );
       }
     }
+  });
+
+  // la v1 déduisait toute la TVA d'un billet de train, d'une nuit d'hôtel ou d'un plein. La v2 n'en
+  // déduit que la part permise : le reste doit donner la v1 avec des factures qui ne portent que cette part.
+  it('la TVA qui ne se récupère pas est le seul écart avec la v1', () => {
+    charger();
+    const avec = copieJson(jeu(graine, { tvaPerdue: true }));
+    const permise = tvaDesVoyages(avec, (tva, r) => tvaRecuperee(tva, r.recup));
+    const total = (x: Dossier): number =>
+      r2(ANNEES.reduce((s, y) => s + tvaQ(x, y, 0).ded, 0) + tvaAttente(x, 2026, 0).nl);
+    v1.definir(avec);
+    const deduiteV1 = r2(
+      ANNEES.reduce((s, y) => s + v1.appeler<{ ded: number }>('tvaQ', y, 0).ded, 0) +
+        v1.appeler<{ nl: number }>('tvaAttente', 2026, 0).nl,
+    );
+    // l'écart existe bien, et toujours dans le même sens (le jeu n° 3 n'a aucun de ces paiements)
+    if (graine === 3) expect(total(avec)).toBe(deduiteV1);
+    else expect(total(avec)).toBeLessThan(deduiteV1);
+    v1.definir(permise);
+    for (const y of ANNEES)
+      for (let q = 0; q <= 4; q++) {
+        expect(tvaQ(avec, y, q), `${y} T${q}`).toEqual(v1.appeler('tvaQ', y, q));
+        expect(tvaAttente(avec, y, q), `${y} T${q}`).toEqual(v1.appeler('tvaAttente', y, q));
+      }
+    expect(entries(avec, (x) => !!x)).toEqual(v1.lire('entries(d=>!!d)'));
+    v1.definir(d);
   });
 
   // la v1 prenait un avoir pour une facture : sa TVA était « à déduire », et une dépense

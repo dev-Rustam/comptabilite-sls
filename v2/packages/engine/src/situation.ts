@@ -22,6 +22,7 @@ import { num, r2, type Nombre } from './nombres';
 import { accLab, canonAcc } from './plan-comptable';
 import { cmp } from './texte';
 import { compteVente, tvaBis, ventilerBanque } from './tva';
+import { recuperation } from './tva-proposee';
 import {
   type Achat,
   type Dossier,
@@ -326,13 +327,19 @@ export function versBanque(d: Dossier): PassageBanque {
   const classer = (l: LigneBis, b: LigneBanque): object | null => {
     if (!l.validee) return null;
     const { parts } = lireBis(l, M);
-    const r = ventilerBanque(
-      d,
-      b,
-      parts.map(partBis).map(({ compte, libelle, ht, tva }) => ({ compte, libelle, ht, tva })),
-    );
+    const L = parts
+      .map(partBis)
+      .map(({ compte, libelle, ht, tva }) => ({ compte, libelle, ht, tva }));
+    const r = ventilerBanque(d, b, L);
     const premiere = r.ok ? r.modifications[0] : undefined;
-    return premiere?.op === 'modifier' ? premiere.donnees : null;
+    if (premiere?.op !== 'modifier') return null;
+    // une TVA refusée ici, que Banque ne peut pas deviner, reste refusée quand la facture arrive
+    const [p] = parts;
+    const refusee =
+      parts.length === 1 &&
+      p?.recup === 'non' &&
+      recuperation(l.libelle ?? '', canonAcc(p.compte), M.utilitaires).recup === 'oui';
+    return refusee ? { ...premiere.donnees, ventilation: L } : premiere.donnees;
   };
 
   const lignes = d.banqueBis
