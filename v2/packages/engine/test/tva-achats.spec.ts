@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAXIMUM_CABINET,
   type Achat,
   type Dossier,
+  type Droits,
   type LigneVentilee,
   type Piece,
   type ResultatSaisie,
@@ -22,13 +24,16 @@ import {
   enregistrerAchat,
   enregistrerNote,
   factureAchat,
+  lireDroits,
   montantsNote,
   noteDepuis,
   raccourciChoisi,
   recuperationAchat,
+  refusModification,
   reglerTvaCarburant,
   relierPaiementsPiece,
   suivreRegleTva,
+  totauxArticles,
   tvaMonth,
   ventilerAchat,
 } from '../src';
@@ -381,6 +386,32 @@ describe('changer de compte, ou d’avis', () => {
       [105, 5],
       [100, 10],
     ]);
+  });
+
+  it('un compte limité règle ses véhicules sans toucher aux achats qu’il ne peut pas écrire', () => {
+    const plein = (id: string, plus: Partial<Achat> = {}): Achat => ({
+      ...achat('Station Zed', { cat: 'carbu', ht: 102, tva: 8, tvaFacture: 10 }),
+      id,
+      ...plus,
+    });
+    const avance = { genre: 'salarie', id: 's1', nom: 'Camille Essai' } as const;
+    const d = dossier({ achats: [plein('achat'), plein('note', { avance })] });
+    const ecrits = (ouvert: Partial<Droits> | null): string[] => {
+      const droits = ouvert && lireDroits(ouvert, MAXIMUM_CABINET);
+      const r = reglerTvaCarburant(d, 100, droits);
+      if (!r.ok) return [r.message];
+      for (const m of r.modifications) expect(refusModification(droits, m)).toBeNull();
+      return r.modifications.map((m) => (m.op === 'regler' ? m.reglage : 'id' in m ? m.id : ''));
+    };
+    expect(ecrits(null)).toEqual(['societe', 'achat', 'note']);
+    expect(ecrits({ banque: 'faire', achats: 'faire' })).toEqual(['societe', 'achat', 'note']);
+    expect(ecrits({ banque: 'faire', achats: 'voir' })).toEqual(['societe']);
+    expect(ecrits({ banque: 'faire', bulletins: 'faire' })).toEqual(['societe', 'note']);
+  });
+
+  it('les articles se comparent au hors taxe de la facture, pas à la dépense comptée', () => {
+    const a = achat('Station Zed', { cat: 'carbu', ht: 102, tva: 8, tvaFacture: 10 });
+    expect(totauxArticles({ genre: 'achat', achat: a })).toEqual({ ht: 100, ttc: 110 });
   });
 
   it('le raccourci n’est retenu que s’il a été choisi en toutes lettres', () => {

@@ -29,7 +29,7 @@ export function TvaRecuperee({ b }: { b: LigneBanque }) {
 
 /** Voitures ou utilitaires : la part de TVA récupérée sur chaque plein. */
 export function ReglageCarburant() {
-  const { d, moi, valider } = useDossier();
+  const { d, moi, droits, valider } = useDossier();
   return (
     <Card className="mt-6">
       <CardTitle className="mt-0">TVA du carburant</CardTitle>
@@ -43,7 +43,9 @@ export function ReglageCarburant() {
         <Select
           value={utilitaires(d.cfg) ? '100' : '80'}
           disabled={moi.lecture}
-          onChange={(e) => void valider(reglerTvaCarburant(d, e.target.value === '100' ? 100 : 80))}
+          onChange={(e) =>
+            void valider(reglerTvaCarburant(d, e.target.value === '100' ? 100 : 80, droits))
+          }
         >
           <option value="80">Des voitures : 80 %</option>
           <option value="100">Des utilitaires : 100 %</option>

@@ -7,6 +7,7 @@
  * la main, ni un achat d'avant elle. `tvaFacture` retient la TVA écrite sur la facture, dès qu'elle
  * n'est pas déduite en entier ou qu'on a choisi de tout déduire malgré la règle.
  */
+import { refusModification, seulementNotesFrais, type Droits } from './droits';
 import { modifier, regler, type ResultatSaisie } from './modifications';
 import { num, r2 } from './nombres';
 import { CATS, RULES, canonAcc, compteDe } from './plan-comptable';
@@ -234,10 +235,18 @@ export function suivreRegleTva(d: Dossier): ResultatSaisie {
  * Règle la part de TVA récupérée sur le carburant : 80 % pour des voitures, 100 % pour des
  * utilitaires. Les achats et les notes de frais déjà enregistrés suivent, sauf ceux dont la TVA a
  * été choisie ; dans Banque, elle est calculée à chaque fois.
+ *
+ * @param droits les autorisations d'un compte limité : il ne touche qu'aux achats qu'il peut écrire
  */
-export function reglerTvaCarburant(d: Dossier, part: 80 | 100): ResultatSaisie {
+export function reglerTvaCarburant(
+  d: Dossier,
+  part: 80 | 100,
+  droits: Droits | null = null,
+): ResultatSaisie {
   const cfg: ConfigSociete = { ...d.cfg, tvaCarburant: part };
-  const modifications = d.achats.flatMap((a) => {
+  const ecrits =
+    droits && seulementNotesFrais(droits) ? d.achats.filter((a) => a.avance) : d.achats;
+  const modifications = ecrits.flatMap((a) => {
     const avant = recuperationAchat(d.cfg, a);
     const R = recuperationAchat(cfg, a);
     return avant.permise !== R.permise && avant.deduite === avant.permise
@@ -246,7 +255,10 @@ export function reglerTvaCarburant(d: Dossier, part: 80 | 100): ResultatSaisie {
   });
   return {
     ok: true,
-    modifications: [regler('societe', cfg), ...modifications],
+    modifications: [
+      regler('societe', cfg),
+      ...modifications.filter((m) => !refusModification(droits, m)),
+    ],
     message: `Carburant : ${part} % de la TVA récupérée`,
   };
 }
