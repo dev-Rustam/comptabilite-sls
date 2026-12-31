@@ -23,6 +23,7 @@ const NOMS: Readonly<Record<string, string>> = {
   totaux: 'totaux',
   ht: 'HT',
   tva: 'TVA',
+  tvaFacture: 'TVA',
   ttc: 'TTC',
   droits: 'droits de douane',
   base: 'base de TVA',
