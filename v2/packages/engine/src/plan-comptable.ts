@@ -84,6 +84,9 @@ export function pickVal(valeur: unknown): string {
   const v = String(valeur || '').trim();
   if (!v) return '';
   if (/^(inv|buy|other)\|/.test(v)) return v;
+  // « Voyages et déplacements (6251) » n'est pas « Péages et parking (6251) » : la v1 les confondait
+  const choisi = SHORT.find((x) => pickLab(x) === v);
+  if (choisi) return 'other|' + choisi;
   const m = v.match(/\((\d{3,6})\)\s*$/) || v.match(/^(\d{3,6})\b/);
   if (m?.[1] && CATS[canonAcc(m[1])]) return 'other|' + canonAcc(m[1]);
   const k = SHORT.find((x) => normTxt(CATS[x]?.[0]) === normTxt(v));
@@ -151,6 +154,18 @@ export const RULES: readonly Regle[] = [
   [/weixin|alipay|wechat|\bant\*/i, 'deplac'],
   [/la poste|laposte|colissimo|chronopost|dhl|ups\b|fedex/i, 'telecom'],
 ];
+
+/** Un fournisseur d'électricité ou de gaz ; TotalEnergies vend surtout du carburant. */
+const ENERGIE = /[ée]lectri|\bgaz\b|(?<!total)[ée]nergi|vattenfall|\bilek\b|octopus/i;
+
+/**
+ * L'électricité et le carburant ont le même compte (6061) : le libellé tranche, puis la catégorie
+ * choisie (v2).
+ */
+export function estCarburant(texte: string, cle: string): boolean {
+  const regle = RULES.find(([re, k]) => (k === 'energie' || k === 'carbu') && re.test(texte));
+  return regle ? regle[1] === 'carbu' : cle === 'carbu' && !ENERGIE.test(texte);
+}
 
 /** Les trois premiers mots d'un libellé, sans chiffres : sert à reconnaître un même tiers. */
 export const keyOf = (s: unknown): string =>

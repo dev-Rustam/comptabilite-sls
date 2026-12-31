@@ -145,7 +145,13 @@ describe('constantes et fonctions de base : v2 identique à la v1', () => {
       'Assurances (616)',
       '(6132)',
     ];
-    expect(saisies.map(pickVal)).toEqual(v1.appeler('__map', 'pickVal', saisies));
+    // la v1 rangeait « Voyages et déplacements (6251) » en péages, et « Électricité et énergie
+    // (6061) » en carburant : le même compte, mais plus la même part de TVA récupérée
+    const confondues = ['deplac', 'energie'].map(pickLab);
+    expect(confondues.map(pickVal)).toEqual(['other|deplac', 'other|energie']);
+    expect(v1.appeler('__map', 'pickVal', confondues)).toEqual(['other|peage', 'other|carbu']);
+    const autres = saisies.filter((x) => !confondues.includes(x));
+    expect(autres.map(pickVal)).toEqual(v1.appeler('__map', 'pickVal', autres));
   });
 
   it('immobilisations : comptes et coefficients', () => {

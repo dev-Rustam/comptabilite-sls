@@ -213,7 +213,16 @@ describe('écran Banque et classement : v2 identique à la v1', () => {
     const ecrit = v1.ecritures();
     const de = (liste: Ecriture[], debut: string): Ecriture[] =>
       liste.filter((e) => e[1].startsWith(debut));
-    expect(de(enV1(R.modifications), 'banque/')).toEqual(de(ecrit, 'banque/'));
+    // la v2 garde la catégorie choisie ; la v1 prenait la première du même compte (voir `pickVal`)
+    const commeV1 = enV1(R.modifications).map(
+      (e) =>
+        JSON.parse(
+          JSON.stringify(e)
+            .replace(/"deplac"/g, '"peage"')
+            .replace(/"energie"/g, '"carbu"'),
+        ) as Ecriture,
+    );
+    expect(de(commeV1, 'banque/')).toEqual(de(ecrit, 'banque/'));
     expect(de(enV1(R.modifications), 'factures/')).toEqual(de(ecrit, 'factures/'));
     expect(R.modifications.length).toBe(ecrit.length);
     expect([R.message]).toEqual(messages().filter((m) => !m.startsWith('Choisis')));

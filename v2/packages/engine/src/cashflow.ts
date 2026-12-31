@@ -12,7 +12,7 @@ import { permet, type Droits } from './droits';
 import { payT } from './ecritures';
 import { regler, type ResultatSaisie } from './modifications';
 import { num, r2 } from './nombres';
-import { RULES, compteDe } from './plan-comptable';
+import { compteDe, estCarburant } from './plan-comptable';
 import { tvaQ, ventilationBanque } from './tva';
 import type { Achat, ConfigSociete, Dossier, LigneBanque } from './types';
 import { ventilationAchat } from './ventilation';
@@ -85,16 +85,9 @@ const PAR_COMPTE: readonly (readonly [RegExp, FamilleDepense | Hors])[] = [
   [/^471/, 'aclasser'],
 ];
 
-/** L'électricité et le carburant ont le même compte (6061) : le libellé tranche, puis la catégorie choisie. */
-function energieOuCarburant(texte: string, cle: string): FamilleDepense {
-  const regle = RULES.find(([re, k]) => (k === 'energie' || k === 'carbu') && re.test(texte));
-  const choix = regle ? regle[1] : cle;
-  return choix === 'carbu' ? 'carburant' : 'energie';
-}
-
 function familleDuCompte(compte: string, texte: string, cle = ''): FamilleDepense | Hors {
   const f = PAR_COMPTE.find(([re]) => re.test(compte))?.[1] ?? 'autres';
-  return f === 'energie' ? energieOuCarburant(texte, cle) : f;
+  return f === 'energie' ? (estCarburant(texte, cle) ? 'carburant' : 'energie') : f;
 }
 
 export interface PartDepense {
