@@ -38,6 +38,8 @@ import { daysBetween, pieceToAchat } from './rapprochement';
 import type { Etiquette } from './social';
 import { cleTiers, eur, normTxt } from './texte';
 import { buyT } from './totaux';
+import { bankTva, recuperationBanque } from './tva';
+import { achatDePiece, avecMontants, recuperationAchat } from './tva-achats';
 import type { Achat, Dossier, LigneBanque, Piece } from './types';
 import { proposerCompteAchat, ventilationAchat } from './ventilation';
 
@@ -278,15 +280,29 @@ export function conseilAvoir(
 
 // ───────────── Enregistrer ─────────────
 
-/** L'achat en moins qui porte un avoir en comptabilité. */
-function achatAvoir(d: Dossier, p: Piece, facture: FactureAnnulable | null): Achat {
+/** La part de sa TVA qu'une facture avait déduite, ou `null` si on ne peut pas le savoir. */
+function partDeduite(d: Dossier, annule?: Achat, paiement?: LigneBanque): number | null {
+  if (annule) {
+    const { lue, deduite } = recuperationAchat(d.cfg, annule);
+    return lue ? deduite / lue : null;
+  }
+  const lue = paiement ? recuperationBanque(d, paiement).lue : 0;
+  return paiement && lue ? bankTva(d, paiement) / lue : null;
+}
+
+/**
+ * L'achat en moins qui porte un avoir en comptabilité. Il rend la part de TVA que sa facture avait
+ * déduite : rien pour un billet de train.
+ *
+ * @param annule l'achat annulé, s'il est connu
+ */
+function achatAvoir(d: Dossier, p: Piece, facture: FactureAnnulable | null, annule?: Achat): Achat {
   const { ht, tva } = montantsAvoir(p);
   const existant = achatDe(d, p);
   const base = existant ?? {
     ...pieceToAchat({ ...p, achatId: undefined }, p.date || p.ajoute || '')?.achat,
     id: 'a' + p.id.slice(0, 18),
   };
-  const annule = facture?.genre === 'achat' ? d.achats.find((a) => a.id === facture.id) : undefined;
   const paiement =
     facture?.genre === 'piece'
       ? d.banque.find((b) => b.id === d.pieces.find((x) => x.id === facture.id)?.bankId)
@@ -298,8 +314,8 @@ function achatAvoir(d: Dossier, p: Piece, facture: FactureAnnulable | null): Ach
       ? compteDe(paiement.lien.id)
       : '') ||
     proposerCompteAchat(d, base).compte;
-  const { ventilation: _v, avoirDe: _a, ...reste } = base;
-  return {
+  const { ventilation: _v, avoirDe: _a, tvaFacture: _t, ...reste } = base;
+  const fiche: Achat = {
     ...reste,
     type: 'france',
     libelle: ['Avoir', p.numero].filter(Boolean).join(' '),
@@ -313,6 +329,10 @@ function achatAvoir(d: Dossier, p: Piece, facture: FactureAnnulable | null): Ach
     ...(annule ? { avoirDe: annule.id } : {}),
     ventilation: [{ compte, ht: r2(-ht) }],
   };
+  const R = recuperationAchat(d.cfg, fiche);
+  const part = partDeduite(d, annule, paiement);
+  const suite = avecMontants(fiche, R, part === null ? R.permise : 0 - r2(tva * part));
+  return { ...suite, ventilation: [{ compte, ht: suite.ht }] };
 }
 
 /** Un document pris pour une facture était relié à une dépense : ce lien n'a plus de sens. */
@@ -339,8 +359,9 @@ export function relierRemboursement(d: Dossier, p: Piece, bankId: string): Resul
   if (!montantsAvoir(p).ttc) return { ok: false, message: messagesAvoirs.montant };
   const b = remboursementsPossibles(d, p).find((x) => x.id === bankId);
   if (!b) return { ok: false, message: messagesAvoirs.pris };
-  const { id, ...fiche } = achatAvoir(d, p, null);
   const garde = achatDe(d, p)?.avoirDe;
+  const annule = garde ? d.achats.find((a) => a.id === garde) : undefined;
+  const { id, ...fiche } = achatAvoir(d, p, null, annule);
   const ecart = r2(montantsAvoir(p).ttc - recu(b));
   return {
     ok: true,
@@ -389,9 +410,15 @@ export function annulerFacture(
       message: messagesAvoirs.annulee,
     };
   }
-  const { id, ...fiche } = achatAvoir(d, p, f);
   // une facture pas encore passée en achat le devient : on voit ainsi ce qui reste à payer
-  const A = piece && !f.payee ? pieceToAchat(piece, piece.date || (p.date ?? '')) : null;
+  const A = piece && !f.payee ? achatDePiece(d, piece, piece.date || (p.date ?? '')) : null;
+  const annule = f.genre === 'achat' ? d.achats.find((a) => a.id === f.id) : undefined;
+  const { id, ...fiche } = achatAvoir(
+    d,
+    p,
+    f,
+    annule ?? (A ? { ...A.achat, id: A.id } : undefined),
+  );
   const avoirDe = A?.id ?? fiche.avoirDe;
   return {
     ok: true,

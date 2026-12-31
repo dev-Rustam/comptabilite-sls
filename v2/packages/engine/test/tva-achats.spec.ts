@@ -9,6 +9,7 @@ import {
   type SaisieNote,
   achatAModifier,
   achatsTropDeduits,
+  annulerFacture,
   bilanData,
   buyT,
   chaineDocument,
@@ -417,5 +418,47 @@ describe('les achats d’avant la règle', () => {
     expect(corrige.achats.map((a) => buyT(a).paye)).toEqual(d.achats.map((a) => buyT(a).paye));
     const garde = faire(d, deduireTvaAchat(d, seul(d), 10));
     expect(achatsTropDeduits(garde).map((x) => x.a.id)).toEqual(['a2', 'a4']);
+  });
+});
+
+describe('un avoir rend la TVA qui avait été déduite, pas plus', () => {
+  const avoir = (nom: string): Piece =>
+    piece(nom, '', { id: 'p2', fileId: 'f2', sens: 'avoir', date: '2026-05-02', numero: 'AV-1' });
+  const apres = (d: Dossier, genre: 'achat' | 'piece', id: string): Achat => {
+    const p = d.pieces.find((x) => x.id === 'p2') as Piece;
+    return faire(d, annulerFacture(d, p, { genre, id })).achats.find((a) => a.avoir) as Achat;
+  };
+
+  it('sur un achat : rien pour un train, tout si on avait tout déduit', () => {
+    const base = achat('SNCF', { cat: 'deplac' });
+    const pieces = [avoir('SNCF')];
+    const rien = dossier({ pieces, achats: [{ ...base, ht: 110, tva: 0, tvaFacture: 10 }] });
+    expect(apres(rien, 'achat', 'a1')).toMatchObject({ ht: -110, tva: 0 });
+    const tout = dossier({ pieces, achats: [{ ...base, tvaFacture: 10 }] });
+    expect(apres(tout, 'achat', 'a1')).toMatchObject({ ht: -100, tva: -10 });
+    const materiel = dossier({ pieces: [avoir('Bricoman')], achats: [achat('Bricoman')] });
+    const a = apres(materiel, 'achat', 'a1');
+    expect(a).toMatchObject({ ht: -100, tva: -10 });
+    expect(a).not.toHaveProperty('tvaFacture');
+  });
+
+  it('sur un paiement de Banque : la même part que lui', () => {
+    const paye = (cle: string, nom: string): Dossier =>
+      dossier({
+        pieces: [piece(nom, '', { bankId: 'b1' }), avoir(nom)],
+        banque: [
+          {
+            id: 'b1',
+            date: '2026-04-10',
+            montant: -110,
+            libelle: 'CB ' + nom,
+            lien: { type: 'other', id: cle },
+            justif: { id: 'f1', name: 'facture.pdf', pieceId: 'p1' },
+          },
+        ],
+      });
+    expect(apres(paye('deplac', 'SNCF'), 'piece', 'p1')).toMatchObject({ ht: -110, tva: 0 });
+    expect(apres(paye('carbu', 'Station Zed'), 'piece', 'p1')).toMatchObject({ ht: -102, tva: -8 });
+    expect(apres(paye('fourn', 'Bricoman'), 'piece', 'p1')).toMatchObject({ ht: -100, tva: -10 });
   });
 });
