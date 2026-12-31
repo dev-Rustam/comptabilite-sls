@@ -8,12 +8,12 @@ import {
   type Piece,
   ROLES,
   annulerNote,
+  categorieDuCompte,
   clePersonne,
   comptesFrais,
   dernierTrajet,
   enregistrerNote,
   enregistrerTrajet,
-  estHebergement,
   estTrajet,
   eur,
   messagesAchat,
@@ -24,12 +24,14 @@ import {
   payeParSociete,
   numeroCompte,
   personnesEntreprise,
+  raccourciChoisi,
   texteCompte,
 } from '@compta/engine';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ChoixCompte } from '@/components/choix-compte';
 import { BoutonSupprimer, Etiquette, Grille } from '@/components/outils';
+import { ChampTvaDeduite } from '@/components/tva-recuperee';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
@@ -256,6 +258,9 @@ function FormulaireNote({
     tva: enTexte(depart.tva),
   });
   const [auNom, setAuNom] = useState(depart.auNom);
+  const [deduite, setDeduite] = useState(() =>
+    depart.deduite == null ? null : enTexte(depart.deduite),
+  );
   const [fichier, setFichier] = useState<File | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const champ = (cle: 'date' | 'fournisseur' | 'libelle' | 'ttc' | 'tva') => ({
@@ -264,14 +269,15 @@ function FormulaireNote({
       setS((x) => ({ ...x, [cle]: e.target.value })),
   });
 
-  const M = montantsNote({ ttc: s.ttc, tva: s.tva, auNom });
-  const hotel = auNom && estHebergement(`${s.fournisseur} ${s.libelle}`);
+  const compte = numeroCompte(s.compte);
+  const cat = categorieDuCompte(raccourciChoisi(s.compte), compte, depart.cat);
+  const saisie = { ...s, personne, auNom, compte, cat, deduite };
+  const M = montantsNote(d, saisie);
 
   const envoyer = async (): Promise<void> => {
     setEnvoi(true);
     try {
       // la note est vérifiée avant d'envoyer le fichier : un refus ne laisse rien derrière lui
-      const saisie = { ...s, personne, auNom, compte: numeroCompte(s.compte) };
       const enregistrer = (justif?: Achat['justif']) =>
         enregistrerNote(
           d,
@@ -337,7 +343,8 @@ function FormulaireNote({
           <Checkbox checked={auNom} onChange={(e) => setAuNom(e.target.checked)} />
           La facture est au nom de la société
         </ChampCase>
-        <p className="aide">{hotel ? messagesFrais.hotel : messagesFrais.sansTva}</p>
+        <p className="aide">{messagesFrais.sansTva}</p>
+        {auNom && <ChampTvaDeduite {...M} tapee={deduite} changer={setDeduite} />}
         {!source && (
           <Champ libelle="Facture ou ticket (PDF ou photo)">
             <input

@@ -5,6 +5,7 @@ import {
   AUCUN_ACHAT,
   etatReglementAchat,
   eur,
+  factureAchat,
   fournisseurs,
   frDate,
   listeAchats,
@@ -22,6 +23,7 @@ import { CompteLigne, MontantTva } from '@/components/boite/compte-ligne';
 import { PageBoite } from '@/components/boite/page-boite';
 import { Liste } from '@/components/liste';
 import { BarreTitre, Etiquette } from '@/components/outils';
+import { AchatsTropDeduits } from '@/components/tva-recuperee';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Vide } from '@/components/ui/card';
@@ -49,6 +51,7 @@ function ListeDesAchats() {
       <BarreTitre titre="Achats et imports">
         {!moi.lecture && <Button onClick={() => setOuvert({ achat: null })}>Nouvel achat</Button>}
       </BarreTitre>
+      <AchatsTropDeduits />
       <ArticlesAjoutes genre="achats" />
       <BoiteDocuments
         nom="achats"
@@ -102,13 +105,13 @@ function ListeDesAchats() {
                 nom={`Compte de l'achat ${a.fournisseur ?? ''}`}
                 lignes={V}
                 genre="achat"
-                classer={(compte) =>
-                  valider(ventilerAchat(a, [{ compte, libelle: '', ht: 0, tva: 0 }]))
+                classer={(compte, cle) =>
+                  valider(ventilerAchat(d, a, [{ compte, cle, libelle: '', ht: 0, tva: 0 }]))
                 }
               />,
               undefined,
               ...(imports ? [undefined] : []),
-              <MontantTva key="tva" montant={t.tva} compte="44566" />,
+              <MontantTva key="tva" montant={t.tva} compte="44566" facture={factureAchat(a).tva} />,
               ...(imports ? [undefined] : []),
               a.justif ? (
                 <a

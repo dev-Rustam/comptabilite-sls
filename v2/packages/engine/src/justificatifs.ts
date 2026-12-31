@@ -44,7 +44,6 @@ import {
   matchBank,
   matchBankTous,
   messagesDepot,
-  pieceToAchat,
   piecesTriees,
   suggestPayments,
   type ControleDetaille,
@@ -53,7 +52,8 @@ import {
 import type { Etiquette } from './social';
 import { eur } from './texte';
 import type { Achat, Dossier, Facture, LigneBanque, Piece } from './types';
-import { ventilerAchat, type LigneVentilee } from './ventilation';
+import { achatDePiece, ventilerAchat } from './tva-achats';
+import type { LigneVentilee } from './ventilation';
 
 /** Ce que l'application fournit pour lire un fichier. */
 export interface OutilsLecture {
@@ -584,8 +584,8 @@ export function retirerPiece(d: Dossier, p: Piece): ResultatSaisie {
 }
 
 /** Crée l'achat d'un justificatif lu (rien à enregistrer s'il existe déjà). */
-export function creerAchatDePiece(p: Piece, aujourdhui: string): ResultatSaisie {
-  const A = pieceToAchat(p, aujourdhui);
+export function creerAchatDePiece(d: Dossier, p: Piece, aujourdhui: string): ResultatSaisie {
+  const A = achatDePiece(d, p, aujourdhui);
   const modifications: Modification[] = [];
   if (A) {
     modifications.push(remplacer('achats', A.id, A.achat), modifier('pieces', p.id, A.piece));
@@ -626,17 +626,18 @@ export function cibleVentilation(
     return { genre: 'banque', banque };
   }
   if (p.sens === 'vente' || p.sens === 'autre' || estAvoir(p) || !num(p.ttc)) return null;
-  const A = pieceToAchat(p, aujourdhui);
+  const A = achatDePiece(d, p, aujourdhui);
   return A ? { genre: 'achat', achat: { id: A.id, ...A.achat }, nouveau: true } : null;
 }
 
 /** Crée l'achat d'un justificatif avec sa ventilation, en une fois. */
 export function creerAchatVentile(
+  d: Dossier,
   p: Piece,
   aujourdhui: string,
   L: readonly LigneVentilee[],
 ): ResultatSaisie {
-  const r = creerAchatDePiece(p, aujourdhui);
+  const r = creerAchatDePiece(d, p, aujourdhui);
   if (!r.ok) return r;
   const modifications: Modification[] = [];
   for (const m of r.modifications) {
@@ -644,7 +645,7 @@ export function creerAchatVentile(
       modifications.push(m);
       continue;
     }
-    const v = ventilerAchat({ ...(m.donnees as Achat), id: m.id }, L);
+    const v = ventilerAchat(d, { ...(m.donnees as Achat), id: m.id }, L);
     if (!v.ok) return v;
     const [ajout] = v.modifications;
     modifications.push(

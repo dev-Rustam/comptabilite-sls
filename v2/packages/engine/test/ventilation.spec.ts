@@ -137,7 +137,7 @@ describe('ventilation d’une vente et d’un achat', () => {
   it('un achat se répartit sur plusieurs comptes de charges ; une remise passe au crédit', () => {
     const d = dossier();
     const res = resultat(d, 2026).res;
-    appliquer(d, ventilerAchat(d.achats[0]!, [l('6063', 80), l('6241', 30), l('609', -10)]));
+    appliquer(d, ventilerAchat(d, d.achats[0]!, [l('6063', 80), l('6241', 30), l('609', -10)]));
     expect(montants(ecrituresDe(d, 'achats', 'a1'))).toEqual([
       ['6063', 80, 0],
       ['6241', 30, 0],
@@ -151,7 +151,7 @@ describe('ventilation d’une vente et d’un achat', () => {
 
   it('un import ventilé garde ses droits de douane en 607 et sa TVA autoliquidée', () => {
     const d = dossier();
-    appliquer(d, ventilerAchat(d.achats[1]!, [l('607', 900), l('6063', 100)]));
+    appliquer(d, ventilerAchat(d, d.achats[1]!, [l('607', 900), l('6063', 100)]));
     const B = balance(ecrituresDe(d, 'achats', 'a2'));
     expect(B.map((b) => [b.c, b.solde])).toEqual([
       ['401', -1050],
@@ -169,14 +169,14 @@ describe('ventilation d’une vente et d’un achat', () => {
       ok: false,
       message: contient('Il reste 0,01'),
     });
-    expect(ventilerAchat(a!, [l('6063', 80), l('6241', 30)])).toMatchObject({
+    expect(ventilerAchat(dossierVide(), a!, [l('6063', 80), l('6241', 30)])).toMatchObject({
       ok: false,
       message: contient('de trop'),
     });
-    expect(ventilerAchat(a!, [l('707', 100)]).ok).toBe(false);
+    expect(ventilerAchat(dossierVide(), a!, [l('707', 100)]).ok).toBe(false);
     expect(ventilerVente(f!, [l('607', 1000)]).ok).toBe(false);
-    expect(ventilerAchat(a!, [l('699999', 100)]).ok).toBe(false);
-    expect(ventilerAchat(a!, []).ok).toBe(false);
+    expect(ventilerAchat(dossierVide(), a!, [l('699999', 100)]).ok).toBe(false);
+    expect(ventilerAchat(dossierVide(), a!, []).ok).toBe(false);
     for (const faux of [null, 'x', [null], [{ compte: '607', ht: '100' }], [{ compte: 607 }]])
       expect(formeVentilation('achat', faux)).not.toBe('');
     expect(formeVentilation('achat', [{ compte: '607', ht: 10.001 }])).not.toBe('');
@@ -184,7 +184,7 @@ describe('ventilation d’une vente et d’un achat', () => {
 
   it('modifier l’achat garde la ventilation si elle tombe juste, sinon le dit', () => {
     const d = dossier();
-    appliquer(d, ventilerAchat(d.achats[0]!, [l('6063', 80), l('6241', 20)]));
+    appliquer(d, ventilerAchat(d, d.achats[0]!, [l('6063', 80), l('6241', 20)]));
     const a = { ...d.achats[0]!, suivi: 'pret', remarque: 'vu' };
     const saisie = {
       type: 'france',
@@ -195,7 +195,7 @@ describe('ventilation d’une vente et d’un achat', () => {
       tva: 20,
       produits: [],
     };
-    const meme = enregistrerAchat(a, saisie);
+    const meme = enregistrerAchat(d, a, saisie);
     expect(meme).toMatchObject({
       modifications: [
         {
@@ -210,11 +210,12 @@ describe('ventilation d’une vente et d’un achat', () => {
         },
       ],
     });
-    const autre = enregistrerAchat(a, { ...saisie, ht: 90 });
+    const autre = enregistrerAchat(d, a, { ...saisie, ht: 90 });
     expect(autre).toMatchObject({ ok: true, alerte: contient('ventilation') });
     if (autre.ok) expect(autre.modifications[0]).not.toHaveProperty('donnees.ventilation');
     // une ligne seule suit le nouveau montant
     const seule = enregistrerAchat(
+      d,
       { ...a, ventilation: [{ compte: '6063', ht: 100 }] },
       { ...saisie, ht: 90 },
     );
@@ -225,7 +226,7 @@ describe('ventilation d’une vente et d’un achat', () => {
 
   it('un achat modifié depuis l’écran garde le compte de sa catégorie', () => {
     const a = { ...dossier().achats[0]!, cat: 'repas' };
-    const r = enregistrerAchat(achatAModifier(a), {
+    const r = enregistrerAchat(dossierVide(), achatAModifier(a), {
       type: 'france',
       date: '2026-03-03',
       fournisseur: 'Restaurant Exemple',
@@ -473,9 +474,9 @@ describe('ventilation depuis un justificatif', () => {
 
   it('crée l’achat avec sa ventilation, et l’aperçu montre les écritures avant d’enregistrer', () => {
     const d = dossier();
-    const refus = creerAchatVentile(piece, J, [l('6063', 60), l('6241', 30)]);
+    const refus = creerAchatVentile(d, piece, J, [l('6063', 60), l('6241', 30)]);
     expect(refus.ok).toBe(false);
-    const r = creerAchatVentile(piece, J, [l('6063', 60), l('6241', 40)]);
+    const r = creerAchatVentile(d, piece, J, [l('6063', 60), l('6241', 40)]);
     if (!r.ok) throw new Error(r.message);
     const cree = r.modifications.find((m) => m.op === 'remplacer' && m.collection === 'achats');
     if (cree?.op !== 'remplacer') throw new Error('achat absent');

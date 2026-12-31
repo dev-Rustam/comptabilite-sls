@@ -21,6 +21,8 @@ export interface LigneVentilee {
   libelle: string;
   ht: number;
   tva: number;
+  /** Le raccourci choisi dans la liste, quand le numéro ne suffit pas (« Voyages » ou « Péages »). */
+  cle?: string;
 }
 
 /** Ce qu'on ventile. */
@@ -167,7 +169,7 @@ export function refusVentilationHt(genre: 'vente' | 'achat', V: unknown, ht: num
 }
 
 /** Les lignes telles qu'on les enregistre (une ligne seule porte tout le montant). */
-const aEnregistrer = (L: readonly LigneVentilee[], ht: number): LigneVentilation[] =>
+export const lignesAEnregistrer = (L: readonly LigneVentilee[], ht: number): LigneVentilation[] =>
   L.map((l) => ({
     compte: l.compte,
     ...(l.libelle.trim() ? { libelle: l.libelle.trim() } : {}),
@@ -177,25 +179,12 @@ const aEnregistrer = (L: readonly LigneVentilee[], ht: number): LigneVentilation
 /** Enregistre la ventilation d'une facture de vente. */
 export function ventilerVente(f: Facture, L: readonly LigneVentilee[]): ResultatSaisie {
   const { ht } = invT(f);
-  const ventilation = aEnregistrer(L, ht);
+  const ventilation = lignesAEnregistrer(L, ht);
   const refus = refusVentilationHt('vente', ventilation, ht);
   if (refus) return { ok: false, message: refus };
   return {
     ok: true,
     modifications: [modifier('factures', f.id, { ventilation })],
-    message: messagesVentilation.enregistree,
-  };
-}
-
-/** Enregistre la ventilation d'un achat. */
-export function ventilerAchat(a: Achat, L: readonly LigneVentilee[]): ResultatSaisie {
-  const { ht } = buyT(a);
-  const ventilation = aEnregistrer(L, ht);
-  const refus = refusVentilationHt('achat', ventilation, ht);
-  if (refus) return { ok: false, message: refus };
-  return {
-    ok: true,
-    modifications: [modifier('achats', a.id, { ventilation })],
     message: messagesVentilation.enregistree,
   };
 }
@@ -312,6 +301,6 @@ export function champsGardes(
     champs.detailFrais = r2(num(km) * num(taux)) === r2(ht) ? avant.detailFrais : { ...reste };
   }
   const V = ventilationHt(avant.ventilation, ht);
-  if (V) champs.ventilation = aEnregistrer(V, ht);
+  if (V) champs.ventilation = lignesAEnregistrer(V, ht);
   return { champs, perdue: ventilationPerimee(avant.ventilation, ht) };
 }

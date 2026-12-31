@@ -7,8 +7,9 @@ import { num, r2, type Nombre } from './nombres';
 import { TYPES } from './plan-comptable';
 import { eur } from './texte';
 import { buyT, type TotauxAchat } from './totaux';
+import { achatSelonRegle, categorieDuCompte, messagesTvaAchat } from './tva-achats';
 import type { Achat, Dossier, FichierJoint, ProduitAchete } from './types';
-import { champsGardes, messagesVentilation } from './ventilation';
+import { champsGardes, lignesVentilees, messagesVentilation } from './ventilation';
 
 export interface LigneAchat {
   a: Achat;
@@ -51,8 +52,10 @@ export interface SaisieAchat {
   fournisseur: string;
   libelle: string;
   ht: Nombre;
-  /** TVA payée (achat en France ou frais). */
+  /** TVA écrite sur la facture (achat en France ou frais). */
   tva?: Nombre;
+  /** TVA à déduire, si elle a été choisie ; sinon ce que la règle permet (v2). */
+  deduite?: Nombre | null;
   /** Import : droits de douane, base de la TVA et TVA autoliquidée. */
   droits?: Nombre;
   base?: Nombre;
@@ -65,9 +68,15 @@ export interface SaisieAchat {
 
 /**
  * Enregistre un achat (création ou modification). Un import n'a pas de TVA
- * payée : elle est autoliquidée. Les frais n'ont pas de produits.
+ * payée : elle est autoliquidée. Les frais n'ont pas de produits. Le hors taxe
+ * et la TVA tapés sont ceux de la facture : la TVA qui ne se récupère pas passe
+ * dans la charge (v2).
  */
-export function enregistrerAchat(a: Achat | null | undefined, s: SaisieAchat): ResultatSaisie {
+export function enregistrerAchat(
+  d: Dossier,
+  a: Achat | null | undefined,
+  s: SaisieAchat,
+): ResultatSaisie {
   const imp = s.type === 'import';
   // un avoir reste un achat en moins, que son montant soit tapé avec ou sans le signe (v2)
   const montant = (v: Nombre): number => (a?.avoir ? -Math.abs(num(v)) : num(v));
@@ -95,8 +104,31 @@ export function enregistrerAchat(a: Achat | null | undefined, s: SaisieAchat): R
               ...(!l.pid && l.horsStock ? { horsStock: true } : {}),
             })),
   };
-  const garde = champsGardes(a, montant(s.ht));
-  Object.assign(body, garde.champs);
+  const tva = num(body.tva);
+  const voulue = imp || s.deduite == null ? undefined : montant(s.deduite);
+  // du même côté que la facture, et pas plus qu'elle
+  if (voulue !== undefined && (voulue * tva < 0 || Math.abs(voulue) > Math.abs(tva)))
+    return { ok: false, message: messagesTvaAchat.trop };
+  const [ligne] = lignesVentilees(a?.ventilation);
+  const cat = categorieDuCompte('', ligne?.compte ?? '', a?.cat);
+  const {
+    id: _id,
+    ventilation: devinee,
+    ...fiche
+  } = achatSelonRegle(
+    d.cfg,
+    {
+      ...body,
+      id: '',
+      ...(cat ? { cat } : {}),
+      ...(a?.avoir ? { avoir: true } : {}),
+      ...(a?.ventilation?.length ? { ventilation: a.ventilation } : {}),
+    },
+    voulue,
+  );
+  const garde = champsGardes(a, num(fiche.ht));
+  // le compte d'un achat déjà enregistré ne change que si on le demande
+  Object.assign(body, fiche, !a && devinee ? { ventilation: devinee } : {}, garde.champs);
   return a
     ? {
         ok: true,

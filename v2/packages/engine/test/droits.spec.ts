@@ -15,6 +15,7 @@ import {
   annualData,
   ca3,
   checks,
+  dossierVide,
   dossierVisible,
   ecranBalance,
   ecranBanque,
@@ -261,7 +262,7 @@ describe('ce qu’écrit un compte limité', () => {
     const banque = avec({ banque: 'faire' });
     const reelle = { nom: 'Atelier', iban: 'FR00' };
     const regle = (cfg: ConfigSociete, part: 80 | 100): ConfigSociete => {
-      const r = reglerTvaCarburant(cfg, part);
+      const r = reglerTvaCarburant({ ...dossierVide(), cfg }, part);
       const [m] = r.ok ? r.modifications : [];
       return ficheSocietePermise(banque, cfg, m?.op === 'regler' ? m.donnees : {});
     };

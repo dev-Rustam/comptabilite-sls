@@ -34,6 +34,13 @@ import { pieceToAchat } from './rapprochement';
 import type { Etiquette } from './social';
 import { cleTiers, cmp, eur } from './texte';
 import { buyT } from './totaux';
+import {
+  avecMontants,
+  factureAchat,
+  messagesTvaAchat,
+  recuperationAchat,
+  type RecuperationAchat,
+} from './tva-achats';
 import type { Achat, Dossier, FichierJoint, LigneBanque, Personne, Piece } from './types';
 import { proposerCompteAchat, ventilationAchat } from './ventilation';
 
@@ -49,8 +56,6 @@ export const messagesFrais = {
   pris: 'Un de ces paiements paie déjà autre chose',
   sansTva:
     'Pour récupérer la TVA, la facture doit être au nom de la société. Sinon toute la somme est comptée en dépense, sans TVA.',
-  hotel:
-    "L'hôtel du dirigeant ou d'un salarié : sa TVA ne se récupère pas, même avec une facture au nom de la société.",
 } as const;
 
 // ───────────── Les personnes ─────────────
@@ -115,9 +120,14 @@ export interface SaisieNote {
   libelle: string;
   /** Compte de charge, ou vide pour le compte proposé. */
   compte: string;
+  /** Sa catégorie, quand le numéro ne suffit pas : carburant ou électricité, voyage ou péage. */
+  cat?: string;
   ttc: Nombre;
+  /** La TVA écrite sur la facture. */
   tva: Nombre;
-  /** La facture est au nom de la société : sa TVA est récupérée. */
+  /** TVA à déduire, si elle a été choisie ; sinon ce que la règle permet. */
+  deduite?: Nombre | null;
+  /** La facture est au nom de la société : sa TVA se récupère, dans la mesure de la règle. */
   auNom: boolean;
   justif?: FichierJoint | null;
 }
@@ -170,6 +180,7 @@ export function noteDepuis(
       auNom: false,
     };
   const t = buyT(achat);
+  const R = recuperationAchat(d.cfg, achat);
   const deja = !!a?.avance;
   return {
     personne: a?.avance ?? p?.depot?.qui ?? null,
@@ -177,22 +188,48 @@ export function noteDepuis(
     fournisseur: achat.fournisseur ?? '',
     libelle: a ? (achat.libelle ?? '') : (p?.depot?.motif ?? achat.libelle ?? ''),
     compte: a ? (ventilationAchat(a)[0]?.compte ?? '') : compteReconnu(d, achat),
+    ...(achat.cat ? { cat: achat.cat } : {}),
     ttc: (a ? t.paye : r2(num(p?.ttc))) || '',
     // une note comptée sans TVA garde celle lue sur la facture, au cas où elle serait récupérable
-    tva: t.tva || (p ? tvaLue(p) : 0) || '',
-    auNom: deja ? t.tva > 0 : !!p && auNomDeLaSociete(d, p),
+    tva: factureAchat(achat).tva || (p ? tvaLue(p) : 0) || '',
+    ...(deja && R.deduite !== R.permise ? { deduite: R.deduite } : {}),
+    auNom: deja ? R.lue > 0 : !!p && auNomDeLaSociete(d, p),
   };
 }
 
-/** Ce qui sera compté : la TVA n'est gardée que si la facture est au nom de la société. */
-export function montantsNote(s: Pick<SaisieNote, 'ttc' | 'tva' | 'auNom'>): {
-  ht: number;
-  tva: number;
+/** Ce qui sera compté pour une note, et ce que la règle dit de sa TVA. */
+export interface MontantsNote extends Pick<RecuperationAchat, 'lue' | 'permise' | 'note'> {
   ttc: number;
-} {
+  ht: number;
+  /** La TVA déduite. */
+  tva: number;
+}
+
+/**
+ * Ce qui sera compté : la TVA n'est gardée que si la facture est au nom de la société, et pour la
+ * part qui se récupère. La personne est remboursée du montant payé, quelle que soit la TVA.
+ */
+export function montantsNote(
+  d: Dossier,
+  s: Pick<
+    SaisieNote,
+    'fournisseur' | 'libelle' | 'compte' | 'cat' | 'ttc' | 'tva' | 'deduite' | 'auNom'
+  >,
+): MontantsNote {
   const ttc = r2(num(s.ttc));
-  const tva = s.auNom ? r2(num(s.tva)) : 0;
-  return { ttc, tva, ht: r2(ttc - tva) };
+  const lue = s.auNom ? r2(num(s.tva)) : 0;
+  const { permise, note } = recuperationAchat(d.cfg, {
+    id: '',
+    type: 'france',
+    fournisseur: s.fournisseur,
+    libelle: s.libelle,
+    ht: r2(ttc - lue),
+    tva: lue,
+    ...(s.cat ? { cat: s.cat } : {}),
+    ...(s.compte ? { ventilation: [{ compte: s.compte, ht: r2(ttc - lue) }] } : {}),
+  });
+  const tva = !lue || s.deduite == null ? permise : r2(num(s.deduite));
+  return { ttc, tva, ht: r2(ttc - tva), lue, permise, note };
 }
 
 /**
@@ -209,23 +246,24 @@ export function enregistrerNote(
   const existant =
     source.a ?? (p?.achatId ? d.achats.find((x) => x.id === p.achatId) : undefined) ?? null;
   const nom = s.personne?.nom.trim() ?? '';
-  const M = montantsNote(s);
+  const ttc = r2(num(s.ttc));
+  const lue = s.auNom ? r2(num(s.tva)) : 0;
   const refus = !nom
     ? messagesFrais.personne
     : !s.fournisseur.trim()
       ? messagesFrais.fournisseur
       : !/^\d{4}-\d{2}-\d{2}$/.test(s.date)
         ? messagesFrais.date
-        : !(M.ttc > 0)
+        : !(ttc > 0)
           ? messagesFrais.montant
-          : M.tva < 0 || M.tva > M.ttc
+          : lue < 0 || lue > ttc
             ? messagesFrais.tva
             : p?.bankId || (existant && paiementsAchat(d, existant).length)
               ? messagesFrais.payee
               : '';
   if (refus || !s.personne) return { ok: false, message: refus };
   const depart: Partial<Achat> = existant ?? (p ? apercuAchat(p, s.date) : {});
-  const { id = nouvelId(), ventilation: _v, ...reste } = depart;
+  const { id = nouvelId(), ventilation: _v, tvaFacture: _t, cat: _c, ...reste } = depart;
   const fiche: Omit<Achat, 'id'> = {
     droits: 0,
     base: 0,
@@ -237,17 +275,23 @@ export function enregistrerNote(
     date: s.date,
     fournisseur: s.fournisseur.trim(),
     libelle: s.libelle.trim(),
-    ht: M.ht,
-    tva: M.tva,
+    ht: r2(ttc - lue),
+    tva: lue,
+    ...(s.cat ? { cat: s.cat } : {}),
     ...(s.justif ? { justif: s.justif } : {}),
     avance: { ...s.personne, nom },
   };
   const compte = s.compte || compteReconnu(d, { ...fiche, id });
   if (!compte) return { ok: false, message: messagesFrais.compte };
+  const M = montantsNote(d, { ...s, compte });
+  if (M.tva < 0 || M.tva > M.lue) return { ok: false, message: messagesTvaAchat.trop };
+  const range: Achat = { ...fiche, id };
+  const suite = avecMontants(range, M, M.tva);
+  const { id: _id, ...note } = { ...suite, ventilation: [{ compte, ht: suite.ht }] };
   return {
     ok: true,
     modifications: [
-      remplacer('achats', id, { ...fiche, ventilation: [{ compte, ht: M.ht }] }),
+      remplacer('achats', id, note),
       ...(p ? [modifier('pieces', p.id, { achatId: id, sens: 'achat' })] : []),
     ],
     message: `Note de frais enregistrée · ${eur(M.ttc)} à rembourser à ${nom}`,

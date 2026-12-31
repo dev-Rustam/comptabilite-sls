@@ -327,7 +327,7 @@ describe('articles d’une facture d’achat', () => {
     const b = d2.achats[0] as Achat;
     const d3 = faire(
       d2,
-      enregistrerAchat(b, {
+      enregistrerAchat(d, b, {
         type: 'france',
         date: b.date as string,
         fournisseur: 'Fournisseur Inventé',

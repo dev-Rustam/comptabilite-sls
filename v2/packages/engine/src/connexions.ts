@@ -186,7 +186,9 @@ function comptaAchat(a: Achat): Maillon {
   const t = buyT(a);
   const tva = t.auto
     ? phraseTva('due et déduite', t.auto, a.date)
-    : phraseTva(t.tva < 0 ? 'déduite en moins' : 'déduite', Math.abs(t.tva), a.date);
+    : !t.tva && num(a.tvaFacture)
+      ? messagesConnexions.tvaPerdue
+      : phraseTva(t.tva < 0 ? 'déduite en moins' : 'déduite', Math.abs(t.tva), a.date);
   return maillon(
     'comptabilite',
     'Comptabilité et TVA',
