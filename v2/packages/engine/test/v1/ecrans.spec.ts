@@ -320,7 +320,7 @@ describe('stock et achats : v2 identique à la v1', () => {
         tvaImport: s.tvaImport ?? tvaProposee(s.base),
         produits,
       };
-      const R = enregistrerAchat(a, saisie);
+      const R = enregistrerAchat(d, a, saisie);
       expect(R.ok && enV1(R.modifications), JSON.stringify(s)).toEqual(v1.ecritures());
       expect([R.message]).toEqual(messages());
       types.add(typeFinal);

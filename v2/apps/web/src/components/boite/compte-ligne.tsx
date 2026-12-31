@@ -5,6 +5,7 @@ import {
   type LigneVentilee,
   eur,
   numeroCompte,
+  raccourciChoisi,
   resumeVentilation,
 } from '@compta/engine';
 import { useState } from 'react';
@@ -25,7 +26,8 @@ export function CompteLigne({
   nom: string;
   lignes: readonly LigneVentilee[];
   genre: 'vente' | 'achat';
-  classer: (compte: string) => Promise<boolean>;
+  /** `cle` : le raccourci choisi dans la liste, quand le numéro ne suffit pas. */
+  classer: (compte: string, cle: string) => Promise<boolean>;
 }) {
   const { moi } = useDossier();
   const enregistre = resumeVentilation(lignes);
@@ -41,18 +43,28 @@ export function CompteLigne({
       changer={setSaisie}
       valider={(v) => {
         // le texte tapé laisse la place à ce qui est enregistré, ou à l'ancien compte en cas de refus
-        void classer(numeroCompte(v)).then(() => setSaisie(null));
+        void classer(numeroCompte(v), raccourciChoisi(v)).then(() => setSaisie(null));
       }}
     />
   );
 }
 
-/** Un montant de TVA et, en dessous, le compte où il va. */
-export function MontantTva({ montant, compte }: { montant: number; compte: string }) {
+/** Un montant de TVA et, en dessous, le compte où il va, ou la TVA de la facture s'il en manque. */
+export function MontantTva({
+  montant,
+  compte,
+  facture = montant,
+}: {
+  montant: number;
+  compte: string;
+  /** La TVA écrite sur la facture. */
+  facture?: number;
+}) {
+  const dessous = facture !== montant ? `sur ${eur(facture)}` : montant !== 0 && compte;
   return (
     <>
       {eur(montant)}
-      {montant !== 0 && <span className="text-muted-foreground block text-xs">{compte}</span>}
+      {dessous && <span className="text-muted-foreground block text-xs">{dessous}</span>}
     </>
   );
 }

@@ -4,8 +4,11 @@ import {
   type Achat,
   achatAModifier,
   enregistrerAchat,
+  factureAchat,
   messagesAchat,
   nouvelAchat,
+  num,
+  recuperationAchat,
   supprimerAchat,
   ttcAchat,
   tvaProposee,
@@ -13,6 +16,7 @@ import {
 } from '@compta/engine';
 import { useState } from 'react';
 import { BoutonSupprimer, Grille } from '@/components/outils';
+import { ChampTvaDeduite } from '@/components/tva-recuperee';
 import { Button } from '@/components/ui/button';
 import { BoutonsFenetre, Fenetre } from '@/components/ui/dialog';
 import { CHAMP, Input, Select } from '@/components/ui/input';
@@ -38,19 +42,25 @@ export function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer
   const dire = useMessage();
   const [depart] = useState(() => nouvelAchat(aujourdhui));
   const a: Partial<Achat> = achat ?? depart;
+  // les montants de la facture ; ce qui en est déduit se règle à part
+  const facture = achat ? factureAchat(achat) : a;
   const [type, setType] = useState(a.type ?? 'import');
   const [s, setS] = useState({
     date: enTexte(a.date),
     fournisseur: enTexte(a.fournisseur),
     libelle: enTexte(a.libelle),
-    ht: enTexte(a.ht),
-    tva: enTexte(a.tva),
+    ht: enTexte(facture.ht),
+    tva: enTexte(facture.tva),
     droits: enTexte(a.droits),
     base: enTexte(a.base),
     tvaImport: enTexte(a.tvaImport),
   });
   // la TVA suit le montant tant qu'elle n'a pas été tapée à la main
   const [tvaTapee, setTvaTapee] = useState(false);
+  const [deduite, setDeduite] = useState<string | null>(() => {
+    const R = achat && recuperationAchat(d.cfg, achat);
+    return R && R.deduite !== R.permise ? enTexte(R.deduite) : null;
+  });
   const [produits, setProduits] = useState<ProduitSaisi[]>(() =>
     (a.produits ?? [])
       .filter((l) => !l.horsStock)
@@ -66,6 +76,17 @@ export function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer
   const [fichier, setFichier] = useState<File | null>(null);
   const [bouton, setBouton] = useState(achat ? 'Enregistrer' : 'Ajouter');
   const [envoi, setEnvoi] = useState(false);
+
+  const base = achat && achatAModifier(achat);
+  const R = recuperationAchat(d.cfg, {
+    ...(base ?? { id: '' }),
+    type,
+    fournisseur: s.fournisseur,
+    libelle: s.libelle,
+    ht: num(s.ht),
+    tva: num(s.tva),
+    tvaFacture: null,
+  });
 
   const champ = (cle: keyof typeof s) => ({
     value: s[cle],
@@ -90,9 +111,10 @@ export function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer
       }
     }
     const ok = await valider(
-      enregistrerAchat(achat && achatAModifier(achat), {
+      enregistrerAchat(d, base, {
         type,
         ...s,
+        deduite: type === 'import' ? null : deduite,
         produits: [...produits, ...horsStock],
         justif,
       }),
@@ -188,6 +210,7 @@ export function FormulaireAchat({ achat, fermer }: { achat: Achat | null; fermer
             </Champ>
           </Grille>
         )}
+        {type !== 'import' && <ChampTvaDeduite {...R} tapee={deduite} changer={setDeduite} />}
         {type !== 'frais' &&
           (d.produits.length === 0 ? (
             <p className="aide">{messagesAchat.sansProduit}</p>

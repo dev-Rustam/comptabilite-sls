@@ -139,8 +139,8 @@ describe('créer une note depuis une facture reçue', () => {
   });
 
   it('sans facture au nom de la société, tout est compté TTC', () => {
-    expect(montantsNote({ ttc: '55', tva: '5', auNom: true })).toEqual({ ttc: 55, tva: 5, ht: 50 });
-    expect(montantsNote({ ttc: '55', tva: '5', auNom: false })).toEqual({
+    expect(montantsNote(d, saisie())).toMatchObject({ ttc: 55, tva: 5, ht: 50 });
+    expect(montantsNote(d, saisie({ auNom: false }))).toMatchObject({
       ttc: 55,
       tva: 0,
       ht: 55,
@@ -210,7 +210,7 @@ describe('créer une note depuis une facture reçue', () => {
     const a = f.achats[0] as Achat;
     const g = faire(
       f,
-      enregistrerAchat(a, {
+      enregistrerAchat(f, a, {
         type: 'france',
         date: '2026-04-10',
         fournisseur: 'Brasserie du Port',

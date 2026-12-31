@@ -6,6 +6,7 @@ import {
   buyT,
   dansOnglet,
   eur,
+  factureAchat,
   frDate,
   listeAchats,
   proposerCompteAchat,
@@ -25,6 +26,7 @@ import { Visionneuse } from '@/components/boite/visionneuse';
 import { BlocNoteFrais } from '@/components/note-frais';
 import { adresseFichier } from '@/lib/client/api';
 import { BlocReglement, FenetrePaiementsAchat } from '@/components/reglement';
+import { TvaAchat } from '@/components/tva-recuperee';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
 import { FormulaireAchat } from './formulaire-achat';
@@ -35,22 +37,25 @@ export function VentilationAchat({ achat }: { achat: Achat }) {
   const t = buyT(achat);
   const depart = ventilationAchat(achat);
   return (
-    <EditeurVentilation
-      key={JSON.stringify([achat.id, depart, t.ht])}
-      genre="achat"
-      document={{ collection: 'achats', id: achat.id }}
-      depart={depart}
-      total={t.ht}
-      essayer={(L) => ventilerAchat(achat, L)}
-      proposer={() => proposerCompteAchat(d, achat)}
-      compteTva={
-        t.auto
-          ? '44566 et 4452 · TVA due et déduite (import)'
-          : t.tva
-            ? '44566 · TVA déductible'
-            : ''
-      }
-    />
+    <>
+      <EditeurVentilation
+        key={JSON.stringify([achat.id, depart, t.ht])}
+        genre="achat"
+        document={{ collection: 'achats', id: achat.id }}
+        depart={depart}
+        total={t.ht}
+        essayer={(L) => ventilerAchat(d, achat, L)}
+        proposer={() => proposerCompteAchat(d, achat)}
+        compteTva={
+          t.auto
+            ? '44566 et 4452 · TVA due et déduite (import)'
+            : t.tva
+              ? '44566 · TVA déductible'
+              : ''
+        }
+      />
+      <TvaAchat achat={achat} />
+    </>
   );
 }
 
@@ -86,6 +91,7 @@ export function DetailAchat({ id }: { id: string }) {
 
   if (!a) return <DocumentIntrouvable retour={retour} />;
   const t = buyT(a);
+  const facture = factureAchat(a);
 
   return (
     <>
@@ -112,9 +118,10 @@ export function DetailAchat({ id }: { id: string }) {
             ['Type', Object.entries(TYPES).find(([k]) => k === a.type)?.[1]],
             ['Date', frDate(a.date)],
             ['Description', a.libelle],
-            ['Total HT', eur(t.ht)],
+            ['Total HT', eur(facture.ht)],
             ...(t.droits ? [['Droits de douane', eur(t.droits)] as const] : []),
-            t.auto ? ['TVA autoliquidée', eur(t.auto)] : ['TVA', eur(t.tva)],
+            t.auto ? ['TVA autoliquidée', eur(t.auto)] : ['TVA', eur(facture.tva)],
+            ...(facture.tva === t.tva ? [] : [['Dont TVA déduite', eur(t.tva)] as const]),
             [a.avoir ? 'Total de l’avoir' : 'Total payé', eur(t.paye)],
           ]}
         />

@@ -12,6 +12,7 @@ import {
   num,
   numeroCompte,
   r2,
+  raccourciChoisi,
   resteVentilation,
   texteCompte,
 } from '@compta/engine';
@@ -43,6 +44,7 @@ const enSaisie = (l: LigneVentilee): LigneSaisie => ({
 const lues = (S: readonly LigneSaisie[]): LigneVentilee[] =>
   S.map((s) => ({
     compte: numeroCompte(s.compte),
+    cle: raccourciChoisi(s.compte),
     libelle: s.libelle,
     ht: r2(num(s.ht)),
     tva: r2(num(s.tva)),

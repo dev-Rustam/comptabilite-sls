@@ -80,10 +80,10 @@ describe('la TVA d’un paiement de Banque ne se récupère pas toujours en enti
     expect(deduite('TOTALENERGIES 4412 ORLY', 'carbu')).toBe(16);
     expect(deduite('STATION ZED', 'carbu', { tva: 8.33, montant: -50 })).toBe(6.66);
     const d = dossier(achat('TOTAL ORLY', 'carbu'));
-    const oui = reglerTvaCarburant(d.cfg, 100);
+    const oui = reglerTvaCarburant(d, 100);
     const u = suite(d, oui.ok ? oui.modifications : []);
     expect(bankTva(u, seul(u))).toBe(20);
-    const non = reglerTvaCarburant(u.cfg, 80);
+    const non = reglerTvaCarburant(u, 80);
     const v = suite(u, non.ok ? non.modifications : []);
     expect(bankTva(v, seul(v))).toBe(16);
   });

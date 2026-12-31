@@ -486,7 +486,7 @@ describe('la facture annulée', () => {
     const av = f.achats[1] as Achat;
     const g = faire(
       f,
-      enregistrerAchat(av, {
+      enregistrerAchat(d, av, {
         type: 'france',
         date: av.date ?? '',
         fournisseur: av.fournisseur ?? '',

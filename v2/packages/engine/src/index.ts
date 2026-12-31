@@ -91,6 +91,7 @@ export * from './tiers';
 export * from './totaux';
 export * from './trajets';
 export * from './tva';
+export * from './tva-achats';
 export * from './tva-proposee';
 export * from './types';
 export * from './ventes';

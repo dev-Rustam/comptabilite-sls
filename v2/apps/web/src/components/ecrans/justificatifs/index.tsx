@@ -94,7 +94,7 @@ function FacturesDeposees({ lignes, ia }: { lignes: LignePiece[]; ia: boolean })
   const creerAchat = async (p: Piece): Promise<void> => {
     occuper(p.id, true);
     try {
-      await valider(creerAchatDePiece(p, aujourdhui));
+      await valider(creerAchatDePiece(d, p, aujourdhui));
     } finally {
       occuper(p.id, false);
     }

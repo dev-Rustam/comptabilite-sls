@@ -74,12 +74,15 @@ describe('ventilation, suivi et historique des documents', () => {
     await admin.patch(`${base}/achats/a1`, { suivi: 'archive' }).expect(200);
     // rien de changé : rien à dire
     await admin.patch(`${base}/achats/a1`, { suivi: 'archive' }).expect(200);
+    // toute la TVA est gardée malgré la règle : la décision se retrouve
+    await admin.patch(`${base}/achats/a1`, { tvaFacture: 20 }).expect(200);
     const H = (await admin.get(`/societes/${a}/historique/achats/a1`).expect(200)).body as {
       le: string;
       par: string;
       action: string;
     }[];
     expect(H.map((h) => h.action)).toEqual([
+      'Modifié : TVA',
       'Rangé dans « Archivé »',
       'Modifié : note',
       'Rangé dans « Prêt » · Modifié : ventilation',

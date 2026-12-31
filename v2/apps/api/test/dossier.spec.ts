@@ -78,7 +78,7 @@ describe('données d’une société', () => {
     const achat = { type: 'france', date: '2026-02-03', fournisseur: 'Outillage Exemple' };
     const fiches = {
       achats: [
-        { id: 'note', ...achat, ht: 50, tva: 0, avance },
+        { id: 'note', ...achat, ht: 50, tva: 0, tvaFacture: 4.55, avance },
         { id: 'avoir', ...achat, ht: -100, tva: -20, avoir: true, avoirDe: 'a1' },
       ],
       banque: [
@@ -252,6 +252,7 @@ describe('données d’une société', () => {
         isPlafond: 42500,
         prevNc: [0.4, 0.6],
         couleurs: { carburant: 'fixe' },
+        tvaCarburant: 100,
       })
       .expect(200);
     await admin
@@ -271,6 +272,7 @@ describe('données d’une société', () => {
       isPlafond: 42500,
       prevNc: [0.4, 0.6],
       couleurs: { carburant: 'fixe' },
+      tvaCarburant: 100,
     });
     expect(d.taux).toEqual({ maj: '2026-06-01', smicH: 12.31 });
     expect(d.ouv).toEqual({ annee: 2026, capital: 1000, reserves: '' });

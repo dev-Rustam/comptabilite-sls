@@ -51,7 +51,7 @@ L'API et le site s'en servent tous les deux.
 | Banque                    | `banque`, `banque-import` (CSV, PDF), `rapprochement`                 |
 | Justificatifs             | `lecture`, `xml` (factures électroniques), `justificatifs`            |
 | TVA                       | `tva`                                                                 |
-| Ventilation et suivi      | `ventilation` (plusieurs comptes par document), `suivi` (états)       |
+| Ventilation et suivi      | `ventilation` (plusieurs comptes par document), `tva-achats`, `suivi` |
 | Paie et social            | `paie`, `salaires`, `social`, `dsn`, `conventions`                    |
 | Comptabilité              | `ecritures` (journal, grand livre, balance, FEC), `resultat`, `bilan` |
 | Fin d'année               | `immobilisations`, `inventaire`, `fin-annee`, `comptes-annuels`       |
@@ -143,7 +143,9 @@ Ce sont des corrections de défauts de la v1, toutes couvertes par un test :
     « utilitaires » dans Banque › Règles) ; le reste va dans la charge. Les sources sont en tête de
     `tva-proposee.ts`. La TVA tapée dans « Ventiler » passe avant la règle. Un test vérifie que c'est le
     seul écart avec la v1 : elle donne les mêmes nombres avec des factures qui ne portent que la part
-    permise.
+    permise. **Achats et notes de frais** (`tva-achats.ts`) : la même règle s'applique quand la fiche est
+    créée ou change de compte. Un achat repris de la v1 garde sa TVA ; l'onglet Achats propose de la
+    corriger. Un avoir ne rend que la part de TVA que sa facture avait déduite.
 17. **Deux catégories du même compte** (« Voyages et déplacements » et « Péages et parking », « Électricité
     et énergie » et « Carburant ») : la v2 garde celle qui est choisie, la v1 enregistrait toujours la
     même. Le compte ne change pas.
@@ -367,8 +369,10 @@ page : `/s/<société>/ventes/facture/<id>`, `…/achats/achat/<id>`, `…/justi
   différences voulues, listées dans « Le moteur comptable »).
 - **Les états** (à réviser, prêt, à valider, archivé) servent à s'organiser : ils ne changent
   aucun calcul. Un document archivé reste compté dans la comptabilité et dans la TVA.
-- **La TVA d'un paiement** : sur un train, un hôtel ou un plein, « Ventiler » montre la TVA de la facture, ce
-  qui en est déduit et pourquoi, avec « Tout récupérer » et « Suivre la règle » pour décider autrement.
+- **La TVA d'une dépense** : sur un train, un hôtel ou un plein, la page du paiement ou de l'achat montre la
+  TVA de la facture, ce qui en est déduit et pourquoi, avec « Tout récupérer » et « Suivre la règle » pour
+  décider autrement. Dans la fiche d'un achat, on tape les montants de la facture ; « TVA à déduire » suit
+  la règle tant qu'on n'y touche pas. Réparti sur plusieurs comptes, un achat garde la TVA choisie.
 - **Banque** : les transactions se classent sur place, avec « Ventiler » sur chaque ligne ; les
   relevés sont résumés par mois ; une règle (« si le libellé contient… ») propose un compte.
 
@@ -681,9 +685,10 @@ virement peut rembourser plusieurs notes.
 - La TVA n'est reprise que si la facture est au nom de la société : les factures déductibles sont
   celles « régulièrement délivrées à l'entreprise par ses fournisseurs »
   ([BOI-TVA-DED-40-10-10, § 40](https://bofip.impots.gouv.fr/bofip/1111-PGP.html)). La case est cochée
-  d'avance si le nom, le SIREN ou le SIRET de la société se lit sur le document. Pour un hôtel, un rappel
-  s'affiche : la TVA du logement du dirigeant ou du personnel ne se récupère pas
-  ([BOI-TVA-DED-50-20-30-20, § 10](https://bofip.impots.gouv.fr/bofip/1430-PGP.html)).
+  d'avance si le nom, le SIREN ou le SIRET de la société se lit sur le document. Même à son
+  nom, un train, un hôtel ou un plein ne se récupère pas en entier : « TVA à déduire » suit la règle de
+  `tva-proposee.ts`, et la personne est toujours remboursée de tout ce qu'elle a payé (hôtel :
+  [BOI-TVA-DED-50-20-30-20, § 10](https://bofip.impots.gouv.fr/bofip/1430-PGP.html)).
 - **Trajet en voiture** (`packages/engine/src/trajets.ts`) : une note sans facture, égale à la distance
   × l'indemnité par kilomètre, au compte 6251. L'indemnité est toujours **tapée** : le logiciel n'en
   propose aucune, car le barème officiel dépend de la puissance du véhicule et de la distance de
@@ -1105,7 +1110,7 @@ Posés sur chaque page (`src/middleware.ts`, `src/lib/securite/csp.ts`) : politi
 | `voir-comme`              | écran d'un client puis d'un comptable, enregistrement refusé, « Quitter », page restée ouverte, compte bloqué entre-temps ; une personne invitée dans l'équipe, un geste confié après l'autre, puis bloquée ; téléphone                                                                                                                                 |
 | `accueil`                 | montants cachés à l'arrivée, un seul bloc montré, camembert et ses montants, dépense qui change de couleur, mois d'avant, argent qui manque, téléphone                                                                                                                                                                                                  |
 | `support`                 | question avec capture depuis « Aide », réponse, « C'est réglé », messages reçus en direct des deux côtés et annoncés en bas à droite, liaison bloquée, réponse automatique, « Prendre la main », personne de l'équipe sans ce droit, « Voir comme » sans écrire, réglages, lien d'un mail avant la connexion, téléphone                                 |
-| `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque ; plein à 80 %, train sans TVA, véhicules utilitaires, choix pour une seule opération                                                                                                                                  |
+| `ventilation`             | page d'une facture, ventilation, note, historique, archives ; achat créé depuis un justificatif ; règle et ventilation en banque ; plein à 80 %, train sans TVA, véhicules utilitaires, choix pour une seule opération ; même règle dans Achats et notes de frais, anciens achats à corriger                                                            |
 | `situation`               | l'onglet ouvert par le super admin ; « en plus » : Banque reprise, validation par nom, ligne partagée entre deux taux, FEC et comptes annuels, passage au dossier complet, client qui ne voit rien ; « seule » : saisie au clavier, caisse, numéro déjà pris, papier manquant, document joint, ligne retirée et remise, stock compté, liasse, téléphone |
 | `visite`                  | une société remplie d'un peu de tout, puis chaque onglet, chaque partie d'onglet et chaque fenêtre de saisie, sur ordinateur puis sur téléphone                                                                                                                                                                                                         |
 

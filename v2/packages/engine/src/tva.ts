@@ -7,7 +7,7 @@
 import { MOIS, inM, perLab } from './dates';
 import { estAvoir, facturesAnnulees } from './nature-piece';
 import { num, r2 } from './nombres';
-import { modifier, regler, type ResultatSaisie } from './modifications';
+import { modifier, type ResultatSaisie } from './modifications';
 import { CATS, canonAcc, compteDe, learned, suggest } from './plan-comptable';
 import { facturesLiberees } from './reglements-ventes';
 import { eur } from './texte';
@@ -173,16 +173,6 @@ export function bankTva(d: Dossier, b: LigneBanque): number {
 
 /** Vrai si les véhicules de la société sont des utilitaires : la TVA du carburant se récupère en entier. */
 export const utilitaires = (cfg: ConfigSociete): boolean => num(cfg.tvaCarburant) === 100;
-
-/** Règle la part de TVA récupérée sur le carburant : 80 % pour des voitures, 100 % pour des utilitaires. */
-export function reglerTvaCarburant(cfg: ConfigSociete, part: 80 | 100): ResultatSaisie {
-  const { tvaCarburant: _t, ...reste } = cfg;
-  return {
-    ok: true,
-    modifications: [regler('societe', part === 100 ? { ...reste, tvaCarburant: 100 } : reste)],
-    message: `Carburant : ${part} % de la TVA récupérée`,
-  };
-}
 
 /** La part récupérable d'une TVA pas encore déduite : le nom dit la catégorie si elle n'est pas choisie. */
 function aRecuperer(d: Dossier, tva: number, nom: string, categorie?: string): number {
@@ -477,15 +467,27 @@ export function lignesBanqueAVentiler(d: Dossier, b: LigneBanque): LigneVentilee
   return lignesParDefautBanque(d, b, compte ?? '');
 }
 
-/** La catégorie d'un compte ; celle déjà choisie si elle a ce compte (« Voyages » et « Péages » ont le même). */
-const cleDuCompte = (b: LigneBanque, compte: string): string =>
-  b.lien?.type === 'other' && compteDe(b.lien.id) === compte ? b.lien.id : canonAcc(compte);
+/**
+ * La catégorie d'un compte : le raccourci choisi dans la liste, sinon celle déjà enregistrée si elle a
+ * ce compte (« Voyages » et « Péages » ont le même).
+ */
+const cleDuCompte = (b: LigneBanque, compte: string, choisie = ''): string =>
+  choisie && compteDe(choisie) === compte
+    ? choisie
+    : b.lien?.type === 'other' && compteDe(b.lien.id) === compte
+      ? b.lien.id
+      : canonAcc(compte);
 
 /** Les lignes d'une opération classée dans un seul compte : son montant et la TVA qui se récupère. */
-export function lignesParDefautBanque(d: Dossier, b: LigneBanque, compte: string): LigneVentilee[] {
+export function lignesParDefautBanque(
+  d: Dossier,
+  b: LigneBanque,
+  compte: string,
+  choisie = '',
+): LigneVentilee[] {
   const seule: LigneBanque = {
     ...b,
-    lien: { type: 'other', id: cleDuCompte(b, compte) },
+    lien: { type: 'other', id: cleDuCompte(b, compte, choisie) },
     ventilation: null,
   };
   const total = r2(Math.abs(num(b.montant)));
@@ -512,8 +514,8 @@ export function ventilerBanque(
   const refus = refusVentilationBanque(b, ventilation);
   if (refus) return { ok: false, message: refus };
   const premiere = L[0] as LigneVentilee;
-  const lien = { type: 'other', id: cleDuCompte(b, premiere.compte) };
-  const [defaut] = lignesParDefautBanque(d, b, premiere.compte);
+  const lien = { type: 'other', id: cleDuCompte(b, premiere.compte, premiere.cle) };
+  const [defaut] = lignesParDefautBanque(d, b, premiere.compte, premiere.cle);
   const ordinaire = L.length === 1 && !premiere.libelle.trim() && defaut?.tva === premiere.tva;
   const modifications = [
     modifier('banque', b.id, { lien, ventilation: ordinaire ? null : ventilation }),

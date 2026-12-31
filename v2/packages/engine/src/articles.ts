@@ -12,6 +12,7 @@ import { num, r2 } from './nombres';
 import { entreesAchat, stockAt, type LigneStock } from './stock';
 import { cleTiers, cmp, eur, normTxt } from './texte';
 import { buyT, invT } from './totaux';
+import { factureAchat } from './tva-achats';
 import type {
   Achat,
   Dossier,
@@ -702,7 +703,8 @@ export const fichierALire = (doc: DocumentArticles): boolean =>
 /** Les totaux d'un document : ceux que ses articles doivent faire. */
 export function totauxArticles(doc: DocumentArticles): Required<RepereMontants> & { ht: number } {
   if (doc.genre === 'vente') return invT(doc.facture);
-  const t = buyT(doc.achat);
+  // les prix des articles sont ceux de la facture, même si sa TVA n'est pas toute déduite
+  const t = factureAchat(doc.achat);
   return { ht: t.ht, ttc: r2(t.ht + t.tva) };
 }
 

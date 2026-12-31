@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   type Collection,
+  type ConfigSociete,
   type Dossier,
   type Droits,
   MAXIMUM_CLIENT,
@@ -14,6 +15,7 @@ import {
   annualData,
   ca3,
   checks,
+  dossierVide,
   dossierVisible,
   ecranBalance,
   ecranBanque,
@@ -34,6 +36,7 @@ import {
   listeDevis,
   listeFactures,
   modifier,
+  num,
   permet,
   plafonner,
   profilDe,
@@ -41,6 +44,7 @@ import {
   profilsSousCompte,
   refusModification,
   regler,
+  reglerTvaCarburant,
   relances,
   supprimer,
   stockAt,
@@ -252,6 +256,19 @@ describe('ce qu’écrit un compte limité', () => {
       couleurs,
       next: 5,
     });
+  });
+
+  it('la part de TVA du carburant se règle avec la banque, dans les deux sens', () => {
+    const banque = avec({ banque: 'faire' });
+    const reelle = { nom: 'Atelier', iban: 'FR00' };
+    const regle = (cfg: ConfigSociete, part: 80 | 100): ConfigSociete => {
+      const r = reglerTvaCarburant({ ...dossierVide(), cfg }, part);
+      const [m] = r.ok ? r.modifications : [];
+      return ficheSocietePermise(banque, cfg, m?.op === 'regler' ? m.donnees : {});
+    };
+    const utilitaires = regle(reelle, 100);
+    expect(utilitaires).toEqual({ ...reelle, tvaCarburant: 100 });
+    expect(num(regle(utilitaires, 80).tvaCarburant)).not.toBe(100);
   });
 });
 

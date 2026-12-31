@@ -164,6 +164,11 @@ export interface Achat extends SuiviDocument {
   avoir?: boolean;
   /** L'achat que cet avoir annule ou réduit, s'il est connu (v2). */
   avoirDe?: string;
+  /**
+   * TVA écrite sur la facture (v2), quand on n'en déduit qu'une partie ou quand on a choisi de tout
+   * déduire malgré la règle. Le hors taxe et la TVA de l'achat sont ceux qui sont comptés.
+   */
+  tvaFacture?: Nombre;
   /** Une note de frais : la personne qui a payé, à rembourser (v2). */
   avance?: Personne;
   /** Ce que la feuille de note de frais montre en plus (v2). */

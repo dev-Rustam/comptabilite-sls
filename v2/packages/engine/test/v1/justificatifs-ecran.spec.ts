@@ -583,7 +583,7 @@ describe('justificatifs : écran, correction et actions, v2 identique à la v1',
         v1.fenetre.__id = l.p.id;
         v1.executer(`__clic(document.querySelector('#pcList [data-pach="' + __id + '"]'))`);
         await laisserFinir();
-        const R = creerAchatDePiece(l.p, AUJOURDHUI);
+        const R = creerAchatDePiece(d, l.p, AUJOURDHUI);
         expect(R.ok && enV1(R.modifications)).toEqual(v1.ecritures());
         expect([R.message]).toEqual(messages());
       }

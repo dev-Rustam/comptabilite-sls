@@ -35,11 +35,11 @@ import {
   type PaiementPropose,
 } from './paiements';
 import { compteDe, sansVentilation } from './plan-comptable';
-import { attachPiece, GENERIC, pieceToAchat } from './rapprochement';
+import { attachPiece, GENERIC } from './rapprochement';
+import { achatDePiece, ventilerAchat } from './tva-achats';
 import type { Etiquette } from './social';
 import { cmp, normTxt } from './texte';
 import type { Achat, Dossier, LigneBanque, Piece } from './types';
-import { ventilerAchat } from './ventilation';
 
 /** Paiements d'une même facture cherchés ensemble, comme pour les ventes en v1. */
 const MAXIMUM = 4;
@@ -244,24 +244,24 @@ export function groupePropose(
 
 // ───────────── Relier ─────────────
 
-/** Le compte de charge où ces paiements étaient déjà classés, s'il n'y en a qu'un. */
-function compteCommun(L: readonly LigneBanque[]): string {
-  const C = new Set(
-    L.flatMap((b) => (b.lien?.type === 'other' ? [compteDe(b.lien.id) ?? ''] : [])),
-  );
-  const [seul = ''] = C;
-  return C.size === 1 && /^[26]/.test(seul) ? seul : '';
+/** La catégorie de charge où ces paiements étaient déjà classés, s'ils ont tous le même compte. */
+function categorieCommune(L: readonly LigneBanque[]): string {
+  const C = new Set(L.flatMap((b) => (b.lien?.type === 'other' ? [b.lien.id] : [])));
+  const [premiere = ''] = C;
+  const comptes = new Set([...C].map((c) => compteDe(c) ?? ''));
+  return comptes.size === 1 && /^[26]/.test(compteDe(premiere) ?? '') ? premiere : '';
 }
 
 /** L'achat d'une facture, avec le compte déjà choisi pour ses paiements. */
-function nouvelAchat(p: Piece, L: readonly LigneBanque[]): Achat | null {
+function nouvelAchat(d: Dossier, p: Piece, L: readonly LigneBanque[]): Achat | null {
   // sans date lue, celle du premier paiement
-  const A = pieceToAchat({ ...p, achatId: undefined }, L[0]?.date ?? '');
+  const A = achatDePiece(d, { ...p, achatId: undefined }, L[0]?.date ?? '');
   if (!A) return null;
   const achat: Achat = { id: A.id, ...A.achat };
-  const compte = p.categorie ? '' : compteCommun(L);
+  const cle = p.categorie ? '' : categorieCommune(L);
+  const compte = compteDe(cle);
   if (!compte) return achat;
-  const v = ventilerAchat(achat, [{ compte, libelle: '', ht: 0, tva: 0 }]);
+  const v = ventilerAchat(d, achat, [{ compte, cle, libelle: '', ht: 0, tva: 0 }]);
   const [m] = v.ok ? v.modifications : [];
   return m?.op === 'modifier' ? { ...achat, ...m.donnees } : achat;
 }
@@ -310,7 +310,7 @@ export function relierPaiementsPiece(d: Dossier, p: Piece, ids: readonly string[
   }
   if (!existant && !payable(p))
     return { ok: false, message: 'Tape d’abord le montant TTC de la facture' };
-  const achat = existant ?? nouvelAchat(p, choisis);
+  const achat = existant ?? nouvelAchat(d, p, choisis);
   if (!achat) return { ok: false, message: 'Cette facture ne peut pas devenir un achat' };
 
   const R = relierPaiementsAchat(d, achat, ids);

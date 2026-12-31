@@ -35,6 +35,7 @@ import { BlocFraisAValider, BlocNoteFrais, FenetreNoteFrais } from '@/components
 import { BoutonSupprimer } from '@/components/outils';
 import { adresseFichier } from '@/lib/client/api';
 import { BlocReglement, FenetrePaiementsPiece } from '@/components/reglement';
+import { TvaAchat } from '@/components/tva-recuperee';
 import { Button } from '@/components/ui/button';
 import { useDossier } from '@/lib/client/dossier';
 import { adressePage } from '@/lib/types';
@@ -58,11 +59,12 @@ function VentilationNouvelAchat({ piece, achat }: { piece: Piece; achat: Achat }
         document={{ collection: 'achats', id: achat.id }}
         depart={depart}
         total={t.ht}
-        essayer={(L) => creerAchatVentile(piece, aujourdhui, L)}
+        essayer={(L) => creerAchatVentile(d, piece, aujourdhui, L)}
         proposer={() => proposerCompteAchat(d, achat)}
         avis={raison}
         compteTva={t.tva ? '44566 · TVA déductible' : ''}
       />
+      <TvaAchat achat={achat} nouveau />
     </>
   );
 }

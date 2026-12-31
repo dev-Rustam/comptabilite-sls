@@ -93,6 +93,10 @@ export function pickVal(valeur: unknown): string {
   return k ? 'other|' + k : '';
 }
 
+/** Le raccourci choisi en toutes lettres dans la liste (« Carburant (6061) »), sinon vide. */
+export const raccourciChoisi = (saisie: string): string =>
+  SHORT.find((k) => pickLab(k) === saisie.trim()) ?? '';
+
 /** Les comptes à proposer dans la recherche : raccourcis d'abord, puis le plan trié. */
 export function listeComptes(): string[] {
   return [
@@ -155,8 +159,9 @@ export const RULES: readonly Regle[] = [
   [/la poste|laposte|colissimo|chronopost|dhl|ups\b|fedex/i, 'telecom'],
 ];
 
-/** Un fournisseur d'électricité ou de gaz ; TotalEnergies vend surtout du carburant. */
-const ENERGIE = /[ée]lectri|\bgaz\b|(?<!total)[ée]nergi|vattenfall|\bilek\b|octopus/i;
+/** Un fournisseur d'électricité, de gaz ou d'eau ; TotalEnergies vend surtout du carburant. */
+const ENERGIE =
+  /[ée]lectri|gaz\b|(?<!total)[ée]nergi|enercoop|vattenfall|\bilek\b|octopus|\beaux?\b|\bsaur\b/i;
 
 /**
  * L'électricité et le carburant ont le même compte (6061) : le libellé tranche, puis la catégorie
